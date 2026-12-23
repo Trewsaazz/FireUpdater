@@ -30,10 +30,10 @@ jobs:
           $code = $LASTEXITCODE
           # Failures show on the run's page, without opening the log. GitHub shows ten per step.
           if ($code -ne 0) {
-            Select-String -Path test.log -Pattern '^failed ' -Context 0, 12 | Select-Object -First 10 | ForEach-Object {
-              $text = (@($_.Line) + $_.Context.PostContext) -join "`n"
-              "::error::" + $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
-            }
+            $lines = @(Get-Content test.log) -replace '\x1b\[[0-9;]*[A-Za-z]', ''
+            $starts = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -match '^\s*failed ' } | Select-Object -First 8)
+            $blocks = @($starts | ForEach-Object { $lines[$_..($_ + 12)] -join "`n" }) + (($lines | Select-Object -Last 25) -join "`n")
+            foreach ($text in $blocks) { "::error::" + $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A') }
           }
           exit $code
 
