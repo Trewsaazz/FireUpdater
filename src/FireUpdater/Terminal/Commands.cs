@@ -1,0 +1,210 @@
+using System.ComponentModel;
+using FireUpdater.Reporting;
+using Spectre.Console;
+using Spectre.Console.Cli;
+
+namespace FireUpdater.Terminal;
+
+internal class SourceSettings : CommandSettings
+{
+    [CommandArgument(0, "<source>"), Description("A database file, a folder with databases, or SERVER:PATH (SERVER/PORT:PATH)")]
+    public string Source { get; init; } = "";
+
+    [CommandOption("--to <VERSION>"), Description("3.0, 4.0 or 5.0"), DefaultValue("5.0")]
+    public string To { get; init; } = "5.0";
+
+    [CommandOption("--user <NAME>"), Description("The login for a source on a server. The password comes from FIREUPDATER_PASSWORD, or is asked")]
+    public string? User { get; init; }
+
+    [CommandOption("--names-charset <CHARSET>"), Description("The character set old names, comments and code were typed in, such as WIN1252")]
+    public string? NamesCharset { get; init; }
+
+    [CommandOption("--text-charset <CHARSET>"), Description("The same for the text in UNICODE_FSS columns")]
+    public string? TextCharset { get; init; }
+
+    [CommandOption("--work <FOLDER>"), Description("Where temporary files go. By default next to the result")]
+    public string? Work { get; init; }
+
+    public override ValidationResult Validate()
+    {
+        foreach (var charset in new[] { NamesCharset, TextCharset })
+            if (charset is not null && TextRepair.ForCharset(charset) is null)
+                return ValidationResult.Error($"{charset} is not a character set FireUpdater can convert from. It knows {string.Join(", ", TextRepair.Charsets)}.");
+        return ValidationResult.Success();
+    }
+
+    public UpgradeOptions ToOptions()
+    {
+        var source = Location.Parse(Source);
+        return new UpgradeOptions(source, Engine.ForTarget(To))
+        {
+            User = User ?? (source.IsServer ? "SYSDBA" : null),
+            Password = source.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", User ?? "SYSDBA", source.Host!) : null,
+            NameCharset = NamesCharset?.ToUpperInvariant(), DataCharset = TextCharset?.ToUpperInvariant(),
+            WorkFolder = Work is null ? null : Path.GetFullPath(Work),
+        };
+    }
+}
+
+internal sealed class UpgradeSettings : SourceSettings
+{
+    [CommandOption("--out <TARGET>"), Description("The new file, or SERVER:PATH to create it on a server. By default next to the source")]
+    public string? Out { get; init; }
+
+    [CommandOption("--to-user <NAME>"), Description("The login for a result on a server. The password comes from FIREUPDATER_TO_PASSWORD, or is asked")]
+    public string? ToUser { get; init; }
+}
+
+internal static class Passwords
+{
+    /// <summary>Never an option: command lines are visible to every program on the machine.</summary>
+    public static string Get(string variable, string user, string host)
+    {
+        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } password) return password;
+        if (Console.IsInputRedirected) throw new UserException($"The password of {user} on {host} is needed.", $"Set the environment variable {variable}.");
+        return AnsiConsole.Prompt(new TextPrompt<string>($"  Password of {Markup.Escape(user)} on {Markup.Escape(host)}:").Secret(null).AllowEmpty());
+    }
+}
+
+internal sealed class CheckCommand : AsyncCommand<SourceSettings>
+{
+    public override async Task<int> ExecuteAsync(CommandContext context, SourceSettings settings, CancellationToken cancel)
+    {
+        var view = new ConsoleView(AnsiConsole.Console);
+        try
+        {
+            if (Directory.Exists(settings.Source)) return await FolderRun.Run(settings.Source, null, settings.ToOptions(), checkOnly: true, view, cancel);
+            return Runner.Show(await new Upgrader(settings.ToOptions(), view).Check(cancel));
+        }
+        catch { view.Interrupt(); throw; }
+    }
+}
+
+internal sealed class UpgradeCommand : AsyncCommand<UpgradeSettings>
+{
+    public override async Task<int> ExecuteAsync(CommandContext context, UpgradeSettings settings, CancellationToken cancel)
+    {
+        var view = new ConsoleView(AnsiConsole.Console);
+        try
+        {
+            var options = settings.ToOptions();
+            if (Directory.Exists(settings.Source)) return await FolderRun.Run(settings.Source, settings.Out, options, checkOnly: false, view, cancel);
+            if (settings.Out is not null)
+            {
+                var output = Location.Parse(settings.Out);
+                options = options with { Output = output };
+                if (output.IsServer)
+                {
+                    var user = settings.ToUser ?? "SYSDBA";
+                    options = options with { TargetUser = user, TargetPassword = Passwords.Get("FIREUPDATER_TO_PASSWORD", user, output.Host!) };
+                }
+            }
+            return Runner.Show(await new Upgrader(options, view).Upgrade(cancel));
+        }
+        catch { view.Interrupt(); throw; }
+    }
+}
+
+internal sealed class VerifySettings : CommandSettings
+{
+    [CommandArgument(0, "<before>"), Description("The original: a file, or SERVER:PATH")]
+    public string Before { get; init; } = "";
+
+    [CommandArgument(1, "<after>"), Description("The upgraded database: a file, or SERVER:PATH")]
+    public string After { get; init; } = "";
+
+    [CommandOption("--user <NAME>"), Description("The login for the original on a server (password: FIREUPDATER_PASSWORD)")]
+    public string User { get; init; } = "SYSDBA";
+
+    [CommandOption("--to-user <NAME>"), Description("The login for the upgraded database on a server (password: FIREUPDATER_TO_PASSWORD)")]
+    public string ToUser { get; init; } = "SYSDBA";
+
+    [CommandOption("--names-charset <CHARSET>"), Description("The character set the upgrade was given for names and code")]
+    public string? NamesCharset { get; init; }
+
+    [CommandOption("--text-charset <CHARSET>"), Description("The character set the upgrade was given for UNICODE_FSS text")]
+    public string? TextCharset { get; init; }
+}
+
+internal sealed class VerifyCommand : AsyncCommand<VerifySettings>
+{
+    public override async Task<int> ExecuteAsync(CommandContext context, VerifySettings settings, CancellationToken cancel)
+    {
+        var view = new ConsoleView(AnsiConsole.Console);
+        try
+        {
+            var (before, after) = (Location.Parse(settings.Before), Location.Parse(settings.After));
+            var login = new UpgradeOptions(before, Engine.V50)
+            {
+                User = settings.User, TargetUser = settings.ToUser, NameCharset = settings.NamesCharset?.ToUpperInvariant(), DataCharset = settings.TextCharset?.ToUpperInvariant(),
+                Password = before.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", settings.User, before.Host!) : null,
+                TargetPassword = after.IsServer ? Passwords.Get("FIREUPDATER_TO_PASSWORD", settings.ToUser, after.Host!) : null,
+            };
+            var differences = await Verifier.Run(before, after, login, view, cancel);
+            AnsiConsole.WriteLine();
+            var identical = differences.All(difference => difference.Severity != Severity.Error);
+            AnsiConsole.MarkupLine(identical ? "  [green]Identical.[/]" : "  [red]Not identical:[/]");
+            ResultView.ShowDifferences(AnsiConsole.Console, differences);
+            return identical ? ExitCodes.Done : ExitCodes.NotIdentical;
+        }
+        catch { view.Interrupt(); throw; }
+    }
+}
+
+internal sealed class UsersSettings : CommandSettings
+{
+    [CommandArgument(0, "<security-database>"), Description("A copy of the old server's security2.fdb, security3.fdb or security4.fdb")]
+    public string Database { get; init; } = "";
+
+    [CommandOption("--keep-passwords"), Description("Copy the stored password hashes instead of making new passwords")]
+    public bool KeepPasswords { get; init; }
+
+    [CommandOption("--out <FILE>"), Description("The script to write"), DefaultValue("users.sql")]
+    public string Out { get; init; } = "users.sql";
+}
+
+internal sealed class UsersCommand : AsyncCommand<UsersSettings>
+{
+    public override async Task<int> ExecuteAsync(CommandContext context, UsersSettings settings, CancellationToken cancel)
+    {
+        var view = new ConsoleView(AnsiConsole.Console);
+        var output = Path.GetFullPath(settings.Out);
+        if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
+        try
+        {
+            var users = await UserScript.Read(Path.GetFullPath(settings.Database), view, cancel);
+            await File.WriteAllTextAsync(output, UserScript.Write(users, settings.KeepPasswords), cancel);
+        }
+        catch { view.Interrupt(); throw; }
+        AnsiConsole.WriteLine();
+        AnsiConsole.Write("  Script   ");
+        Runner.WritePath(output);
+        AnsiConsole.WriteLine("  It says at the top how to run it on the new server. It contains passwords: keep it private and delete it after use.");
+        return ExitCodes.Done;
+    }
+}
+
+internal static class Runner
+{
+    /// <summary>Past Spectre.Console, which would break a long path over two lines and make it useless to copy.</summary>
+    public static void WritePath(string path) => AnsiConsole.Profile.Out.Writer.WriteLine(path);
+
+    /// <summary>Shows a finished run, writes its report, and returns the exit code.</summary>
+    public static int Show(UpgradeResult result, bool showProblems = true)
+    {
+        if (showProblems) ResultView.ShowProblems(AnsiConsole.Console, result.Problems);
+        ResultView.ShowDifferences(AnsiConsole.Console, result.Differences);
+        if (result.Output is { } output)
+        {
+            var report = Report.Write(result, output.IsServer ? Path.GetFullPath(Path.GetFileNameWithoutExtension(output.DisplayName)) : Path.ChangeExtension(output.Path, null));
+            AnsiConsole.WriteLine();
+            AnsiConsole.Markup(result.Verified ? "  [green]Saved[/]         " : "  [red]Not identical[/] ");
+            WritePath(output.ToString());
+            AnsiConsole.Write("  Report        ");
+            WritePath(report);
+            return result.Verified ? ExitCodes.Done : ExitCodes.NotIdentical;
+        }
+        AnsiConsole.WriteLine(result.IsBlocked ? "  Nothing was changed or created." : "  This database can be upgraded.");
+        return result.IsBlocked ? ExitCodes.NeedsDecision : ExitCodes.Done;
+    }
+}

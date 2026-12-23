@@ -12,7 +12,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         await CheckNulls(cancel);
         CheckFunctions();
         if (source.ExternalTables.Count > 0)
-            Add(ProblemKind.Attention, $"{Text.Count(source.ExternalTables.Count, "table keeps its", "tables keep their")} rows in a separate file", source.ExternalTables,
+            Add(ProblemKind.Attention, $"{Words.Count(source.ExternalTables.Count, "table keeps its", "tables keep their")} rows in a separate file", source.ExternalTables,
                 "The table is upgraded, but its file is not part of the database. Copy the file to the new server and allow its folder in firebird.conf (ExternalFileAccess).");
         if (source.Dialect == 1)
             Add(ProblemKind.Attention, "This is a dialect 1 database", [], "It stays dialect 1, and everything in it keeps its meaning. New programs normally expect dialect 3.");
@@ -26,7 +26,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
     private void CheckNames()
     {
         if (source.MalformedNames.Count > 0)
-            _problems.Add(new Problem(ProblemKind.NeedsAnswer, $"{Text.Count(source.MalformedNames.Count, "name, comment or piece of code was", "names, comments or pieces of code were")} stored without a character set",
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, $"{Words.Count(source.MalformedNames.Count, "name, comment or piece of code was", "names, comments or pieces of code were")} stored without a character set",
                 source.MalformedNames.Select(text => text.Where).ToList(),
                 "Choose the character set they were typed in: --names-charset, for example WIN1252 for Western European Windows.")
             { Question = new CharsetQuestion(true, SuggestCharset(), source.MalformedNames) });
@@ -49,7 +49,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 "A newer Firebird refuses these rows. Correct them in the original, then run this again.");
 
         List<string> Columns(List<MalformedText> of) => of.Select(sample => sample.Where).Distinct()
-            .Select(where => $"{where}: {Text.Count(source.Tables.Sum(table => table.MalformedText.Where(count => $"{table.Name}.{count.Key}" == where).Sum(count => count.Value)), "row")}").ToList();
+            .Select(where => $"{where}: {Words.Count(source.Tables.Sum(table => table.MalformedText.Where(count => $"{table.Name}.{count.Key}" == where).Sum(count => count.Value)), "row")}").ToList();
     }
 
     /// <summary>The database's own character set is the best guess for what its owners typed.</summary>
@@ -69,8 +69,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                         Lines = [$"select first 20 {string.Join(", ", key.Select(Sql.Quote))} from {Sql.Quote(table.Name)} where {Sql.Quote(column)} is null"],
                     }))
                         items.Add(string.Join(", ", key.Zip(row, (name, value) => $"{name} = {value}")));
-                if (items.Count < count) items.Add($"{Text.Count(count, "row")} in total");
-                Add(ProblemKind.Blocks, $"{table.Name}.{column} must not be empty, but {Text.Count(count, "row has", "rows have")} no value", items,
+                if (items.Count < count) items.Add($"{Words.Count(count, "row")} in total");
+                Add(ProblemKind.Blocks, $"{table.Name}.{column} must not be empty, but {Words.Count(count, "row has", "rows have")} no value", items,
                     $"Give these rows a value in the original, then run this again: UPDATE {table.Name} SET {column} = ... WHERE {column} IS NULL");
             }
         }
@@ -91,8 +91,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var standard = source.Functions.Where(LegacyFunctions.IsStandard).ToList();
         var replaced = standard.Where(function => replaceable.Contains(function.Name)).ToList();
         if (replaced.Count > 0)
-            Add(ProblemKind.Automatic, $"{Text.Count(replaced.Count, "function comes", "functions come")} from the old ib_udf and fbudf libraries", replaced.Select(function => function.Name).ToList(),
-                $"{options.Target} no longer has these libraries. The functions are replaced by exact built-in versions.");
+            Add(ProblemKind.Automatic, $"{Words.Count(replaced.Count, "function comes", "functions come")} from the old ib_udf and fbudf libraries", replaced.Select(Describe).ToList(),
+                $"{options.Target} no longer has these libraries. Firebird's own built-in versions replace the functions. One thing changes: given NULL, most of them return NULL, where the old library returned 0 or empty text. Look for code that relies on that, such as STRLEN(X) = 0. Stored data is not affected.");
 
         var left = (dropsUdfs ? standard.Except(replaced) : []).Concat(source.Functions.Except(standard)).ToList();
         if (left.Count == 0) return;
@@ -103,7 +103,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 "The index cannot be built without the library. Drop the index in the original, run this again, and create it afterwards.");
         var others = left.Except(inIndexes).ToList();
         if (others.Count > 0)
-            Add(ProblemKind.Attention, $"{Text.Count(others.Count, "function comes", "functions come")} from {(dropsUdfs ? "an external library that has no replacement" : "an external library")}", others.Select(Describe).ToList(),
+            Add(ProblemKind.Attention, $"{Words.Count(others.Count, "function comes", "functions come")} from {(dropsUdfs ? "an external library that has no replacement" : "an external library")}", others.Select(Describe).ToList(),
                 "Their code is outside the database. What uses them fails until a 64-bit version of the library is installed on the new server and allowed in firebird.conf (UdfAccess), or the functions are rewritten.");
 
         static string Describe(ExternalFunction function) =>
@@ -128,7 +128,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var unavailable = source.Functions.Where(function => !LegacyFunctions.IsStandard(function)).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var errors = compiled.Errors.Where(error => !unavailable.Contains(error.Item)).ToList();
         if (errors.Count > 0)
-            Add(ProblemKind.Attention, $"{Text.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",
+            Add(ProblemKind.Attention, $"{Words.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",
                 errors.Select(error => $"{error.Item}: {error.Message.ReplaceLineEndings(" ")}").ToList(),
                 $"{options.Target} no longer accepts how they are written, often because a name became a reserved word. Put the name in double quotes, or change it, the next time you edit them.");
 
@@ -137,7 +137,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var after = await session.Run<List<string>>(trial with { Task = WorkerTask.ReservedNames, Lines = names }, cancel);
         var reserved = after.Except(before).ToHashSet(StringComparer.Ordinal);
         if (reserved.Count > 0)
-            Add(ProblemKind.Attention, $"{Text.Count(reserved.Count, "name is", "names are")} now a reserved word", WhereUsed(reserved),
+            Add(ProblemKind.Attention, $"{Words.Count(reserved.Count, "name is", "names are")} now a reserved word", WhereUsed(reserved),
                 source.Dialect == 1
                     ? "Programs can no longer use these names in SQL, because dialect 1 has no quoted names. Rename them in the original first, or convert the database to dialect 3."
                     : "Programs that use these names in SQL must now write them in double quotes, for example \"OFFSET\".");

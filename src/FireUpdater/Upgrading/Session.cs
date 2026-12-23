@@ -37,6 +37,21 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
 
     private void Report(string step, long rows) => view.Detail(rows > 0 ? $"{step}, {rows:N0}" : step);
 
+    /// <summary>
+    /// True once gbak said that it created the result on the server, so what is there is ours to remove. Never set for
+    /// the trial in the temporary folder: that would let a refused run delete a database that was there before.
+    /// </summary>
+    private bool _createdOnServer;
+
+    /// <summary>Removes an unfinished result from a server. Files need nothing: they are in the temporary folder.</summary>
+    public async Task DropTarget(WorkerRequest target)
+    {
+        if (!_createdOnServer) return;
+        await File.WriteAllTextAsync(work.File("drop.sql"), "drop database;\n");
+        var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-i", "drop.sql", target.Database], work.Folder, target.User, target.Password, null, CancellationToken.None);
+        if (result.ExitCode != 0) throw new UserException($"The unfinished database {target.Database} could not be removed.", "It is incomplete. Delete it on the server.");
+    }
+
     /// <summary>gbak's progress lines name the table it is at.</summary>
     private void ReportTable(string line)
     {
@@ -70,7 +85,11 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         if (options.Target == Engine.V50 && !isServer) arguments.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
         arguments.AddRange([file, database]);
         var target = Target(database, local: !isServer);
-        var result = await Tool.Run(options.Target, "gbak", arguments, work.Folder, isServer ? target.User : Owner, target.Password, ReportTable, cancel);
+        var result = await Tool.Run(options.Target, "gbak", arguments, work.Folder, isServer ? target.User : Owner, target.Password, line =>
+        {
+            if (isServer && line.Contains("created database ", StringComparison.Ordinal)) _createdOnServer = true;
+            ReportTable(line);
+        }, cancel);
         // 2 means that the data is in, but an index could not be built.
         return new RestoreResult(result.ExitCode is 0 or 2, result.ExitCode == 2, result.Problems.Take(50).ToList());
     }

@@ -28,7 +28,8 @@
       <None Include="@(_EngineFile)" Link="engines\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
       <!-- Firebird 2.5 needs the Visual C++ 2005 runtime. Windows looks for it beside the program that loads the
            engine, so machines without that runtime installed find this copy. -->
-      <None Include="$(EnginesDir)2.5\Microsoft.VC80.CRT.manifest;$(EnginesDir)2.5\msvcr80.dll;$(EnginesDir)2.5\msvcp80.dll" Link="Microsoft.VC80.CRT\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+      <_RuntimeFile Include="$(EnginesDir)2.5\Microsoft.VC80.CRT.manifest;$(EnginesDir)2.5\msvcr80.dll;$(EnginesDir)2.5\msvcp80.dll" />
+      <None Include="@(_RuntimeFile)" Link="Microsoft.VC80.CRT\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
     </ItemGroup>
   </Target>
 

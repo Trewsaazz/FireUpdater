@@ -1,0 +1,135 @@
+using Spectre.Console;
+
+namespace FireUpdater.Terminal;
+
+/// <summary>What opens without a command: asks one thing at a time, for people who do not know Firebird's tools.</summary>
+internal static class GuidedScreen
+{
+    private const string AFile = "A database file", AServer = "A database on a server", AFolder = "A whole folder", Leave = "Nothing, close";
+
+    public static async Task<int> Run(string? dropped, CancellationToken cancel)
+    {
+        var console = AnsiConsole.Console;
+        Banner.Show(console);
+        var view = new ConsoleView(console);
+        var kind = dropped is null ? Choose("What do you want to upgrade?", [AFile, AServer, AFolder, Leave]) : Directory.Exists(dropped) ? AFolder : AFile;
+        if (kind == Leave) return ExitCodes.Done;
+
+        try
+        {
+            if (kind == AFolder)
+            {
+                var folder = dropped ?? AskFor("Drag the folder here, or type its path:", path => Directory.Exists(Clean(path)) ? null : "There is no such folder.");
+                var version = ChooseVersion(Engine.Targets);
+                return await FolderRun.Run(Clean(folder), null, new UpgradeOptions(new Location(null, Clean(folder)), version), checkOnly: false, view, cancel);
+            }
+            var options = kind == AServer ? AskForServer() : AskForFile(dropped);
+            var upgrader = new Upgrader(options, view)
+            {
+                Ask = AskForCharset,
+                Confirm = result =>
+                {
+                    ResultView.ShowProblems(console, result.Problems);
+                    return Choose($"Upgrade to {options.Target} now?", ["Yes", "No, stop here"]) == "Yes";
+                },
+            };
+            console.WriteLine();
+            var result = await upgrader.Upgrade(cancel);
+            if (result.Output is null && !result.IsBlocked)
+            {
+                console.WriteLine("  Stopped. Nothing was changed or created.");
+                return ExitCodes.Done;
+            }
+            // The problems were shown before the question; showing them again would bury the result.
+            return Runner.Show(result, showProblems: result.Output is null);
+        }
+        catch { view.Interrupt(); throw; }
+        finally
+        {
+            // Started by a double click or a dropped file, the window would close before anyone could read it.
+            if (OwnsWindow())
+            {
+                console.WriteLine();
+                console.WriteLine("  Press any key to close.");
+                Console.ReadKey(intercept: true);
+            }
+        }
+    }
+
+    private static UpgradeOptions AskForFile(string? dropped)
+    {
+        var path = Clean(dropped ?? AskFor("Drag the database file here, or type its path:", text =>
+        {
+            try { HeaderPage.Read(Clean(text)); return null; }
+            catch (UserException error) { return $"{error.Message} {error.Advice}"; }
+        }));
+        var header = HeaderPage.Read(path);
+        AnsiConsole.MarkupLine($"  [grey]Firebird {header.Version}, {Words.Size(new FileInfo(path).Length)}[/]");
+        var newer = Engine.Targets.Where(engine => string.CompareOrdinal(engine.Version, header.Version) > 0).ToArray();
+        if (newer.Length == 0) throw new UserException($"This database is already Firebird {header.Version}, the newest version FireUpdater knows.");
+        return new UpgradeOptions(new Location(null, path), ChooseVersion(newer));
+    }
+
+    private static UpgradeOptions AskForServer()
+    {
+        var host = AskFor("Server name or address (add /PORT if it is not 3050):", _ => null);
+        var path = AskFor("Path or alias of the database on that server:", _ => null);
+        var user = AnsiConsole.Prompt(new TextPrompt<string>("  User:").DefaultValue("SYSDBA"));
+        var password = Passwords.Get("FIREUPDATER_PASSWORD", user, host);
+        return new UpgradeOptions(new Location(host, path), ChooseVersion(Engine.Targets)) { User = user, Password = password };
+    }
+
+    private static string? AskForCharset(CharsetQuestion question)
+    {
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine(question.AboutNames
+            ? "  [bold]Some names, comments or code were stored without saying in which character set.[/]"
+            : "  [bold]Some text columns hold text in another character set than they say.[/]");
+        AnsiConsole.WriteLine("  Pick the line that reads correctly. A wrong choice changes the accented letters for good in the new database.");
+        AnsiConsole.WriteLine();
+
+        var charsets = new[] { question.Suggestion, "WIN1252", "WIN1250", "WIN1251", "WIN1253", "WIN1254", "DOS850", "DOS437", "ISO8859_2" }.Distinct().ToArray();
+        // The words around the first letters outside ASCII are what a person can judge.
+        var samples = question.Samples.DistinctBy(sample => Convert.ToHexString(sample.Bytes)).Take(4).ToList();
+        string Line(string charset) => string.Join("  ", samples.Select(sample => Excerpt(question.Preview(sample, charset))));
+        const string other = "Another character set", stop = "I do not know, stop here";
+        var choice = AnsiConsole.Prompt(new SelectionPrompt<string>().PageSize(14).AddChoices([.. charsets, other, stop])
+            .UseConverter(item => Markup.Escape(charsets.Contains(item) ? $"{item,-10} {Line(item)}" : item)));
+        if (choice == stop) return null;
+        if (choice == other)
+            choice = AskFor("Its Firebird name:", name => TextRepair.ForCharset(name.Trim()) is null ? $"Known: {string.Join(", ", TextRepair.Charsets)}" : null).Trim().ToUpperInvariant();
+        AnsiConsole.MarkupLine($"  [grey]{choice}[/]");
+        return choice;
+    }
+
+    internal static string Excerpt(string text)
+    {
+        var at = Math.Max(0, text.AsSpan().IndexOfAnyExceptInRange('\0', '\u007F'));
+        var start = Math.Max(0, at - 12);
+        return text.Substring(start, Math.Min(28, text.Length - start)).Trim();
+    }
+
+    private static Engine ChooseVersion(Engine[] engines)
+    {
+        var choices = engines.Reverse().ToArray();
+        var chosen = AnsiConsole.Prompt(new SelectionPrompt<Engine>().Title("  Upgrade to which version?").AddChoices(choices)
+            .UseConverter(engine => engine == choices[0] ? $"{engine} (newest)" : engine.ToString()));
+        AnsiConsole.MarkupLine($"  Upgrade to    [bold]{chosen}[/]");
+        return chosen;
+    }
+
+    private static string Choose(string title, string[] choices) => AnsiConsole.Prompt(new SelectionPrompt<string>().Title("  " + title).AddChoices(choices));
+
+    private static string AskFor(string question, Func<string, string?> problem) =>
+        AnsiConsole.Prompt(new TextPrompt<string>("  " + question + Environment.NewLine + "  >").Validate(text =>
+            problem(text) is { } message ? ValidationResult.Error($"  [red]{Markup.Escape(message)}[/]") : ValidationResult.Success()));
+
+    /// <summary>A file dragged into a terminal arrives in quotes when its path has spaces; PowerShell adds an ampersand.</summary>
+    internal static string Clean(string path) => Path.GetFullPath(path.Trim().TrimStart('&').Trim().Trim('"', '\''));
+
+    [System.Runtime.InteropServices.DllImport("kernel32")]
+    private static extern uint GetConsoleProcessList(uint[] processes, uint count);
+
+    /// <summary>True when no shell shares this console, so it closes with the program.</summary>
+    private static bool OwnsWindow() => !Console.IsInputRedirected && GetConsoleProcessList(new uint[2], 2) == 1;
+}

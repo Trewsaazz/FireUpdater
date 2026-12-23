@@ -41,7 +41,7 @@ internal static class Comparer
             else if (before.Error is not null) add(Severity.Note, $"{kind} {before.Name}", $"could not be calculated before the upgrade either: {before.Error}");
             else if (after.Error is not null) add(severity, $"{kind} {before.Name}", $"cannot be calculated: {after.Error}");
             else if (before.Rows != after.Rows) add(severity, $"{kind} {before.Name}", $"has {after.Rows:N0} rows instead of {before.Rows:N0}");
-            else if (before.Hash != after.Hash) add(severity, $"{kind} {before.Name}", "has different values");
+            else if (before.Hash != after.Hash) add(severity, $"{kind} {before.Name}", severity == Severity.Error ? "has different values" : "give other values. They are calculated when read, not stored, usually with a function that was replaced");
         }
         foreach (var name in remaining.Keys) add(severity, $"{kind} {name}", "was not in the source");
     }
@@ -78,19 +78,27 @@ internal static class Comparer
             }
         }
 
+        var isBefore30 = source.EngineVersion.Contains("V2.", StringComparison.Ordinal);
         var newPermissions = 0;
         foreach (var key in target.Objects.Keys.Where(key => !source.Objects.ContainsKey(key)))
         {
             var (table, name) = Split(key);
-            // Firebird 3.0 brought permission to use a domain, exception, generator or character set, and a restore grants
-            // it to everyone, because before that everyone could use them.
-            if (table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$PRIVILEGE") == "G") newPermissions++;
+            if (table == "RDB$USER_PRIVILEGES" && IsNewKindOfPermission(target.Objects[key])) newPermissions++;
             // The built-in versions of old functions come with their own parameter types and one helper function.
             else if (replacedFunctions.Count > 0 && (table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" || (table == "RDB$FIELDS" && name.StartsWith("RDB$", StringComparison.Ordinal)))) { }
             else if (replacedFunctions.Count > 0 && table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME") == "BOOLEANISLEAPYEAR") { }
             else add(Severity.Error, $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}", "was not in the source");
         }
         if (newPermissions > 0) add(Severity.Note, "Permissions", $"{newPermissions:N0} were added for things that needed no permission before Firebird 3.0");
+
+        // Firebird 3.0 brought permission to use a domain, exception or generator and to run an external function, and
+        // later versions one for character sets and collations. A restore grants it to everyone, who could use them before.
+        bool IsNewKindOfPermission(SortedDictionary<string, string> permission) => permission.GetValueOrDefault("RDB$PRIVILEGE") switch
+        {
+            "G" => isBefore30 || permission.GetValueOrDefault("RDB$OBJECT_TYPE") is "11" or "17",
+            "X" => isBefore30 && permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15",
+            _ => false,
+        };
 
         static (string Table, string Name) Split(string key) => (key[..key.IndexOf(' ')], key[(key.IndexOf(' ') + 1)..]);
 

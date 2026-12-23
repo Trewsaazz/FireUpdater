@@ -66,7 +66,7 @@ public sealed class UpgradeTests : IDisposable
         Assert.Equal(before, TestFolder.Hash(source));
     }
 
-    private sealed class CancelAt(string step, CancellationTokenSource cancel) : IProgressView
+    internal sealed class CancelAt(string step, CancellationTokenSource cancel) : IProgressView
     {
         public void Begin(string name) { if (name == step) cancel.CancelAfter(20); }
         public void Detail(string text) { }

@@ -31,7 +31,7 @@ internal static class Verifier
                 session.SourceRequest = new WorkerRequest(WorkerTask.Fingerprint, Engine.ForSource(header.Version).Version, copy);
             }
             var fingerprint = await session.ReadSource(cancel);
-            view.End($"{fingerprint.EngineVersion}, {Text.Count(fingerprint.Tables.Count, "table")}, {Text.Count(fingerprint.Tables.Sum(table => table.Rows), "row")}");
+            view.End($"{fingerprint.EngineVersion}, {Words.Count(fingerprint.Tables.Count, "table")}, {Words.Count(fingerprint.Tables.Sum(table => table.Rows), "row")}");
             return fingerprint;
         }
     }

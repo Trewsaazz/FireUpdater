@@ -24,7 +24,7 @@ internal sealed class Compiler(WorkerRequest request, Action<string, long> progr
         // Everything is read first: the attempts below roll back the transaction the queries run in.
         var work = new List<(string Item, string? Source, Func<string, string> Statement)>();
 
-        foreach (var row in Read(database, "select rdb$trigger_name, rdb$trigger_source from rdb$triggers where coalesce(rdb$system_flag, 0) = 0 and rdb$engine_name is null"))
+        foreach (var row in Read(database, "select rdb$trigger_name, rdb$trigger_source from rdb$triggers where coalesce(rdb$system_flag, 0) = 0 and rdb$engine_name is null and rdb$trigger_name not in (select rdb$trigger_name from rdb$check_constraints where rdb$trigger_name is not null)"))
             work.Add(($"trigger {row[0]}", row[1], source => $"alter trigger {Name(row[0]!)} {source}"));
 
         foreach (var row in Read(database, "select rdb$procedure_name, rdb$procedure_source from rdb$procedures where coalesce(rdb$system_flag, 0) = 0 and rdb$package_name is null and rdb$engine_name is null"))

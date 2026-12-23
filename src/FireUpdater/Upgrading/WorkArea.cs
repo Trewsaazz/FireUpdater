@@ -20,7 +20,7 @@ internal sealed class WorkArea : IDisposable
     {
         var drive = new DriveInfo(Path.GetPathRoot(Folder)!);
         if (drive.AvailableFreeSpace < bytes)
-            throw new UserException($"Not enough free space on {drive.Name}: this needs about {Text.Size(bytes)}, and {Text.Size(drive.AvailableFreeSpace)} is free.",
+            throw new UserException($"Not enough free space on {drive.Name}: this needs about {Words.Size(bytes)}, and {Words.Size(drive.AvailableFreeSpace)} is free.",
                 "Free some space, or use --work with a folder on another disk.");
     }
 
@@ -46,7 +46,7 @@ internal sealed class WorkArea : IDisposable
     }
 }
 
-internal static class Text
+internal static class Words
 {
     public static string Size(long bytes) => bytes switch
     {

@@ -106,6 +106,9 @@ internal static class WorkerTasks
             {
                 SrpVerifier = Convert.ToHexString(rows.Bytes(4)), SrpSalt = Convert.ToHexString(rows.Bytes(5)), Active = rows.IsNull(6) || rows.Text(6) == "true",
             });
+        using (var admins = database.Query("select distinct rdb$user from rdb$user_privileges where rdb$relation_name = 'RDB$ADMIN' and rdb$user_type = 8"))
+            while (admins.Read())
+                if (users.TryGetValue(admins.Text(0)!, out var admin)) users[admin.Name] = admin with { Admin = true };
         return users.Values.OrderBy(user => user.Name, StringComparer.Ordinal).ToList();
     }
 }

@@ -2,7 +2,7 @@ namespace FireUpdater.Upgrading;
 
 /// <summary>
 /// The functions of ib_udf and fbudf, the libraries every old Firebird came with. Firebird 4.0 dropped them and ships a
-/// script that puts exact replacements in their place.
+/// script that puts built-in versions in their place. Those return NULL for NULL, where the libraries returned 0 or empty text.
 /// </summary>
 internal static class LegacyFunctions
 {

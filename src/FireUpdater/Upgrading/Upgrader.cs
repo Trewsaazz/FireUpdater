@@ -11,6 +11,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
     /// </summary>
     public Func<CharsetQuestion, string?>? Ask { get; init; }
 
+    /// <summary>Asked after the check and before the long work. Returns false to stop there.</summary>
+    public Func<UpgradeResult, bool>? Confirm { get; init; }
+
     private UpgradeOptions _options = options;
 
     public Task<UpgradeResult> Check(CancellationToken cancel) => Run(checkOnly: true, cancel);
@@ -38,16 +41,21 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             session.SourcePageSize = source.PageSize;
             Describe(result, source);
             if (_options.Source.IsServer && !checkOnly) work.RequireSpace(source.SizeInBytes * 5 / 2);
-            view.End($"{Text.Count(result.Tables, "table")}, {Text.Count(result.Rows, "row")}");
+            view.End($"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
 
             (source, session) = await FindProblems(session, work, result, source, header, cancel);
-            if (checkOnly || result.IsBlocked) return result;
+            if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
 
             view.Begin("Back up");
             await session.Backup("source.fbk", structureOnly: false, cancel);
             view.End("done");
 
-            await RestoreAndVerify(session, work, result, source, header, output, cancel);
+            try { await RestoreAndVerify(session, work, result, source, header, output, cancel); }
+            catch when (output.IsServer)
+            {
+                await session.DropTarget(session.Target(output.Connection, local: false));
+                throw;
+            }
             return result;
         }
         finally
@@ -82,7 +90,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             session.SourceEngine = Engine.ForSource(result.SourceVersion);
             session.SourceRequest = request with { Engine = session.SourceEngine.Version };
             if (identity.Connections > 0)
-                result.Problems.Add(new Problem(ProblemKind.Attention, $"{Text.Count(identity.Connections, "other connection is", "other connections are")} using the database", identity.OtherUsers.Distinct().ToList(),
+                result.Problems.Add(new Problem(ProblemKind.Attention, $"{Words.Count(identity.Connections, "other connection is", "other connections are")} using the database", identity.OtherUsers.Distinct().ToList(),
                     "What they change from now on may be missing in the result. Upgrade when nobody is working, and stop using the old database afterwards."));
             view.End($"Firebird {result.SourceVersion} on {_options.Source.Host}");
             await RequireTargetServer(session, cancel);
@@ -100,7 +108,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         work.RequireSpace(checkOnly ? size + (64 << 20) : size * 7 / 2);
         var copy = await work.Copy(_options.Source.Path, "source.fdb", header, cancel);
         session.SourceRequest = new WorkerRequest(WorkerTask.Identify, session.SourceEngine.Version, copy);
-        view.End($"Firebird {header.Version}, {Text.Size(size)}");
+        view.End($"Firebird {header.Version}, {Words.Size(size)}");
         return header;
     }
 
@@ -117,6 +125,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         var version = await session.Run<string>(login with { Task = WorkerTask.ServerVersion, Database = output.Host! }, cancel);
         if (VersionNumber().Match(version) is not { Success: true } match || match.Groups[1].Value != _options.Target.Version)
             throw new UserException($"The server {output.Host} runs {version}, not {_options.Target}.", "Choose the version the server runs with --to.");
+        try { await session.Run<Identity>(login with { Task = WorkerTask.Identify }, cancel); }
+        catch (FirebirdException) { return; } // nothing there; gbak checks again when it creates the database
+        throw new UserException($"{output} already exists.", "Choose another name with --out. FireUpdater never replaces a database.");
     }
 
     private async Task<(Fingerprint, Session)> FindProblems(Session session, WorkArea work, UpgradeResult result, Fingerprint source, HeaderPage? header, CancellationToken cancel)
@@ -129,7 +140,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             var blocks = result.Problems.Count(problem => problem.Kind == ProblemKind.Blocks);
             var questions = result.Problems.Where(problem => problem.Kind == ProblemKind.NeedsAnswer).ToList();
             var others = result.Problems.Count - blocks - questions.Count;
-            view.End(blocks > 0 ? $"{Text.Count(blocks, "problem")} must be fixed first" : questions.Count > 0 ? "a question to answer first" : others > 0 ? $"can be upgraded, {Text.Count(others, "remark")}" : "no problems");
+            view.End(blocks > 0 ? $"{Words.Count(blocks, "problem")} must be fixed first" : questions.Count > 0 ? "a question to answer first" : others > 0 ? $"can be upgraded, {Words.Count(others, "remark")}" : "no problems");
             if (blocks > 0 || questions.Count == 0 || Ask is null) return (source, session);
 
             foreach (var question in questions.Select(problem => problem.Question!))
@@ -165,7 +176,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             if (online.ExitCode != 0) throw new UserException("The restored database could not be brought online.", string.Join(Environment.NewLine, online.Output));
         }
         var replaced = await session.ReplaceFunctions(target, source, cancel);
-        if (replaced.Count > 0) result.Repairs.Add($"{Text.Count(replaced.Count, "old library function")} replaced");
+        if (replaced.Count > 0) result.Repairs.Add($"{Words.Count(replaced.Count, "old library function")} replaced");
         await BuildIndexes(session, target, result, source, cancel);
         view.End(result.Repairs.Count == 0 ? "nothing to repair" : string.Join(", ", result.Repairs));
 
@@ -176,7 +187,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         result.Verified = result.Differences.All(difference => difference.Severity != Severity.Error);
         var wrong = result.Differences.Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).ToHashSet(StringComparer.Ordinal);
         result.TableRows = source.Tables.Select(table => new TableRows(table.Name, table.Rows, !wrong.Contains($"Table {table.Name}"))).ToList();
-        view.End(result.Verified ? $"{Text.Count(result.Tables, "table")}, {Text.Count(result.Rows, "row")}, all identical" : $"NOT identical: {Text.Count(wrong.Count, "difference")}");
+        view.End(result.Verified ? $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}, all identical" : $"NOT identical: {Words.Count(wrong.Count, "difference")}");
 
         if (output.IsServer)
         {
@@ -204,9 +215,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         var statements = missing.OrderBy(row => row.Value.ContainsKey("RDB$FOREIGN_KEY")).Select(row => $"ALTER INDEX {Sql.Name(row.Value["RDB$INDEX_NAME"], source.Dialect)} ACTIVE").ToList();
         var failures = await session.Run<List<string>>(target with { Task = WorkerTask.Execute, Lines = statements }, cancel);
         if (failures.Count > 0)
-            result.Problems.Add(new Problem(ProblemKind.Attention, $"{Text.Count(failures.Count, "index", "indexes")} could not be built", failures.Select(text => text.ReplaceLineEndings(" ")).ToList(),
+            result.Problems.Add(new Problem(ProblemKind.Attention, $"{Words.Count(failures.Count, "index", "indexes")} could not be built", failures.Select(text => text.ReplaceLineEndings(" ")).ToList(),
                 "The rows break the index's own rule, usually duplicates or a missing parent row. The rows are all there. Correct them in the original and run this again."));
-        if (failures.Count < missing.Count) result.Repairs.Add($"{Text.Count(missing.Count - failures.Count, "index", "indexes")} rebuilt");
+        if (failures.Count < missing.Count) result.Repairs.Add($"{Words.Count(missing.Count - failures.Count, "index", "indexes")} rebuilt");
     }
 
     /// <summary>For tables that differ, says in which columns.</summary>
@@ -230,7 +241,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
     {
         result.Tables = source.Tables.Count;
         result.Rows = source.Tables.Sum(table => table.Rows);
-        result.SourceDescription = $"{Text.Size(source.SizeInBytes)}, character set {source.Charset}, dialect {source.Dialect}";
+        result.SourceDescription = $"{Words.Size(source.SizeInBytes)}, character set {source.Charset}, dialect {source.Dialect}";
     }
 
     [GeneratedRegex(@"V(\d\.\d)")]
