@@ -84,6 +84,41 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("0", await _folder.Value(target, output, "select count(*) from rdb$indices where rdb$index_inactive = 1"));
     }
 
+    [Fact]
+    public async Task A_character_set_that_cannot_read_the_text_is_refused_and_another_answer_still_works()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (name varchar(20) character set utf8 not null primary key); insert into t values ('ESPANAXY'); comment on table t is 'COMMENTXY';", create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D2AXY");
+        Patch(source, "COMMENTXY"u8, "COMM\u00D2NTXY");
+        // Greek has nothing at that place.
+        var answers = new Queue<string>(["WIN1253", "WIN1253", "WIN1252", "WIN1252"]);
+        var titles = new List<string>();
+        var upgrader = new Upgrader(_folder.Options(source), _folder) { Ask = _ => answers.Dequeue(), Confirm = result => { titles.AddRange(result.Problems.Select(problem => problem.Title)); return true; } };
+
+        var refused = await _folder.Upgrade(_folder.Options(source) with { NameCharset = "WIN1253", DataCharset = "WIN1253" });
+        Assert.Null(refused.Output);
+        Assert.Equal(2, refused.Problems.Count(problem => problem.Title.Contains("cannot be read as WIN1253")));
+
+        var result = await upgrader.Upgrade(TestFolder.Cancel);
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Empty(answers);
+        Assert.Empty(titles);
+        Assert.Equal("ESPAÒAXY", await _folder.Value("5.0", result.Output!.Path, "select name from t"));
+        Assert.Equal("COMMÒNTXY", await _folder.Value("5.0", result.Output.Path, "select cast(rdb$description as varchar(50) character set utf8) from rdb$relations where rdb$relation_name = 'T'"));
+    }
+
+    [Fact]
+    public async Task A_name_that_no_longer_fits_once_corrected_is_named()
+    {
+        var result = await _folder.Upgrade(_folder.Options(_folder.Fixture("fb20-longnames")) with { NameCharset = "WIN1252" });
+
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal(["Año_de_la_construcción_del_baño"], problem.Items);
+        Assert.Null(result.Output);
+    }
+
     [Theory]
     [InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
     public async Task Triggers_on_connect_neither_run_nor_stop_an_upgrade(string target)

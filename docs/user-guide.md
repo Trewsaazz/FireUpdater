@@ -52,6 +52,9 @@ saying in which character set. FireUpdater shows a sample in several character s
 correctly. On the command line, use `--names-charset WIN1252`, or `--text-charset` for text in tables. A wrong choice
 changes accented letters, so look at the sample.
 
+Only text that is wrong is changed; the report says how much. On a server Firebird's own repair is used, which knows
+fewer cases. When it is not enough, FireUpdater asks you to copy the database file and upgrade that.
+
 **"Must not be empty, but rows have no value."** The database breaks its own rule. The message lists the rows. Give
 them a value in the original and run the upgrade again.
 

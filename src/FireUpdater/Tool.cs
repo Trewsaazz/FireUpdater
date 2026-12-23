@@ -20,9 +20,6 @@ internal static class Tool
     /// <param name="beforeRetry">Clears what a run left behind that ended because the file was held for a moment.</param>
     public static async Task<Result> Run(Engine engine, string tool, IReadOnlyList<string> arguments, string folder, string? user, string? password, Action<string>? onLine, CancellationToken cancel, Action? beforeRetry = null)
     {
-        // A trigger on connect can write a log, which a read-only copy refuses, or turn the connection down. A restore
-        // refuses the option: it creates the triggers last.
-        if (tool == "isql" || (tool == "gbak" && arguments.Contains("-b"))) arguments = ["-nodbtriggers", .. arguments];
         for (var attempt = 0; ; attempt++)
         {
             var result = await RunOnce(engine, tool, arguments, folder, user, password, onLine, cancel);

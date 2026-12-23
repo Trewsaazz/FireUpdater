@@ -37,9 +37,9 @@ internal sealed unsafe class Database : IDisposable
         Add(28, Encoding.Latin1.GetBytes(string.IsNullOrEmpty(user) ? "SYSDBA" : user));
         if (!string.IsNullOrEmpty(password)) Add(29, Encoding.Latin1.GetBytes(password));
         Add(48, Encoding.ASCII.GetBytes(charset));
-        // Database triggers, such as one that logs every connection, would write to a source on a server, and fail on
-        // a read-only copy.
-        Add(72, [1]);
+        // Skip database triggers: one that logs every connection would write to a source on a server, and fail on a
+        // read-only copy. Only the owner and SYSDBA may; others connect as any program does.
+        Add(NoTriggers, [1]);
 
         var path = AnsiPath.Encode(name);
         fixed (byte* pathPointer = path)
@@ -50,6 +50,11 @@ internal sealed unsafe class Database : IDisposable
             for (var attempt = 0; Isc.isc_attach_database(status, (short)path.Length, pathPointer, handle, (short)dpb.Count, dpbPointer) != 0; attempt++)
             {
                 var error = ToException(status);
+                if (error.Code == NotTheOwner && dpb[^3] == NoTriggers)
+                {
+                    dpb.RemoveRange(dpb.Count - 3, 3);
+                    continue;
+                }
                 // A file that does not exist gives the same message, and waiting does not help.
                 if (attempt == FirebirdException.BusyRetries || !FirebirdException.IsBusyFile(error.Message) || !File.Exists(name)) throw error;
                 Thread.Sleep(FirebirdException.BusyPause);
@@ -57,6 +62,9 @@ internal sealed unsafe class Database : IDisposable
         }
         Begin();
     }
+
+    private const byte NoTriggers = 72;
+    private const int NotTheOwner = 335544788;
 
     public int Dialect { get; set; }
 

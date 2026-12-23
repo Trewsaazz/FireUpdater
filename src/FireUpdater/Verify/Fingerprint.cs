@@ -25,6 +25,9 @@ internal sealed class Fingerprint
 
     public List<MalformedText> MalformedNames { get; set; } = [];
 
+    /// <summary>Names that no longer fit in the system tables once they are corrected.</summary>
+    public SortedSet<string> TooLongNames { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>True when the rows could not be read before the malformed names are corrected.</summary>
     public bool RowsAreMissing { get; set; }
 

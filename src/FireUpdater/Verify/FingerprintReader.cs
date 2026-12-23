@@ -227,12 +227,12 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
             if (field.Charset is UnicodeFss or Utf8 && !Ascii.IsValid(bytes))
             {
                 var valid = TextRepair.IsValidUtf8(bytes);
-                if (dataEncoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss))
+                if (dataEncoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss) && TextRepair.TryDecode(dataEncoding, bytes, out var text))
                 {
                     // gbak converts every value, so a correct one between wrong ones would be spoiled on both sides.
                     Count(valid ? result.CorrectText : result.RepairedText, field.Name);
                     // The same conversion the repair or the restore makes, so both sides compare equal.
-                    bytes = Encoding.UTF8.GetBytes(dataEncoding.GetString(bytes));
+                    bytes = Encoding.UTF8.GetBytes(text);
                 }
                 else if (!valid)
                 {

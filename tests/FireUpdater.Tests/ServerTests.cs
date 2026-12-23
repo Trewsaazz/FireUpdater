@@ -51,6 +51,56 @@ public sealed class ServerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_database_in_several_files_is_read_through_its_server()
+    {
+        using var server = new PrivateServer("Firebird-2.0.7");
+        await File.WriteAllTextAsync(_folder.File("create.sql"), $"""
+            create database '{server.Host}:{server.PathOf("sales.fdb")}' page_size 4096 length 200 pages file '{server.PathOf("sales.002")}';
+            create table t (id integer not null primary key, x varchar(4000));
+            commit;
+            {string.Join("\n", Enumerable.Range(1, 200).Select(id => $"insert into t values ({id}, '{string.Concat(Enumerable.Range(id, 900))}');"))}
+            commit;
+            """, TestFolder.Cancel);
+        var made = await Tool.Run(new Engine("2.5"), "isql", ["-q", "-bail", "-i", "create.sql"], _folder.Path, "SYSDBA", PrivateServer.Password, null, TestFolder.Cancel);
+        Assert.True(made.ExitCode == 0, string.Join("\n", made.Output));
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(200, result.Rows);
+        Assert.True(new FileInfo(server.PathOf("sales.002")).Length > 100_000, "The rows were meant to reach the second file.");
+    }
+
+    [Fact]
+    public async Task Someone_who_does_not_own_the_database_can_check_it()
+    {
+        using var server = new PrivateServer("Firebird-5.0", "create user reader password 'reader' using plugin Srp;\ncommit;\n");
+        File.Copy(await NewDatabase(), server.PathOf("sales.fdb"));
+        var there = new Location(server.Host, server.PathOf("sales.fdb"));
+
+        Assert.Empty(await Verifier.Run(there, there, new UpgradeOptions(there, Engine.V50) { User = "READER", Password = "reader" }, _folder, TestFolder.Cancel));
+    }
+
+    private async Task<string> NewDatabase()
+    {
+        var file = _folder.File("source.fdb");
+        await _folder.Sql("5.0", file, "create table t (id integer not null primary key); insert into t values (1); commit; grant select on t to public;", create: "");
+        return file;
+    }
+
+    [Fact]
+    public async Task What_can_only_be_repaired_in_a_file_says_so()
+    {
+        using var server = new PrivateServer("Firebird-2.0.7");
+        File.Copy(_folder.Fixture("fb20-accents"), server.PathOf("sales.fdb"));
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { NameCharset = "WIN1252", Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.Null(result.Output);
+        Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Advice.Contains("Copy the database file from the server"));
+    }
+
+    [Fact]
     public async Task A_local_file_becomes_a_database_on_a_new_server()
     {
         using var server = new PrivateServer("Firebird-5.0");

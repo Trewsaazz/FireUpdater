@@ -98,6 +98,10 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
                     SqlType.Text or SqlType.Varying => Decode(rows.Bytes(i), columns[i], raw).TrimEnd(' ', '\0'),
                     _ => rows.Text(i)!,
                 };
+                // Correcting makes a name longer: an accented letter takes two bytes in UTF-8. The engine describes such a
+                // column as three bytes a letter, but keeps to one.
+                if (onlyWrong && encoding is not null && rows.Columns[i].Type != SqlType.Blob && columns[i].Charset == UnicodeFss && Encoding.UTF8.GetByteCount(values[columns[i].Name]) > rows.Columns[i].Length / 3)
+                    result.TooLongNames.Add(values[columns[i].Name]);
             }
             var key = string.Join('|', table.Key.Select(column => values.GetValueOrDefault(column, ""))).TrimStart('|');
             foreach (var (column, bytes) in raw)
@@ -119,10 +123,10 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
         if (column.Charset is not (UnicodeFss or Utf8)) return Encoding.Latin1.GetString(bytes);
         var valid = TextRepair.IsValidUtf8(bytes);
         if (valid) result.NamesAlreadyUtf8++;
-        if (encoding is not null && !(valid && onlyWrong))
+        if (encoding is not null && !(valid && onlyWrong) && TextRepair.TryDecode(encoding, bytes, out var text))
         {
             if (!valid) result.RepairedNames++;
-            return encoding.GetString(bytes);
+            return text;
         }
         if (!valid) malformed.Add((column.Name, bytes.ToArray()));
         return TextRepair.Lenient(bytes);

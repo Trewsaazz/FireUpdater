@@ -57,7 +57,7 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     {
         var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
         var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join('\t', [table.Name, .. table.RepairedText.Keys])).ToList();
-        if (CanRepair && wrong.Count > 0) await Repair(WorkerTask.RepairText, wrong, cancel);
+        if (CanRepair && wrong.Count > 0 && source.Tables.All(table => table.MalformedText.Count == 0)) await Repair(WorkerTask.RepairText, wrong, cancel);
         return source;
     }
 
@@ -66,16 +66,18 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         // The structure is read as it was, and the rows after the repair: the engine cannot read a table whose own name
         // is wrong.
         var source = await ReadSource(cancel, request => request with { StructureOnly = true });
-        if (source.RepairedNames > 0) await Repair(WorkerTask.RepairNames, [], cancel);
+        // Nothing is touched while some of it cannot be read: another answer may follow.
+        var isRepairable = source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0;
+        if (isRepairable && source.RepairedNames > 0) await Repair(WorkerTask.RepairNames, [], cancel);
         try
         {
             var repaired = await ReadSource(cancel, request => request);
             (source.Tables, source.Computed) = (repaired.Tables, repaired.Computed);
-            var damage = Comparer.Compare(source, repaired, []).Where(difference => difference.Severity == Severity.Error).ToList();
+            var damage = !isRepairable ? [] : Comparer.Compare(source, repaired, []).Where(difference => difference.Severity == Severity.Error).ToList();
             if (damage.Count > 0)
                 throw new UserException("The names in this database could not be corrected without changing something else.", string.Join(Environment.NewLine, damage.Take(20).Select(difference => $"{difference.What}: {difference.Detail}")));
         }
-        catch (FirebirdException) when (source.MalformedNames.Count > 0) { source.RowsAreMissing = true; }
+        catch (FirebirdException) when (!isRepairable) { source.RowsAreMissing = true; }
         return source;
     }
 
@@ -100,7 +102,7 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     {
         if (!_createdOnServer) return;
         await File.WriteAllTextAsync(work.File("drop.sql"), "drop database;\n");
-        var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-i", "drop.sql", target.Database], work.Folder, target.User, target.Password, null, CancellationToken.None);
+        var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-nodbtriggers", "-i", "drop.sql", target.Database], work.Folder, target.User, target.Password, null, CancellationToken.None);
         if (result.ExitCode != 0) throw new UserException($"The unfinished database {target.Database} could not be removed.", "It is incomplete. Delete it on the server.");
     }
 
@@ -114,8 +116,9 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
 
     public async Task Backup(string file, bool structureOnly, CancellationToken cancel)
     {
-        // -g: no garbage collection, which would only slow it down.
-        List<string> arguments = ["-b", "-g", "-v"];
+        // -g: no garbage collection, which would only slow it down. -nodbtriggers: a trigger on connect can write a log,
+        // which a read-only copy refuses, or turn the connection down.
+        List<string> arguments = ["-b", "-g", "-v", "-nodbtriggers"];
         if (structureOnly) arguments.Add("-m");
         arguments.AddRange([SourceRequest.Database, file]);
         var result = await Tool.Run(SourceEngine, "gbak", arguments, work.Folder, SourceRequest.User, SourceRequest.Password, ReportTable, cancel);
@@ -154,7 +157,7 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         var standard = source.Functions.Where(LegacyFunctions.IsStandard).ToList();
         if (standard.Count == 0 || !options.Target.IsAtLeast(Engine.V40)) return [];
         await File.WriteAllTextAsync(work.File("functions.sql"), LegacyFunctions.Script(options.Target, standard), cancel);
-        var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-i", "functions.sql", target.Database], work.Folder, target.User, target.Password, null, cancel);
+        var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-nodbtriggers", "-i", "functions.sql", target.Database], work.Folder, target.User, target.Password, null, cancel);
         if (result.ExitCode != 0) throw new UserException("The old library functions could not be replaced.", string.Join(Environment.NewLine, result.Output.Take(20)));
 
         // What Firebird's script leaves out: mostly functions whose name is a built-in function today. The dead

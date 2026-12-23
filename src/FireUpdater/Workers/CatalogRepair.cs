@@ -6,7 +6,7 @@ namespace FireUpdater.Workers;
 /// <summary>Access to the system tables of a working copy, for repairs. Only the 2.5 engine lets them be written.</summary>
 internal abstract class CatalogRepair(WorkerRequest request)
 {
-    private const int UnicodeFss = 3, TextBlob = 1, CodeBlob = 2;
+    private const int UnicodeFss = 3, TextBlob = 1, CodeBlob = 2, LongestName = 31;
 
     protected WorkerRequest Request => request;
 
@@ -26,6 +26,18 @@ internal abstract class CatalogRepair(WorkerRequest request)
 
     /// <summary>What to store in place of text that is not valid UTF-8.</summary>
     protected virtual byte[] Correct(ReadOnlySpan<byte> bytes) => bytes.ToArray();
+
+    /// <summary>
+    /// The engine makes the names of security classes from a table's name. One that no longer fits is left empty: the
+    /// engine makes a new class when the permissions of the table are put back.
+    /// </summary>
+    private string CorrectName(string column, ReadOnlySpan<byte> bytes)
+    {
+        var corrected = Correct(bytes);
+        return corrected.Length > LongestName && column == "RDB$SECURITY_CLASS" ? "null" : Literal(corrected);
+    }
+
+    private static string Literal(ReadOnlySpan<byte> text) => $"_unicode_fss x'{Convert.ToHexString(text)}'";
 
     protected virtual byte[] CorrectCode(byte[] code) => code;
 
@@ -71,7 +83,7 @@ internal abstract class CatalogRepair(WorkerRequest request)
                     var text = rows.Bytes(i + 1).TrimEnd((byte)' ');
                     var valid = TextRepair.IsValidUtf8(text);
                     row.Texts[name] = Encoding.Latin1.GetString(text);
-                    row.Values[name] = $"_unicode_fss x'{Convert.ToHexString(valid ? text : Correct(text))}'";
+                    row.Values[name] = valid ? Literal(text) : CorrectName(name, text);
                     if (!valid) row.Changed.Add(name);
                 }
                 else if (rows.Columns[i + 1].Type is SqlType.Short or SqlType.Long or SqlType.Int64 or SqlType.Double) row.Values[name] = rows.Text(i + 1)!;

@@ -24,3 +24,5 @@ insert into plain values (1, 1, 1); insert into child values (1, 1); commit;
 grant select on "País" to "Dueño"; grant update ("Año") on "Compañía" to "Peña" with grant option; grant "Dueño" to "Peña" with admin option; grant execute on procedure "Mañana" to procedure q; grant select on "Compañía" to trigger "Tríg";
 comment on column plain.id is 'already right: Ã±';
 comment on database is 'ñ base'; comment on table "País" is 'Países'; comment on column "País"."Área" is 'área'; comment on generator "Señal" is 'señal'; comment on role "Dueño" is 'dueño'; comment on index "Índice" is 'índice'; commit;
+-- 28 letters fit once corrected, but the name of the engine's own security class for the table does not.
+create table "Descripción_del_año_y_la_edi" (id integer); grant select on "Descripción_del_año_y_la_edi" to "Dueño"; commit;

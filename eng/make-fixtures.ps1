@@ -55,7 +55,7 @@ function New-Fixture($engine, $sql, $output) {
 
 try {
     $fb20 = New-Engine '2.0' '2.0.7-Release' '2.0.7.13318-0' '240B0E99A80ABC7AC84C659621398A757F42639B078A28A0E16D50DF9AB7A2A8' 'D799E930B1D658BBEB048933EC4E55F5AE808B3B094A50E5D636DD5216C8940A'
-    foreach ($name in 'clean', 'charset', 'accents', 'udf', 'reserved', 'nulls', 'dialect1' | Where-Object { -not $Only -or $_ -in $Only }) { New-Fixture $fb20 $name "fb20-$name.fdb" }
+    foreach ($name in 'clean', 'charset', 'accents', 'longnames', 'udf', 'reserved', 'nulls', 'dialect1' | Where-Object { -not $Only -or $_ -in $Only }) { New-Fixture $fb20 $name "fb20-$name.fdb" }
 
     if ($Only) { return }
     $fb21 = New-Engine '2.1' '2.1.7-Release' '2.1.7.18553-0_Win32' '136CDD570EFD3D735D34392729397D1249D82D5F8D650BA543EFB937E58510A2' '1E9AE43B343F6BE7A63BA9E1C2F7B57881BBDBAA185AD629AE17EF5BD60EE7A6'

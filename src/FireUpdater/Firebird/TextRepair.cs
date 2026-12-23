@@ -28,6 +28,16 @@ internal static class TextRepair
     public static Encoding? ForCharset(string name) =>
         CodePages.TryGetValue(name, out var page) ? Encoding.GetEncoding(page, EncoderFallback.ReplacementFallback, new DecoderReplacementFallback("\uFFFD")) : null;
 
+    /// <summary>False when some byte means nothing in the character set, so that the text would be damaged for good.</summary>
+    public static bool TryDecode(Encoding encoding, ReadOnlySpan<byte> bytes, out string text)
+    {
+        text = encoding.GetString(bytes);
+        // Windows gives undefined bytes a place in the private area instead of failing. The Asian sets use most of that
+        // area for real characters.
+        var firstUndefined = encoding.IsSingleByte ? '\uF700' : '\uF8F0';
+        return !text.AsSpan().ContainsAnyInRange(firstUndefined, '\uF8FF') && !text.Contains('\uFFFD');
+    }
+
     public static bool IsValidUtf8(ReadOnlySpan<byte> bytes) => System.Text.Unicode.Utf8.IsValid(bytes);
 
     /// <summary>UTF-8 when it is valid, else the Windows code page. For messages, never for comparing data.</summary>

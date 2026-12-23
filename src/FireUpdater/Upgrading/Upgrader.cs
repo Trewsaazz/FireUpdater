@@ -154,7 +154,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             session = session.With(_options);
             foreach (var trial in new[] { "trial.fbk", "trial.fdb" }) File.Delete(work.File(trial));
             view.Begin("Read");
+            var repairedBefore = source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 ? source.RepairedNames : 0;
             source = await session.ReadSource(cancel);
+            source.RepairedNames += repairedBefore; // the working copy keeps what an earlier answer corrected
             Describe(result, source);
             view.End("again, with that character set");
         }

@@ -29,7 +29,8 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 1. **Copy.** The header page is read without an engine (`HeaderPage`), and unsafe files are refused. The working copy is
    marked read-only. A source on a server is not copied.
 2. **Read.** `FingerprintReader` hashes every row (SHA-256) and adds the hashes up per table, so row order does not
-   matter. `ObjectReader` reads all structure from the system tables.
+   matter. `ObjectReader` reads all structure from the system tables. Text in a wrong character set is then corrected in
+   the working copy (see below), and the fingerprint has the corrected text to compare with.
 3. **Check.** `Checker` looks for known problems, restores an empty copy in the new version and compiles all stored code
    there (`Compiler`).
 4. **Back up** with the source's `gbak`, and **restore** with the target's, under the old owner's name.
@@ -37,6 +38,19 @@ default: its shared memory has machine-wide names, and a private folder fails wh
    are built.
 6. **Verify.** The result is read the same way and `Comparer` compares. What is not known to be harmless is an error.
    Only then does the file get its final name.
+
+## Text without a character set
+
+Before 2.1 a program could store any bytes as a name, a comment, code or text. `gbak` has options for this, but they
+convert what was right as well, know only UNICODE_FSS columns, forget the comment on the database, and leave the old
+names in compiled code. So for files from 2.0 to 2.5 the working copy is corrected before `gbak` sees it. The 2.5 engine
+still lets system tables be written.
+
+- `NameRepair` corrects names, comments, source and the names inside compiled code. The engine refuses to change what
+  belongs to a constraint, a generator's name or a permission, so those are taken off and put back.
+- `TableTextRepair` corrects rows. Triggers are switched off meanwhile. The indexes of those tables too, because the
+  engine works out keys for the old text and fails; the new Firebird builds them.
+- A source on a server, or a copy that has a shadow, is never written to. There `gbak`'s options are used.
 
 ## Old library functions
 
@@ -55,6 +69,8 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 - The source is opened for reading only, and never by an engine.
 - Everything unfinished is in one temporary folder, which is removed however the run ends.
 - An existing database is never replaced. On a server, only a database that this run's `gbak` said it created is removed.
+- Database triggers, such as one on connect, do not run. Firebird allows skipping them to the owner and SYSDBA only, so
+  they do run when someone else checks or compares a database on a server.
 - "Identical" is only said when the comparison ran and found nothing.
 - Passwords go to child processes through the environment or standard input, never on a command line.
 

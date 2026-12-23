@@ -19,7 +19,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 
 ## What it does beyond gbak
 
-- Finds text that was stored without a character set, and shows how it reads in each one before you choose.
+- Finds text that was stored without a character set, and shows how it reads in each one before you choose. It then
+  corrects only what is wrong, also in table names, keys and compiled code, where `gbak`'s own repair gives up.
 - Replaces the functions of the old `ib_udf` and `fbudf` libraries, which Firebird 4.0 no longer has.
 - Compiles all stored code in the new version and lists what can no longer be edited, and the new reserved words.
 - Names the rows that break the database's own rules, and the tables that are damaged.
@@ -34,7 +35,12 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 - Free space needed: about three and a half times the size of the database. `--work` puts temporary files on another
   disk.
 - If it asks for a character set, look at the samples. A wrong answer changes accented letters for good in the new
-  database, and nothing can detect that afterwards.
+  database, and nothing can detect that afterwards. There is one answer for all names and one for all text in tables, so
+  text typed in two different old character sets comes out half right.
+- Prefer upgrading the file over upgrading through a server when old text needs repair. Most of it can only be corrected
+  in a copy of the file, and FireUpdater says so when it matters.
+- A database split over several files can only be upgraded through its server. A backup (`.fbk`, `.gbk`) has to be
+  restored first.
 
 **After**
 
@@ -57,10 +63,10 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 
 **State of version 1.0**
 
-- Tested with databases made by real Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 engines, and with real 2.0, 2.5 and 5.0
-  servers. The largest from 2.0 had 6 million rows (1.4 GB): 2 min 16 s, under 200 MB of memory. Two production
-  databases from 3.0 upgraded identical too. No production database from 2.0 or 2.1 has been tried yet, so run
-  `check` first and read what it finds.
+- Tested with databases made by real Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 engines and on real 2.0, 2.5 and 5.0
+  servers, with nine character sets, page sizes from 1 to 16 KB and both dialects. The largest from 2.0 had 6 million
+  rows (1.4 GB): 2 min 16 s, under 200 MB of memory. Production databases from 3.0 upgraded identical too. No
+  production database from 2.0 or 2.1 has been tried yet, so run `check` first and read what it finds.
 - `fireupdater.exe` is not signed, so Windows can warn when it is downloaded.
 - There is no licence for this code yet. The Firebird engines have their own, in the release.
 

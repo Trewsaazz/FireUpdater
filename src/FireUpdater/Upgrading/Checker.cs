@@ -17,7 +17,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (source.Dialect == 1)
             Add(ProblemKind.Attention, "This is a dialect 1 database", [], "It stays dialect 1, and everything in it keeps its meaning. New programs normally expect dialect 3.");
         // The trial below needs names it can store.
-        if (!_problems.Any(problem => problem.Question?.AboutNames == true)) await CheckCode(cancel);
+        if (!_problems.Any(problem => problem.Question?.AboutNames == true) && source.TooLongNames.Count == 0) await CheckCode(cancel);
         return _problems;
     }
 
@@ -26,10 +26,13 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
     private void CheckNames()
     {
         if (source.MalformedNames.Count > 0)
-            _problems.Add(new Problem(ProblemKind.NeedsAnswer, $"{Words.Count(source.MalformedNames.Count, "name, comment or piece of code was", "names, comments or pieces of code were")} stored without a character set",
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, $"{Words.Count(source.MalformedNames.Count, "name, comment or piece of code", "names, comments or pieces of code")} {Trouble(source.MalformedNames.Count, options.NameCharset)}",
                 source.MalformedNames.Select(text => text.Where).ToList(),
                 $"Choose the character set they were typed in: --names-charset, {Hint()}.")
             { Question = new CharsetQuestion(true, SuggestCharset(), source.MalformedNames) });
+        else if (source.TooLongNames.Count > 0)
+            Add(ProblemKind.Blocks, $"{Words.Count(source.TooLongNames.Count, "name is", "names are")} too long to be corrected", [.. source.TooLongNames],
+                "A name can have 31 bytes, and an accented letter takes two once its character set is right. Give these a shorter name in the original, or in a copy of it, then run this again.");
         else if (options.NameCharset is not null && !session.CanRepair && source is { RepairedNames: > 0, NamesAlreadyUtf8: > 0 })
             Add(ProblemKind.Attention, $"Names, comments and code are read as {options.NameCharset}", [],
                 $"{Words.Count(source.NamesAlreadyUtf8, "one was", "of them were")} right already and will now be wrong. To repair only the wrong ones, copy the database file from the server and upgrade the file.");
@@ -40,7 +43,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var samples = source.Tables.SelectMany(table => table.Samples).ToList();
         var fixable = samples.Where(sample => sample.CanBeRepaired).ToList();
         if (fixable.Count > 0)
-            _problems.Add(new Problem(ProblemKind.NeedsAnswer, "Some Unicode columns hold text in another character set", Columns(fixable),
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, options.DataCharset is null ? "Some Unicode columns hold text in another character set" : $"Some text in tables cannot be read as {options.DataCharset}", Columns(fixable),
                 $"Choose the character set the text was typed in: --text-charset, {Hint()}.")
             { Question = new CharsetQuestion(false, SuggestCharset(), fixable) });
         foreach (var table in source.Tables)
@@ -59,6 +62,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     /// <summary>The database's own character set is the best guess for what its owners typed.</summary>
     private string SuggestCharset() => TextRepair.ForCharset(source.Charset) is null ? "WIN1252" : source.Charset;
+
+    private static string Trouble(int count, string? triedCharset) =>
+        triedCharset is not null ? $"cannot be read as {triedCharset}" : $"{(count == 1 ? "was" : "were")} stored without a character set";
 
     private string Hint() => TextRepair.ForCharset(source.Charset) is null ? "for example WIN1252 for Western European Windows" : $"most likely {source.Charset}, which the database itself uses";
 
