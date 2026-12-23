@@ -65,8 +65,9 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 
 - Tested with databases made by real Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 engines and on real 2.0, 2.5 and 5.0
   servers, with nine character sets, page sizes from 1 to 16 KB and both dialects. The largest from 2.0 had 6 million
-  rows (1.4 GB): 2 min 16 s, under 200 MB of memory. Production databases from 3.0 upgraded identical too. No
-  production database from 2.0 or 2.1 has been tried yet, so run `check` first and read what it finds.
+  rows (1.4 GB): 2 min 16 s, under 200 MB of memory. 72 randomly generated 2.0 databases, with accents in every kind of
+  name, came out identical, and so did production databases from 3.0. No production database from 2.0 or 2.1 has been
+  tried yet, so run `check` first and read what it finds.
 - `fireupdater.exe` is not signed, so Windows can warn when it is downloaded.
 - There is no licence for this code yet. The Firebird engines have their own, in the release.
 
