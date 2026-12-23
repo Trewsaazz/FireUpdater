@@ -22,6 +22,8 @@ The graph is a snapshot. Confirm callers and tests with a text search before edi
 
 | Doc | Read it when you need |
 | --- | --------------------- |
-| [roadmap.md](roadmap.md) | What the tool does, the technical decisions, the phases, what was already tested, and the difficulty evaluation |
-
-Written in Phase 0, with the first code: `architecture.md`, `project-layout.md`, `adding-a-feature.md`.
+| [user-guide.md](user-guide.md) | How to use the program, what its messages mean, exit codes |
+| [architecture.md](architecture.md) | How an upgrade works, why each engine has its own process, the rules that must hold |
+| [project-layout.md](project-layout.md) | Which folder holds what |
+| [adding-a-feature.md](adding-a-feature.md) | Adding a check, a Firebird version, or a harmless difference |
+| [roadmap.md](roadmap.md) | Why the tool exists, the decisions, what is done and what is open |

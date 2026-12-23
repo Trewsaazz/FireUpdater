@@ -21,6 +21,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Copy-Item (Join-Path $root 'eng/third-party-notices.txt') $folder
 Copy-Item (Join-Path $root 'docs/user-guide.md') $folder
-Compress-Archive $folder $zip
+# Windows' own tar. Compress-Archive in Windows PowerShell writes paths other systems cannot read.
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C (Split-Path $folder) $name
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "$zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"
 Write-Host "SHA-256 $((Get-FileHash $zip -Algorithm SHA256).Hash)"

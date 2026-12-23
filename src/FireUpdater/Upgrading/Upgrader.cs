@@ -41,7 +41,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             session.SourcePageSize = source.PageSize;
             Describe(result, source);
             if (_options.Source.IsServer && !checkOnly) work.RequireSpace(source.SizeInBytes * 5 / 2);
-            view.End($"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
+            view.End(source.RowsAreMissing ? "the structure" : $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
 
             (source, session) = await FindProblems(session, work, result, source, header, cancel);
             if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
@@ -109,6 +109,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         work.RequireSpace(checkOnly ? size + (64 << 20) : size * 7 / 2);
         var copy = await work.Copy(_options.Source.Path, "source.fdb", header, cancel);
         session.SourceRequest = new WorkerRequest(WorkerTask.Identify, session.SourceEngine.Version, copy);
+        await session.FindOutWhetherNamesCanBeRepaired(header, cancel);
         view.End($"Firebird {header.Version}, {Words.Size(size)}");
         return header;
     }
@@ -150,7 +151,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
                 _options = question.AboutNames ? _options with { NameCharset = charset } : _options with { DataCharset = charset };
             }
             // Read again: names and text now have another meaning.
-            session = new Session(_options, work, view) { SourceRequest = session.SourceRequest, SourceEngine = session.SourceEngine, Owner = session.Owner, SourcePageSize = session.SourcePageSize };
+            session = new Session(_options, work, view) { SourceRequest = session.SourceRequest, SourceEngine = session.SourceEngine, Owner = session.Owner, SourcePageSize = session.SourcePageSize, CanRepairNames = session.CanRepairNames };
             foreach (var trial in new[] { "trial.fbk", "trial.fdb" }) File.Delete(work.File(trial));
             view.Begin("Read");
             source = await session.ReadSource(cancel);
@@ -171,6 +172,8 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         view.End("done");
 
         view.Begin("Repair");
+        if (source.RepairedNames > 0)
+            result.Repairs.Add($"{Words.Count(source.RepairedNames, "name, comment or piece of code", "names, comments and pieces of code")} corrected from {_options.NameCharset}");
         if (restored.HasInactiveIndexes)
         {
             var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);

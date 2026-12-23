@@ -2,10 +2,8 @@
 
 ## Status
 
-FireUpdater is at the planning stage: there is no code yet. The plan is [docs/roadmap.md](docs/roadmap.md).
-Do not describe anything as built that is not. `docs/architecture.md`, `docs/project-layout.md` and
-`docs/adding-a-feature.md` are written in Phase 0, together with the first code. Until they exist, the
-roadmap's "Technical decisions" and "Safety rules" are the source of truth.
+Version 1.0 is built. [docs/architecture.md](docs/architecture.md) and the code are the source of truth, and
+[docs/roadmap.md](docs/roadmap.md) says what is still open. Do not describe anything as built that is not.
 
 ## Start here
 
@@ -25,7 +23,7 @@ roadmap's "Technical decisions" and "Safety rules" are the source of truth.
    Details: [docs/README.md](docs/README.md#the-code-graph).
 2. **Find the right doc in [docs/README.md](docs/README.md).** It is the index of every project
    document, with a table that maps common questions to sections. Every doc lives in `docs/`.
-3. Before implementing, read and follow [docs/roadmap.md](docs/roadmap.md) and, once they exist,
+3. Before implementing, read and follow [docs/roadmap.md](docs/roadmap.md) and
    `docs/adding-a-feature.md`, `docs/architecture.md` and `docs/project-layout.md`.
    These docs and the relevant feature specifications are the source of truth. Do not invent
    architecture, APIs, conventions or workflows.
@@ -56,8 +54,7 @@ Before implementing a feature:
   just isolated snippets.
 - Search for existing methods, properties, commands and types before introducing new ones
   (`graphify def` first).
-- Understand the boundary between the main process and the per-engine worker processes (roadmap,
-  "Technical decisions").
+- Understand the boundary between the main process and the per-engine worker processes (`docs/architecture.md`).
 - Reuse established project patterns instead of creating parallel implementations.
 
 ## Planning
@@ -111,7 +108,8 @@ Pay particular attention to:
 - Passwords: never on a child process's command line, in a log or in a report.
 - Correct reporting: "verified" may only be printed when the comparison ran and matched.
 
-Build and test commands go in the [README](README.md) when Phase 0 creates the solution.
+Build and test commands are in the [README](README.md#build-and-test). While working, run only the tests of the change
+(`./eng/run-tests.ps1 --filter-class *ProblemTests`), and everything once at the end.
 
 Never claim that something compiled or passed tests unless you actually ran the relevant command. If a
 required compiler, dependency or environment is missing, report the limitation explicitly.
@@ -129,7 +127,7 @@ required compiler, dependency or environment is missing, report the limitation e
 
 - Every project document lives in `docs/` and is listed in [docs/README.md](docs/README.md). Do not
   add Markdown files to the repository root; add a new doc to `docs/` and to that index.
-- After implementing a feature (from Phase 0 on), review `docs/architecture.md` and `docs/project-layout.md` and update
+- After implementing a feature, review `docs/architecture.md` and `docs/project-layout.md` and update
   both whenever responsibilities or structure changed.
 - Update the roadmap only when the corresponding acceptance criteria have actually been met.
 - Keep documentation consistent with the code. Never document planned or incomplete functionality as

@@ -1,10 +1,78 @@
 # FireUpdater
 
-A Windows command-line tool that upgrades Firebird databases, from Firebird 2.0 up to the version you
-choose, and proves that the data arrived intact.
+A Windows command-line tool that upgrades whole Firebird databases, from Firebird **2.0, 2.1, 2.5, 3.0 or 4.0** to
+**3.0, 4.0 or 5.0**. It makes a new database next to the old one, compares every row of the two, and tells you whether
+they are identical. The original is only read.
 
-**Status: planning.** Nothing is built yet. See the [roadmap](docs/roadmap.md).
+```
+fireupdater                                             guided, no knowledge needed
+fireupdater check sales.fdb --to 5.0                    what would go wrong
+fireupdater upgrade sales.fdb --to 5.0                  one file
+fireupdater upgrade D:\databases --to 5.0               a whole folder
+fireupdater upgrade oldserver:C:\data\sales.fdb --out newserver:D:\data\sales.fdb
+fireupdater verify old.fdb new.fdb                      compare any two databases
+fireupdater users security2.fdb                         move the user accounts
+```
+
+You can also drag a database file onto `fireupdater.exe`. Nothing has to be installed: the Firebird engines are
+included. How to use it is in the [user guide](docs/user-guide.md).
+
+## What it does beyond gbak
+
+- Finds text that was stored without a character set, and shows how it reads in each one before you choose.
+- Replaces the functions of the old `ib_udf` and `fbudf` libraries, which Firebird 4.0 no longer has.
+- Compiles all stored code in the new version and lists what can no longer be edited, and the new reserved words.
+- Names the rows that break the database's own rules, and the tables that are damaged.
+- Compares every row, blob, generator and definition afterwards. It only says "identical" when that ran and matched.
+
+## Things to take into account
+
+**Before**
+
+- Close the programs that use the database. A file in use is refused, because a copy could be damaged. To upgrade
+  through the server instead, do it when nobody is working: a change during the run makes the comparison fail.
+- Free space needed: about three and a half times the size of the database. `--work` puts temporary files on another
+  disk.
+- If it asks for a character set, look at the samples. A wrong answer changes accented letters for good in the new
+  database, and nothing can detect that afterwards.
+
+**After**
+
+- Try your programs with the new database before you retire the old one, and keep the original for a while. Identical
+  data does not mean that a 15-year-old program accepts the new server: it may need a newer client library (`fbclient`),
+  or the old login method switched on.
+- Users and passwords are not in the database. `fireupdater users` makes a script for them. The script contains
+  passwords or hashes, so keep it private and delete it after use.
+- Replaced library functions return NULL when given NULL, where most old ones returned 0 or empty text. Impossible
+  calculations, such as `MOD(X, 0)`, give an error instead of infinity. Look for code such as `STRLEN(X) = 0`.
+- Functions from other vendors' libraries cannot be converted. The report lists them and what uses them.
+- Aliases and the files of external tables are outside the database, and are moved by hand.
+
+**What it does not do**
+
+- Go back to an older version, or read databases older than 2.0. Upgrade those to 2.5 first, with Firebird's tools.
+- Repair damaged databases. It stops and names the table, because repair can lose rows.
+- Open encrypted databases. Decrypt them on their own server first.
+- Clean up after a power cut. If that happens, delete the folder `fireupdater-...` next to the database.
+
+**State of version 1.0**
+
+- Tested with databases made by real Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 engines, and with real 2.0, 2.5 and 5.0
+  servers. The largest from 2.0 had 6 million rows (1.4 GB): 2 min 16 s, under 200 MB of memory. Two production
+  databases from 3.0 upgraded identical too. No production database from 2.0 or 2.1 has been tried yet, so run
+  `check` first and read what it finds.
+- `fireupdater.exe` is not signed, so Windows can warn when it is downloaded.
+- There is no licence for this code yet. The Firebird engines have their own, in the release.
+
+## Build and test
+
+Needs Windows and the .NET 10 SDK. The first build downloads the official Firebird kits and checks their SHA-256.
+
+```
+dotnet build                 build
+./eng/run-tests.ps1          all tests, against real engines and servers
+./eng/package.ps1            the release zip, in artifacts/
+```
 
 - All project documents: [docs/README.md](docs/README.md)
 - Rules for AI coding agents: [AGENTS.md](AGENTS.md)
-- Set up the code graph (graphify): `./eng/setup-graphify.ps1`

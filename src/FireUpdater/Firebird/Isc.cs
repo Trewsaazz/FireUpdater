@@ -72,6 +72,12 @@ internal static unsafe partial class Isc
     public static partial nint isc_open_blob2(nint* status, uint* db, uint* transaction, uint* blob, long* id, ushort bpbLength, byte* bpb);
 
     [LibraryImport(Library)]
+    public static partial nint isc_create_blob2(nint* status, uint* db, uint* transaction, uint* blob, long* id, ushort bpbLength, byte* bpb);
+
+    [LibraryImport(Library)]
+    public static partial nint isc_put_segment(nint* status, uint* blob, ushort length, byte* buffer);
+
+    [LibraryImport(Library)]
     public static partial nint isc_get_segment(nint* status, uint* blob, ushort* length, ushort bufferLength, byte* buffer);
 
     [LibraryImport(Library)]

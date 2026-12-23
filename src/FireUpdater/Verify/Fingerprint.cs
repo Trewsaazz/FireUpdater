@@ -25,6 +25,12 @@ internal sealed class Fingerprint
 
     public List<MalformedText> MalformedNames { get; set; } = [];
 
+    /// <summary>True when the rows could not be read before the malformed names are corrected.</summary>
+    public bool RowsAreMissing { get; set; }
+
+    /// <summary>How many names, comments and pieces of code were read in the given character set because they were wrong.</summary>
+    public int RepairedNames { get; set; }
+
     /// <summary>Names and code outside ASCII that are valid UTF-8, which a character set repair would damage.</summary>
     public int NamesAlreadyUtf8 { get; set; }
 
@@ -51,6 +57,10 @@ internal sealed class TableFingerprint
 
     /// <summary>UTF-8 columns that hold something else, with the number of rows.</summary>
     public Dictionary<string, long> MalformedText { get; set; } = [];
+
+    /// <summary>With a character set to repair UNICODE_FSS columns: values that were wrong, and that were right already.</summary>
+    public Dictionary<string, long> RepairedText { get; set; } = [];
+    public Dictionary<string, long> CorrectText { get; set; } = [];
 
     /// <summary>A few malformed values, for a preview.</summary>
     public List<MalformedText> Samples { get; set; } = [];

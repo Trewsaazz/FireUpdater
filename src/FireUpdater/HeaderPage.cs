@@ -75,6 +75,18 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         file.Write(bytes);
     }
 
+    /// <summary>Undoes <see cref="MakeCopyReadOnly"/> on a working copy.</summary>
+    public static void MakeCopyWritable(string copy, int odsMajor)
+    {
+        using var file = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var bytes = new byte[2];
+        file.Position = FlagsOffset;
+        file.ReadExactly(bytes);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(bytes) & ~ReadOnlyFlag(odsMajor)));
+        file.Position = FlagsOffset;
+        file.Write(bytes);
+    }
+
     /// <summary>Opens for reading and refuses when any program has the file open for writing.</summary>
     public static FileStream OpenShared(string path)
     {

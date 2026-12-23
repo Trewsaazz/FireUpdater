@@ -86,7 +86,7 @@ internal static class Report
         }
         if (result.Repairs.Count > 0) page.Append($"<h2>What was repaired</h2><ul>{string.Concat(result.Repairs.Select(repair => $"<li>{E(repair)}</li>"))}</ul>");
         var notes = result.Differences.Where(difference => difference.Severity != Severity.Error).ToList();
-        if (notes.Count > 0) List("Changes that lose nothing", notes);
+        if (notes.Count > 0) List("Other changes", notes);
 
         if (result.Output is not null)
             page.Append("""

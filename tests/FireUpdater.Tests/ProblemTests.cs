@@ -51,6 +51,36 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("ESPAÑAXY", await _folder.Value("5.0", result.Output!.Path, "select name from t where id = 1"));
     }
 
+    [Fact]
+    public async Task A_column_that_mixes_wrong_and_right_text_is_not_converted_as_a_whole()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, name varchar(20) character set unicode_fss); insert into t values (1, 'ESPANAXY'); insert into t values (2, 'Perú');", create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
+
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Contains("T.NAME", problem.Title);
+        Assert.Null(result.Output);
+    }
+
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("5.0")]
+    public async Task A_file_that_is_held_for_a_moment_is_waited_for(string engine)
+    {
+        var database = _folder.File("held.fdb");
+        await _folder.Sql(engine, database, "", create: "");
+        FileStream? scanner = null;
+        for (var attempt = 0; scanner is null; attempt++)
+            try { scanner = new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.None); }
+            catch (IOException) when (attempt < 50) { await Task.Delay(100, TestFolder.Cancel); }
+        var release = Task.Delay(1500, TestFolder.Cancel).ContinueWith(_ => scanner.Dispose(), TestFolder.Cancel);
+
+        Assert.Equal("1", await _folder.Value(engine, database, "select 1 from rdb$database"));
+        Assert.True(release.IsCompleted);
+    }
+
     [Theory]
     [InlineData("4.0"), InlineData("5.0")]
     public async Task Old_library_functions_are_replaced_and_other_vendors_are_left_alone(string target)
@@ -216,8 +246,8 @@ public sealed class ProblemTests : IDisposable
     public async Task Rows_that_break_a_unique_key_are_never_reported_as_identical()
     {
         var source = _folder.File("source.fdb");
-        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t (code); insert into t values (1, 'CODEXAAAA'); insert into t values (2, 'CODEXBBBB');", create: "");
-        Patch(source, "CODEXBBBB"u8, "CODEXAAAA");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t (code); insert into t values (1, 'CODEX-ONE'); insert into t values (2, 'CODEX-TWO');", create: "");
+        Patch(source, "CODEX-TWO"u8, "CODEX-ONE");
 
         var result = await _folder.Upgrade(_folder.Options(source));
 

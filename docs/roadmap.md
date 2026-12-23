@@ -11,10 +11,9 @@ The original is never changed.
 
 ## Where things stand
 
-- Planning. No code yet.
-- The riskiest assumption was tested by hand on 2026-12-23 and holds: a Firebird 2.0 file can reach 5.0 in
-  one backup and restore ([Already tested](#already-tested)).
-- **Next up:** the open decisions, then Phase 0.
+- Version 1.0 is built: phases 0 to 6, and phase 7 except for the open boxes below.
+- **Next up:** trials on real databases from 2.0 and 2.1. So far only two production databases, both from 3.0, have
+  been upgraded.
 
 ## What it looks like
 
@@ -140,9 +139,8 @@ support files. The tool starts a copy of itself as a worker for each engine and 
 raw bytes, hash it, and add the hashes up per table. Equal row counts and equal sums mean equal tables,
 without needing a primary key or a sort. Structure is compared from the system tables.
 
-**Database access inside the workers is a Phase 0 question.** The official .NET provider is tested only
-against Firebird 3.0 and later, so it may not work with the 2.5 engine. If it does not, the fallback is a
-small wrapper over Firebird's classic C API, which all these versions have.
+**Workers use Firebird's C API directly.** One set of declarations works with all four engines, 2.5 included, so no
+.NET provider is needed.
 
 ## Safety rules
 
@@ -163,31 +161,31 @@ Each phase ends with something usable. Sizes are relative: S, M, L, XL.
 
 ### Phase 0: Foundation (M)
 
-- [ ] Solution, tests, CI on Windows, and `architecture.md`, `project-layout.md`, `adding-a-feature.md`
-- [ ] Firebird kits downloaded by pinned hash (adapt FireStudio's `eng/Firebird.props` and `.targets`)
-- [ ] Script that builds fixture databases with real 2.0, 2.1, 2.5, 3.0, 4.0 and 5.0 engines (extend
+- [x] Solution, tests, CI on Windows, and `architecture.md`, `project-layout.md`, `adding-a-feature.md`
+- [x] Firebird kits downloaded by pinned hash (adapt FireStudio's `eng/Firebird.props` and `.targets`)
+- [x] Script that builds fixture databases with real 2.0, 2.1, 2.5, 3.0, 4.0 and 5.0 engines (extend
       FireStudio's `make-test-databases.ps1`)
-- [ ] Trial: read a 2.0 file through the 2.5.9 engine from C#, with the .NET provider, else the C API
-- [ ] Trial: back up from a running 2.0 and 2.5 server over the network
+- [x] Trial: read a 2.0 file through the 2.5.9 engine from C#, with the .NET provider, else the C API
+- [x] Trial: back up from a running 2.0 and 2.5 server over the network
 
 **Done when** CI builds every fixture, and a C# worker prints every row of the 2.0 fixture.
 
 ### Phase 1: Upgrade a file (M)
 
-- [ ] Detect the version, dialect, page size and character set of a file
-- [ ] `fireupdater upgrade FILE --to VERSION`: copy, back up, restore, rename
-- [ ] Disk space check, file-in-use check, progress, Ctrl+C with cleanup, clear exit codes
-- [ ] The banner
+- [x] Detect the version, dialect, page size and character set of a file
+- [x] `fireupdater upgrade FILE --to VERSION`: copy, back up, restore, rename
+- [x] Disk space check, file-in-use check, progress, Ctrl+C with cleanup, clear exit codes
+- [x] The banner
 
 **Done when** every clean fixture upgrades to every target above its own version, the source file's hash is
 unchanged, and cancelling at any step leaves no output file.
 
 ### Phase 2: Prove it is lossless (L)
 
-- [ ] Row, blob and generator comparison for every table
-- [ ] Structure comparison: every object type listed under [What lossless means](#what-lossless-means)
-- [ ] `fireupdater verify A B`, and an HTML and JSON report
-- [ ] Upgrade fails if verification fails
+- [x] Row, blob and generator comparison for every table
+- [x] Structure comparison: every object type listed under [What lossless means](#what-lossless-means)
+- [x] `fireupdater verify A B`, and an HTML and JSON report
+- [x] Upgrade fails if verification fails
 
 **Done when** changing one byte, one NULL, one grant or one generator in a result is caught, and a table far
 larger than memory verifies without memory growing.
@@ -196,55 +194,56 @@ larger than memory verifies without memory growing.
 
 The hardest phase, and the reason to use this tool instead of `gbak`.
 
-- [ ] `fireupdater check`: list every problem before touching anything, without changing anything
-- [ ] Character sets: detect malformed text, suggest a character set, show a preview of the repaired text
+- [x] `fireupdater check`: list every problem before touching anything, without changing anything
+- [x] Character sets: detect malformed text, suggest a character set, show a preview of the repaired text
       and let the user confirm. Never guess silently
-- [ ] Old UDFs: replace the standard ones with Firebird's script, list third-party ones with every object
+- [x] Old UDFs: replace the standard ones with Firebird's script, list third-party ones with every object
       that uses them
-- [ ] Reserved words: compile all stored code on an empty copy of the target and list what no longer compiles
-- [ ] Data that breaks its own rules (NULLs in NOT NULL columns, duplicate keys, broken foreign keys): list
+- [x] Reserved words: compile all stored code on an empty copy of the target and list what no longer compiles
+- [x] Data that breaks its own rules (NULLs in NOT NULL columns, duplicate keys, broken foreign keys): list
       the exact rows
-- [ ] Damaged databases: detect, explain and stop. Repair stays a manual decision
-- [ ] SQL dialect 1: keep the dialect, and warn about what changes
-- [ ] A fixture for every problem above
+- [x] Damaged databases: detect, explain and stop. Repair stays a manual decision
+- [x] SQL dialect 1: keep the dialect, and warn about what changes
+- [x] A fixture for every problem above
 
 **Done when** each broken fixture either upgrades and verifies, or stops with a message that names the object
 and says what to do.
 
 ### Phase 4: The interactive screen (M)
 
-- [ ] Guided flow: choose source, choose version, review the check, confirm, watch progress, see the result
-- [ ] Drag a file onto the window or the `.exe`
-- [ ] Banner entrance, narrow and non-Unicode fallbacks, `NO_COLOR`
+- [x] Guided flow: choose source, choose version, review the check, confirm, watch progress, see the result
+- [x] Drag a file onto the window or the `.exe`
+- [x] Banner entrance, narrow and non-Unicode fallbacks, `NO_COLOR`
 
 **Done when** someone who has never used Firebird tools can upgrade a file without reading documentation.
 
 ### Phase 5: Servers (L)
 
-- [ ] Back up from a remote server, version 2.0 and later, with the matching client
-- [ ] Restore to a local file, or to a new database on a target server
-- [ ] Warn when other users are connected. Changes made after the backup starts are not in the result, and
+- [x] Back up from a remote server, version 2.0 and later, with the matching client
+- [x] Restore to a local file, or to a new database on a target server
+- [x] Warn when other users are connected. Changes made after the backup starts are not in the result, and
       verification needs the source to be quiet
-- [ ] Old and new logins, wire encryption, and clear messages for each connection failure
+- [x] Old and new logins, wire encryption, and clear messages for each connection failure
 
 **Done when** a 2.0 server and a 2.5 server upgrade to a 5.0 server in CI, and a source that changes during
 the run is reported as not verified.
 
 ### Phase 6: Whole folders and users (M)
 
-- [ ] Upgrade a folder: one summary, one failure does not stop the rest, and a rerun skips finished files
-- [ ] Copy users from the old security database. Old passwords cannot become modern (SRP) passwords, so new
+- [x] Upgrade a folder: one summary, one failure does not stop the rest, and a rerun skips finished files
+- [x] Copy users from the old security database. Old passwords cannot become modern (SRP) passwords, so new
       ones are generated, or the old login method is kept if the user chooses it
-- [ ] List external table files and `aliases.conf` entries that need moving
+- [ ] Read `aliases.conf` and list the entries that need moving. External tables are listed; the report only reminds of
+      aliases
 
 **Done when** a folder of mixed versions with one broken database finishes and reports all of them correctly.
 
 ### Phase 7: Release 1.0 (M)
 
 - [ ] Trial runs on real old databases, with their owners' permission
-- [ ] Speed: parallel restore where the target supports it, and measured times for large files
-- [ ] Signed zip, winget package, licence notices for the Firebird kits
-- [ ] User guide, and a page on the EASystems site
+- [x] Speed: parallel restore where the target supports it, and measured times for large files
+- [ ] Signing and a winget package. The zip and the licence notices are done
+- [ ] A page on the EASystems site. The user guide is done
 
 **Done when** at least ten real databases, including three from 2.0 or 2.1, have upgraded and verified.
 
@@ -283,8 +282,7 @@ someone's only copy of 20 years of data is hard.
    person's confirmation.
 2. **Too few real test databases.** Made-up ones only contain the problems we already know. Start collecting
    real ones early.
-3. **The .NET provider may not talk to the 2.5 engine.** The fallback is known but is more work. Phase 0
-   settles it.
+3. **The .NET provider may not talk to the 2.5 engine.** Settled: the C API is used instead.
 4. **Third-party UDFs.** They cannot be converted automatically, only reported.
 5. **Application behaviour.** The database can be perfect and the customer's old program can still fail on
    Firebird 5, because of logins, drivers or changed SQL rules. The report must say this plainly.

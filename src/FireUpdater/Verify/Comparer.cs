@@ -57,7 +57,7 @@ internal static class Comparer
 
     private static void CompareObjects(Fingerprint source, Fingerprint target, IReadOnlyCollection<string> replacedFunctions, Action<Severity, string, string> add)
     {
-        foreach (var name in replacedFunctions) add(Severity.Note, $"Function {name}", "was in an old external library and is now built in");
+        foreach (var name in replacedFunctions) add(Severity.Note, $"Function {name}", "was in an old external library and has been replaced");
 
         foreach (var (key, before) in source.Objects)
         {
@@ -90,7 +90,7 @@ internal static class Comparer
             else if (replacedFunctions.Count > 0 && table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME") == "BOOLEANISLEAPYEAR") { }
             else add(Severity.Error, $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}", "was not in the source");
         }
-        if (newPermissions > 0) add(Severity.Note, "Permissions", $"{newPermissions:N0} were added for things that needed no permission before Firebird 3.0");
+        if (newPermissions > 0) add(Severity.Note, "Permissions", $"were added in {newPermissions:N0} places that needed none before Firebird 3.0");
 
         // Firebird 3.0 brought permission to use a domain, exception or generator and to run an external function, and
         // later versions one for character sets and collations. A restore grants it to everyone, who could use them before.

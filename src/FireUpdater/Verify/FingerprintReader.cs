@@ -28,7 +28,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         _result.Owner = database.Scalar("select rdb$owner_name from rdb$relations where rdb$relation_name = 'RDB$DATABASE'") ?? "";
 
         progress("the structure", 0);
-        new ObjectReader(database, _nameEncoding, _result).Read();
+        new ObjectReader(database, _nameEncoding, request.OnlyWrongNames, _result).Read();
 
         var tables = ReadTables(database);
         if (request.OnlyTables is { } only) tables = tables.Where(table => only.Contains(table.Name)).ToList();
@@ -44,7 +44,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
     private string Display(string raw)
     {
         var bytes = Encoding.Latin1.GetBytes(raw);
-        return _nameEncoding is not null ? _nameEncoding.GetString(bytes) : TextRepair.Lenient(bytes);
+        return _nameEncoding is not null && !(request.OnlyWrongNames && TextRepair.IsValidUtf8(bytes)) ? _nameEncoding.GetString(bytes) : TextRepair.Lenient(bytes);
     }
 
     private List<Table> ReadTables(Database database)
@@ -228,6 +228,8 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
             {
                 if (field.Charset == UnicodeFss && dataEncoding is not null)
                 {
+                    // gbak converts every value, so a correct one between wrong ones would be spoiled on both sides.
+                    Count(TextRepair.IsValidUtf8(bytes) ? result.CorrectText : result.RepairedText, field.Name);
                     // The same conversion the restore is told to make, so both sides compare equal.
                     bytes = Encoding.UTF8.GetBytes(dataEncoding.GetString(bytes));
                 }

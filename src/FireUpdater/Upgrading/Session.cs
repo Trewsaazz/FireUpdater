@@ -16,6 +16,17 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     /// <summary>Whoever restores a database becomes its owner, so the restore runs under the old owner's name.</summary>
     public string Owner { get; set; } = "SYSDBA";
 
+    /// <summary>True when the source is a working copy whose names can be corrected in place, before gbak sees them.</summary>
+    public bool CanRepairNames { get; set; }
+
+    /// <summary>
+    /// Only the 2.5 engine lets its system tables be written. A shadow is a second file that the engine keeps equal, so
+    /// writing to the copy would write to the original's shadow.
+    /// </summary>
+    public async Task FindOutWhetherNamesCanBeRepaired(HeaderPage header, CancellationToken cancel) =>
+        CanRepairNames = header.OdsMajor == 11 &&
+            (await Source<List<string[]>>(WorkerTask.Rows, cancel, request => request with { Lines = ["select count(*) from rdb$files"] }))[0][0] == "0";
+
     public Task<T> Source<T>(WorkerTask task, CancellationToken cancel, Func<WorkerRequest, WorkerRequest>? change = null)
     {
         var request = SourceRequest with { Task = task };
@@ -24,12 +35,33 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
 
     public Task<T> Run<T>(WorkerRequest request, CancellationToken cancel) => WorkerProcess.Run<T>(request, work.Folder, Report, cancel);
 
-    public Task<Fingerprint> ReadSource(CancellationToken cancel, Func<WorkerRequest, WorkerRequest>? change = null) =>
-        Source<Fingerprint>(WorkerTask.Fingerprint, cancel, request =>
+    public async Task<Fingerprint> ReadSource(CancellationToken cancel)
+    {
+        if (!CanRepairNames) return await ReadSource(cancel, request => request);
+        // The structure is read as it was, and the rows after the repair: the engine cannot read a table whose own name
+        // is wrong.
+        var source = await ReadSource(cancel, request => request with { StructureOnly = true });
+        if (source.RepairedNames > 0)
         {
-            request = request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, Threads = Readers };
-            return change is null ? request : change(request);
-        });
+            HeaderPage.MakeCopyWritable(SourceRequest.Database, 11);
+            await Source<int>(WorkerTask.RepairNames, cancel, request => request with { NameCharset = options.NameCharset });
+            HeaderPage.MakeCopyReadOnly(SourceRequest.Database, 11);
+        }
+        try
+        {
+            var repaired = await ReadSource(cancel, request => request);
+            (source.Tables, source.Computed) = (repaired.Tables, repaired.Computed);
+            var damage = Comparer.Compare(source, repaired, []).Where(difference => difference.Severity == Severity.Error).ToList();
+            if (damage.Count > 0)
+                throw new UserException("The names in this database could not be corrected without changing something else.", string.Join(Environment.NewLine, damage.Take(20).Select(difference => $"{difference.What}: {difference.Detail}")));
+        }
+        catch (FirebirdException) when (source.MalformedNames.Count > 0) { source.RowsAreMissing = true; }
+        return source;
+    }
+
+    public Task<Fingerprint> ReadSource(CancellationToken cancel, Func<WorkerRequest, WorkerRequest> change) =>
+        Source<Fingerprint>(WorkerTask.Fingerprint, cancel, request =>
+            change(request with { NameCharset = options.NameCharset, OnlyWrongNames = CanRepairNames, DataCharset = options.DataCharset, Threads = Readers }));
 
     /// <param name="local">A file in the temporary folder, which needs no login.</param>
     public WorkerRequest Target(string database, bool local) => new(WorkerTask.Fingerprint, options.Target.Version, database,
@@ -80,7 +112,7 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         // Small pages limit how long an index key can be, and 8 KB is the default since Firebird 3.0.
         if (structureOnly || SourcePageSize < 8192) arguments.AddRange(["-p", "8192"]);
         if (structureOnly) arguments.Add("-m");
-        if (options.NameCharset is not null) arguments.AddRange(["-fix_fss_metadata", options.NameCharset]);
+        if (options.NameCharset is not null && !CanRepairNames) arguments.AddRange(["-fix_fss_metadata", options.NameCharset]);
         if (options.DataCharset is not null) arguments.AddRange(["-fix_fss_data", options.DataCharset]);
         if (options.Target == Engine.V50 && !isServer) arguments.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
         arguments.AddRange([file, database]);
@@ -89,7 +121,7 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         {
             if (isServer && line.Contains("created database ", StringComparison.Ordinal)) _createdOnServer = true;
             ReportTable(line);
-        }, cancel);
+        }, cancel, beforeRetry: () => { if (!isServer) File.Delete(work.File(database)); });
         // 2 means that the data is in, but an index could not be built.
         return new RestoreResult(result.ExitCode is 0 or 2, result.ExitCode == 2, result.Problems.Take(50).ToList());
     }

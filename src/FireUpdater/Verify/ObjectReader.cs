@@ -8,7 +8,7 @@ namespace FireUpdater.Verify;
 /// Reads the structure of a database from its system tables. Every column is taken except those listed as
 /// internal, so what a later Firebird version adds is compared without a change here.
 /// </summary>
-internal sealed class ObjectReader(Database database, Encoding? encoding, Fingerprint result)
+internal sealed class ObjectReader(Database database, Encoding? encoding, bool onlyWrong, Fingerprint result)
 {
     /// <param name="Key">The columns that name a row.</param>
     /// <param name="Internal">Columns whose values are the engine's own business: numbering, caches, statistics.</param>
@@ -101,7 +101,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, Finger
             }
             var key = string.Join('|', table.Key.Select(column => values.GetValueOrDefault(column, ""))).TrimStart('|');
             foreach (var (column, bytes) in raw)
-                result.MalformedNames.Add(new MalformedText($"{Describe(table.Name)} {key.Replace('|', '.')}, {column[4..].ToLowerInvariant().Replace('_', ' ')}", bytes));
+                result.MalformedNames.Add(new MalformedText($"{$"{Describe(table.Name)} {key.Replace('|', '.')}".TrimEnd()}, {column[4..].ToLowerInvariant().Replace('_', ' ')}", bytes));
             foreach (var (column, value) in values.ToList())
                 if (value.Length > 400) values[column] = $"{value.Length} characters, sha256 {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)))}";
             // Permissions can repeat with another grantor.
@@ -119,7 +119,11 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, Finger
         if (column.Charset is not (UnicodeFss or Utf8)) return Encoding.Latin1.GetString(bytes);
         var valid = TextRepair.IsValidUtf8(bytes);
         if (valid) result.NamesAlreadyUtf8++;
-        if (encoding is not null) return encoding.GetString(bytes);
+        if (encoding is not null && !(valid && onlyWrong))
+        {
+            if (!valid) result.RepairedNames++;
+            return encoding.GetString(bytes);
+        }
         if (!valid) malformed.Add((column.Name, bytes.ToArray()));
         return TextRepair.Lenient(bytes);
     }

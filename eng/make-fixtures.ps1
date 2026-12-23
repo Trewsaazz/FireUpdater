@@ -5,7 +5,11 @@
 .DESCRIPTION
     FireUpdater does not ship those engines, so the databases are checked in. Run this by hand after editing
     tests/fixtures/sql; it is not part of the build. Tests make their 2.5 and newer databases themselves.
+
+.PARAMETER Only
+    Names of 2.0 fixtures to build, such as accents. Everything when left out.
 #>
+param([string[]] $Only)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -37,9 +41,10 @@ function New-Engine($version, $release, $build, $embedSha, $fullSha) {
 function New-Fixture($engine, $sql, $output) {
     $text = [IO.File]::ReadAllText((Join-Path $fixtures "sql/$sql.sql"))
     $dialect = if ($text -match '(?m)^-- dialect: 1') { 1 } else { 3 }
+    $names = if ($text -match '(?m)^-- names: none') { 'none' } else { 'win1252' }
     $database = Join-Path $work $output
     $script = Join-Path $work "$output.sql"
-    $create = "set sql dialect $dialect;`nset names win1252;`ncreate database '$database' user 'SYSDBA' password 'masterkey' page_size 2048 default character set win1252;`n"
+    $create = "set sql dialect $dialect;`nset names $names;`ncreate database '$database' user 'SYSDBA' password 'masterkey' page_size 2048 default character set win1252;`n"
     [IO.File]::WriteAllText($script, $create + $text, [Text.Encoding]::GetEncoding(1252))
     # Windows PowerShell turns a native program's stderr into errors, which 'Stop' would throw before the exit code is read.
     $log = & { $ErrorActionPreference = 'Continue'; & (Join-Path $engine.Dir 'isql.exe') -q -bail -i $script 2>&1 | ForEach-Object { "$_" } }
@@ -50,8 +55,9 @@ function New-Fixture($engine, $sql, $output) {
 
 try {
     $fb20 = New-Engine '2.0' '2.0.7-Release' '2.0.7.13318-0' '240B0E99A80ABC7AC84C659621398A757F42639B078A28A0E16D50DF9AB7A2A8' 'D799E930B1D658BBEB048933EC4E55F5AE808B3B094A50E5D636DD5216C8940A'
-    foreach ($name in 'clean', 'charset', 'udf', 'reserved', 'nulls', 'dialect1') { New-Fixture $fb20 $name "fb20-$name.fdb" }
+    foreach ($name in 'clean', 'charset', 'accents', 'udf', 'reserved', 'nulls', 'dialect1' | Where-Object { -not $Only -or $_ -in $Only }) { New-Fixture $fb20 $name "fb20-$name.fdb" }
 
+    if ($Only) { return }
     $fb21 = New-Engine '2.1' '2.1.7-Release' '2.1.7.18553-0_Win32' '136CDD570EFD3D735D34392729397D1249D82D5F8D650BA543EFB937E58510A2' '1E9AE43B343F6BE7A63BA9E1C2F7B57881BBDBAA185AD629AE17EF5BD60EE7A6'
     New-Fixture $fb21 'clean' 'fb21-clean.fdb'
     # Firebird's own sample database: the only fixture with array columns, which isql cannot fill.

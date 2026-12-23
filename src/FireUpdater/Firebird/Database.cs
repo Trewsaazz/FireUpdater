@@ -8,6 +8,15 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
 {
     /// <summary>Firebird's own error number, for the few errors the program handles itself.</summary>
     public int Code => code;
+
+    /// <summary>
+    /// A virus scanner, or the engine of a process that has just ended, can hold a file for a moment. Matches
+    /// Firebird's own words only, because Windows adds its part in the user's language.
+    /// </summary>
+    public static bool IsBusyFile(string message) =>
+        message.Contains("\"CreateFile (open)\"", StringComparison.Ordinal) || message.Contains("already opened by another engine instance", StringComparison.Ordinal);
+
+    public const int BusyRetries = 40, BusyPause = 250;
 }
 
 /// <summary>One connection with one read-only snapshot transaction, or a writable one when asked for.</summary>
@@ -28,6 +37,9 @@ internal sealed unsafe class Database : IDisposable
         Add(28, Encoding.Latin1.GetBytes(string.IsNullOrEmpty(user) ? "SYSDBA" : user));
         if (!string.IsNullOrEmpty(password)) Add(29, Encoding.Latin1.GetBytes(password));
         Add(48, Encoding.ASCII.GetBytes(charset));
+        // Database triggers, such as one that logs every connection, would write to a source on a server, and fail on
+        // a read-only copy.
+        Add(72, [1]);
 
         var path = AnsiPath.Encode(name);
         fixed (byte* pathPointer = path)
@@ -35,7 +47,13 @@ internal sealed unsafe class Database : IDisposable
         fixed (uint* handle = &_handle)
         {
             var status = stackalloc nint[Isc.StatusLength];
-            Check(status, Isc.isc_attach_database(status, (short)path.Length, pathPointer, handle, (short)dpb.Count, dpbPointer));
+            for (var attempt = 0; Isc.isc_attach_database(status, (short)path.Length, pathPointer, handle, (short)dpb.Count, dpbPointer) != 0; attempt++)
+            {
+                var error = ToException(status);
+                // A file that does not exist gives the same message, and waiting does not help.
+                if (attempt == FirebirdException.BusyRetries || !FirebirdException.IsBusyFile(error.Message) || !File.Exists(name)) throw error;
+                Thread.Sleep(FirebirdException.BusyPause);
+            }
         }
         Begin();
     }
@@ -78,9 +96,27 @@ internal sealed unsafe class Database : IDisposable
     }
 
     /// <summary>Runs a statement that returns no rows.</summary>
-    public void Execute(string sql)
+    /// <param name="blobs">Ids from <see cref="CreateBlob"/> for the statement's parameters.</param>
+    public void Execute(string sql, params long[] blobs)
     {
-        using var statement = new Statement(this, sql);
+        using var statement = new Statement(this, sql, blobs);
+    }
+
+    public long CreateBlob(ReadOnlySpan<byte> content)
+    {
+        long id = 0;
+        uint blob = 0;
+        var status = stackalloc nint[Isc.StatusLength];
+        fixed (uint* handle = &_handle)
+        fixed (uint* transaction = &_transaction)
+        fixed (byte* data = content)
+        {
+            Check(status, Isc.isc_create_blob2(status, handle, transaction, &blob, &id, 0, null));
+            for (var at = 0; at < content.Length; at += 32000)
+                Check(status, Isc.isc_put_segment(status, &blob, (ushort)Math.Min(32000, content.Length - at), data + at));
+            Check(status, Isc.isc_close_blob(status, &blob));
+        }
+        return id;
     }
 
     public Statement Query(string sql) => new(this, sql);
@@ -248,7 +284,7 @@ internal sealed unsafe class Database : IDisposable
         private byte* _row;
         private uint _handle;
 
-        public Statement(Database database, string sql)
+        public Statement(Database database, string sql, long[]? blobs = null)
         {
             _database = database;
             var text = database._sqlEncoding.GetBytes(sql + "\0");
@@ -273,7 +309,8 @@ internal sealed unsafe class Database : IDisposable
                     }
                     Columns = new Column[columns];
                     Bind();
-                    Check(status, Isc.isc_dsql_execute(status, transaction, handle, 1, null));
+                    if (blobs is not { Length: > 0 }) Check(status, Isc.isc_dsql_execute(status, transaction, handle, 1, null));
+                    else ExecuteWith(blobs, status, transaction, handle);
                 }
             }
             catch
@@ -281,6 +318,27 @@ internal sealed unsafe class Database : IDisposable
                 Dispose();
                 throw;
             }
+        }
+
+        private static void ExecuteWith(long[] blobs, nint* status, uint* transaction, uint* handle)
+        {
+            var input = Allocate(blobs.Length);
+            try
+            {
+                *(short*)(input + Isc.Sqlda.Used) = (short)blobs.Length;
+                fixed (long* ids = blobs)
+                {
+                    for (var i = 0; i < blobs.Length; i++)
+                    {
+                        var item = input + Isc.Sqlda.HeaderSize + i * Isc.Sqlda.ItemSize;
+                        *(short*)(item + Isc.Sqlda.Type) = (short)SqlType.Blob;
+                        *(short*)(item + Isc.Sqlda.Length) = 8;
+                        *(byte**)(item + Isc.Sqlda.Data) = (byte*)(ids + i);
+                    }
+                    Check(status, Isc.isc_dsql_execute(status, transaction, handle, 1, input));
+                }
+            }
+            finally { NativeMemory.Free(input); }
         }
 
         public Column[] Columns { get; private set; } = [];

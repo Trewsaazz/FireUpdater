@@ -17,7 +17,19 @@ internal static class Tool
     /// Runs in <paramref name="folder"/>, so that file names can be short and plain. The login goes through the
     /// environment, because a command line is visible to every program on the machine.
     /// </summary>
-    public static async Task<Result> Run(Engine engine, string tool, IEnumerable<string> arguments, string folder, string? user, string? password, Action<string>? onLine, CancellationToken cancel)
+    /// <param name="beforeRetry">Clears what a run left behind that ended because the file was held for a moment.</param>
+    public static async Task<Result> Run(Engine engine, string tool, IReadOnlyList<string> arguments, string folder, string? user, string? password, Action<string>? onLine, CancellationToken cancel, Action? beforeRetry = null)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var result = await RunOnce(engine, tool, arguments, folder, user, password, onLine, cancel);
+            if (result.ExitCode == 0 || attempt == FirebirdException.BusyRetries || !result.Output.Any(FirebirdException.IsBusyFile)) return result;
+            await Task.Delay(FirebirdException.BusyPause, cancel);
+            beforeRetry?.Invoke();
+        }
+    }
+
+    private static async Task<Result> RunOnce(Engine engine, string tool, IReadOnlyList<string> arguments, string folder, string? user, string? password, Action<string>? onLine, CancellationToken cancel)
     {
         var start = new ProcessStartInfo(Path.Combine(engine.Folder, tool + ".exe"), arguments)
         {
