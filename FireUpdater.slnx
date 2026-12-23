@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="src/FireUpdater/FireUpdater.csproj" />
+  <Project Path="tests/FireUpdater.Tests/FireUpdater.Tests.csproj" />
+</Solution>

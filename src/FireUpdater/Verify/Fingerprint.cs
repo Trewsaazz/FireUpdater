@@ -1,0 +1,64 @@
+namespace FireUpdater.Verify;
+
+/// <summary>Everything about a database that an upgrade must keep, small enough to compare.</summary>
+internal sealed class Fingerprint
+{
+    public string EngineVersion { get; set; } = "";
+    public int Dialect { get; set; }
+    public int PageSize { get; set; }
+    public string Charset { get; set; } = "NONE";
+    public string Owner { get; set; } = "";
+    public bool ForcedWrites { get; set; }
+
+    public List<TableFingerprint> Tables { get; set; } = [];
+
+    /// <summary>Computed columns: calculated by the engine, not stored, so they are compared apart.</summary>
+    public List<TableFingerprint> Computed { get; set; } = [];
+
+    public SortedDictionary<string, string> Generators { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>System table rows: "TABLE key" to column to value. Long values are hashed.</summary>
+    public SortedDictionary<string, SortedDictionary<string, string>> Objects { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The system table columns that exist here, because versions differ and only common ones compare.</summary>
+    public SortedSet<string> ObjectColumns { get; set; } = new(StringComparer.Ordinal);
+
+    public List<MalformedText> MalformedNames { get; set; } = [];
+
+    /// <summary>Names and code outside ASCII that are valid UTF-8, which a character set repair would damage.</summary>
+    public int NamesAlreadyUtf8 { get; set; }
+
+    public long SizeInBytes { get; set; }
+    public List<string> ExternalTables { get; set; } = [];
+
+    /// <summary>Functions from external libraries.</summary>
+    public List<ExternalFunction> Functions { get; set; } = [];
+}
+
+internal sealed class TableFingerprint
+{
+    public string Name { get; set; } = "";
+    public long Rows { get; set; }
+
+    /// <summary>The sum of the SHA-256 of every row, so it does not depend on the order rows come in.</summary>
+    public string Hash { get; set; } = "";
+
+    /// <summary>Per column, and only when asked for: finds which column differs.</summary>
+    public Dictionary<string, string>? ColumnHashes { get; set; }
+
+    /// <summary>NOT NULL columns that hold NULLs, with the number of rows.</summary>
+    public Dictionary<string, long> ForbiddenNulls { get; set; } = [];
+
+    /// <summary>UTF-8 columns that hold something else, with the number of rows.</summary>
+    public Dictionary<string, long> MalformedText { get; set; } = [];
+
+    /// <summary>A few malformed values, for a preview.</summary>
+    public List<MalformedText> Samples { get; set; } = [];
+
+    public string? Error { get; set; }
+}
+
+/// <summary>Text that is not valid in the character set it is stored as.</summary>
+internal sealed record MalformedText(string Where, byte[] Bytes, bool FixableAsUnicodeFss = true);
+
+internal sealed record ExternalFunction(string Name, string Module, string EntryPoint, List<string> UsedBy);

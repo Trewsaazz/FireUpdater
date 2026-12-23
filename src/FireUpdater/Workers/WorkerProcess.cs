@@ -1,0 +1,102 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using FireUpdater.Firebird;
+using FireUpdater.Verify;
+
+namespace FireUpdater.Workers;
+
+/// <summary>
+/// Work that needs a Firebird engine runs in a copy of this program, one engine per process: two client libraries in
+/// one process fight over configuration, ICU and lock files.
+/// </summary>
+internal static class WorkerProcess
+{
+    public const string Argument = "__worker";
+
+    /// <summary>Runs a task in a new process and returns its result.</summary>
+    public static async Task<T> Run<T>(WorkerRequest request, string scratch, Action<string, long>? progress, CancellationToken cancel)
+    {
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), Argument)
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false), CreateNoWindow = true,
+        };
+        FirebirdEnvironment.Apply(start, Path.Combine(AppContext.BaseDirectory, "engines", request.Engine), scratch);
+        using var process = Process.Start(start)!;
+        using var registration = cancel.Register(() => Stop(process));
+        var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request));
+            process.StandardInput.Close();
+        }
+        catch (IOException) { } // it died before reading; the exit below says why
+
+        T? result = default;
+        var done = false;
+        WorkerMessage? failure = null;
+        while (await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line)
+        {
+            var message = JsonSerializer.Deserialize<WorkerMessage>(line)!;
+            if (message.Error is not null) failure = message;
+            else if (message.Result is { } element) { result = element.Deserialize<T>(); done = true; }
+            else progress?.Invoke(message.Step ?? "", message.Rows);
+        }
+        await process.WaitForExitAsync(CancellationToken.None);
+        cancel.ThrowIfCancellationRequested();
+        if (failure is not null)
+            throw failure.Advice is not null ? new UserException(failure.Error!, failure.Advice) : new FirebirdException(failure.Error!, failure.Code);
+        if (!done) throw new UserException($"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).", (await errors).Trim());
+        return result!;
+    }
+
+    internal static void Stop(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { } // already gone
+    }
+
+    /// <summary>The other side: runs inside the worker process.</summary>
+    public static int Serve()
+    {
+        Console.InputEncoding = new UTF8Encoding(false);
+        var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        void Send(WorkerMessage message) { lock (output) output.WriteLine(JsonSerializer.Serialize(message)); }
+        try
+        {
+            var request = JsonSerializer.Deserialize<WorkerRequest>(Console.In.ReadLine()!)!;
+            Isc.Load(Path.Combine(AppContext.BaseDirectory, "engines", request.Engine));
+            var result = WorkerTasks.Run(request, (step, rows) => Send(new WorkerMessage(step, rows)));
+            Send(new WorkerMessage(Result: JsonSerializer.SerializeToElement(result)));
+            return 0;
+        }
+        catch (UserException error)
+        {
+            Send(new WorkerMessage(Error: error.Message, Advice: error.Advice ?? ""));
+            return 1;
+        }
+        catch (FirebirdException error)
+        {
+            Send(new WorkerMessage(Error: error.Message, Code: error.Code));
+            return 1;
+        }
+    }
+}
+
+internal static class FirebirdEnvironment
+{
+    /// <summary>
+    /// Points a process at one engine and at its own scratch folder, whatever Firebird is installed or configured on
+    /// this machine.
+    /// </summary>
+    public static void Apply(ProcessStartInfo start, string engineFolder, string scratch)
+    {
+        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("ISC_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("FIREBIRD", StringComparison.OrdinalIgnoreCase)).ToList())
+            start.Environment.Remove(name);
+        var locks = Directory.CreateDirectory(Path.Combine(scratch, "lock")).FullName;
+        start.Environment["FIREBIRD"] = engineFolder;
+        start.Environment["FIREBIRD_LOCK"] = locks;
+        start.Environment["FIREBIRD_TMP"] = locks;
+    }
+}

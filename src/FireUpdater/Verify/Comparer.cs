@@ -1,0 +1,102 @@
+namespace FireUpdater.Verify;
+
+internal enum Severity
+{
+    /// <summary>Expected, or without effect on the data. Listed in the report only.</summary>
+    Note,
+
+    /// <summary>The user should know, but nothing was lost.</summary>
+    Warning,
+
+    /// <summary>Not identical.</summary>
+    Error,
+}
+
+internal sealed record Difference(Severity Severity, string What, string Detail);
+
+/// <summary>Compares two fingerprints. Everything that is not known to be harmless is an error.</summary>
+internal static class Comparer
+{
+    /// <param name="replacedFunctions">Functions the upgrade replaced on purpose.</param>
+    public static List<Difference> Compare(Fingerprint source, Fingerprint target, IReadOnlyCollection<string> replacedFunctions)
+    {
+        var differences = new List<Difference>();
+        void Add(Severity severity, string what, string detail) => differences.Add(new Difference(severity, what, detail));
+
+        if (source.Dialect != target.Dialect) Add(Severity.Error, "SQL dialect", $"{source.Dialect} became {target.Dialect}");
+        CompareTables(source.Tables, target.Tables, Severity.Error, Add);
+        CompareTables(source.Computed, target.Computed, Severity.Warning, Add);
+        CompareGenerators(source, target, Add);
+        CompareObjects(source, target, replacedFunctions, Add);
+        return differences;
+    }
+
+    private static void CompareTables(List<TableFingerprint> source, List<TableFingerprint> target, Severity severity, Action<Severity, string, string> add)
+    {
+        var kind = severity == Severity.Error ? "Table" : "Computed columns of";
+        var remaining = target.ToDictionary(table => table.Name, StringComparer.Ordinal);
+        foreach (var before in source)
+        {
+            if (!remaining.Remove(before.Name, out var after)) add(severity, $"{kind} {before.Name}", "is missing");
+            else if (before.Error is not null) add(Severity.Note, $"{kind} {before.Name}", $"could not be calculated before the upgrade either: {before.Error}");
+            else if (after.Error is not null) add(severity, $"{kind} {before.Name}", $"cannot be calculated: {after.Error}");
+            else if (before.Rows != after.Rows) add(severity, $"{kind} {before.Name}", $"has {after.Rows:N0} rows instead of {before.Rows:N0}");
+            else if (before.Hash != after.Hash) add(severity, $"{kind} {before.Name}", "has different values");
+        }
+        foreach (var name in remaining.Keys) add(severity, $"{kind} {name}", "was not in the source");
+    }
+
+    private static void CompareGenerators(Fingerprint source, Fingerprint target, Action<Severity, string, string> add)
+    {
+        foreach (var (name, value) in source.Generators)
+        {
+            if (!target.Generators.TryGetValue(name, out var now)) add(Severity.Error, $"Generator {name}", "is missing");
+            else if (now != value) add(Severity.Error, $"Generator {name}", $"is at {now} instead of {value}");
+        }
+    }
+
+    private static void CompareObjects(Fingerprint source, Fingerprint target, IReadOnlyCollection<string> replacedFunctions, Action<Severity, string, string> add)
+    {
+        foreach (var name in replacedFunctions) add(Severity.Note, $"Function {name}", "was in an old external library and is now built in");
+
+        foreach (var (key, before) in source.Objects)
+        {
+            var (table, name) = Split(key);
+            if (IsReplacedFunction(table, name)) continue;
+            var what = $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}".TrimEnd();
+            if (!target.Objects.TryGetValue(key, out var after))
+            {
+                add(Severity.Error, what, "is missing");
+                continue;
+            }
+            foreach (var column in before.Keys.Union(after.Keys))
+            {
+                if (!source.ObjectColumns.Contains($"{table}.{column}") || !target.ObjectColumns.Contains($"{table}.{column}")) continue;
+                // Older versions leave a flag empty where newer ones write 0.
+                var old = before.GetValueOrDefault(column, "0");
+                var now = after.GetValueOrDefault(column, "0");
+                if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
+            }
+        }
+
+        var newPermissions = 0;
+        foreach (var key in target.Objects.Keys.Where(key => !source.Objects.ContainsKey(key)))
+        {
+            var (table, name) = Split(key);
+            // Firebird 3.0 brought permission to use a domain, exception, generator or character set, and a restore grants
+            // it to everyone, because before that everyone could use them.
+            if (table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$PRIVILEGE") == "G") newPermissions++;
+            // The built-in versions of old functions come with their own parameter types and one helper function.
+            else if (replacedFunctions.Count > 0 && (table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" || (table == "RDB$FIELDS" && name.StartsWith("RDB$", StringComparison.Ordinal)))) { }
+            else if (replacedFunctions.Count > 0 && table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME") == "BOOLEANISLEAPYEAR") { }
+            else add(Severity.Error, $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}", "was not in the source");
+        }
+        if (newPermissions > 0) add(Severity.Note, "Permissions", $"{newPermissions:N0} were added for things that needed no permission before Firebird 3.0");
+
+        static (string Table, string Name) Split(string key) => (key[..key.IndexOf(' ')], key[(key.IndexOf(' ') + 1)..]);
+
+        bool IsReplacedFunction(string table, string name) => table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" && replacedFunctions.Contains(name.Split('|')[0]);
+    }
+
+    private static string Show(string value) => value is "0" ? "empty" : $"\"{(value.Length > 120 ? value[..120] + "…" : value)}\"";
+}

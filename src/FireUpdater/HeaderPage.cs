@@ -1,0 +1,104 @@
+using System.Buffers.Binary;
+
+namespace FireUpdater;
+
+/// <summary>
+/// The first page of a database file, read without opening the database: opening can write to the file.
+/// Layouts are from src/jrd/ods.h of Firebird 2.5, 3.0, 4.0 and 5.0.
+/// </summary>
+internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int Dialect, bool ReadOnly)
+{
+    private const int FlagsOffset = 42;
+    private const int ActiveShadow = 0x1, CryptInProgress = 0x4, Encrypted = 0x40, BackupMask = 0xC00, ShutdownMask = 0x1080;
+
+    public string Version => (OdsMajor, OdsMinor) switch
+    {
+        (11, 0) => "2.0",
+        (11, 1) => "2.1",
+        (11, _) => "2.5",
+        (12, _) => "3.0",
+        (13, 0) => "4.0",
+        _ => "5.0",
+    };
+
+    public string Ods => $"{OdsMajor}.{OdsMinor}";
+
+    private static int ReadOnlyFlag(int ods) => ods == 11 ? 0x200 : 0x20;
+
+    public static HeaderPage Read(string path)
+    {
+        using var file = OpenShared(path);
+        var page = new byte[1024];
+        if (file.ReadAtLeast(page, page.Length, throwOnEndOfStream: false) < page.Length || page[0] != 1)
+            throw NotADatabase(path);
+
+        ushort At(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(page.AsSpan(offset));
+        var pageSize = At(16);
+        var raw = At(18);
+        var major = raw & 0x7FFF;
+        if (pageSize is not (1024 or 2048 or 4096 or 8192 or 16384 or 32768)) throw NotADatabase(path);
+        if ((raw & 0x8000) == 0 || major < 11)
+            throw new UserException($"{Path.GetFileName(path)} is older than Firebird 2.0 (on-disk structure {major}).",
+                "Upgrade it to Firebird 2.5 first: back it up with its own gbak and restore with 2.5.");
+        if (major > 13)
+            throw new UserException($"{Path.GetFileName(path)} was made by a Firebird newer than 5.0 (on-disk structure {major}).");
+
+        var flags = At(FlagsOffset);
+        if ((flags & ActiveShadow) != 0)
+            throw new UserException($"{Path.GetFileName(path)} is a shadow, a live copy that Firebird keeps of another file.", "Use the main database file.");
+        if (major > 11 && (flags & (Encrypted | CryptInProgress)) != 0)
+            throw new UserException($"{Path.GetFileName(path)} is encrypted.", "Decrypt it on its own server first (ALTER DATABASE DECRYPT).");
+        if ((flags & BackupMask) != 0)
+            throw new UserException($"{Path.GetFileName(path)} is locked for an nbackup copy, so recent changes are in a separate .delta file.",
+                "Unlock it on its own server first: nbackup -N <database>.");
+        if (HasSecondFile(page, major, pageSize))
+            throw new UserException($"{Path.GetFileName(path)} is split over several files.",
+                "Upgrade it through its server instead: fireupdater upgrade SERVER:PATH --to VERSION.");
+
+        return new HeaderPage(major, At(major == 11 ? 62 : 64), pageSize,
+            (flags & (major == 11 ? 0x100 : 0x10)) != 0 ? 3 : 1, (flags & ReadOnlyFlag(major)) != 0);
+    }
+
+    /// <summary>
+    /// Marks a working copy read-only, so that no engine can write to it, or to a shadow file it names, and takes it
+    /// out of shutdown so that it can be opened.
+    /// </summary>
+    public static void MakeCopyReadOnly(string copy, int odsMajor)
+    {
+        using var file = new FileStream(copy, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var bytes = new byte[2];
+        file.Position = FlagsOffset;
+        file.ReadExactly(bytes);
+        var flags = (BinaryPrimitives.ReadUInt16LittleEndian(bytes) | ReadOnlyFlag(odsMajor)) & ~ShutdownMask;
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)flags);
+        file.Position = FlagsOffset;
+        file.Write(bytes);
+    }
+
+    /// <summary>Opens for reading and refuses when any program has the file open for writing.</summary>
+    public static FileStream OpenShared(string path)
+    {
+        if (!File.Exists(path)) throw new UserException($"There is no file {path}.");
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+        }
+        catch (IOException error) when ((error.HResult & 0xFFFF) is 32 or 33)
+        {
+            throw new UserException($"{path} is in use, probably by a Firebird server. A copy made now could be damaged.",
+                "Close the programs that use it, or upgrade it through the server: fireupdater upgrade localhost:PATH --to VERSION.");
+        }
+    }
+
+    private static bool HasSecondFile(byte[] page, int major, int pageSize)
+    {
+        // Entries of <type> <length> <data> follow the fixed part of the header.
+        var secondFile = major == 11 ? 3 : 2;
+        for (var at = major switch { 11 => 96, 12 => 132, _ => 128 }; at + 1 < Math.Min(page.Length, pageSize) && page[at] != 0; at += page[at + 1] + 2)
+            if (page[at] == secondFile) return true;
+        return false;
+    }
+
+    private static UserException NotADatabase(string path) =>
+        new($"{Path.GetFileName(path)} is not a Firebird database.", "If it is a backup (.fbk, .gbk), restore it first and give the database file.");
+}

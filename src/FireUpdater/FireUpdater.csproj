@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>fireupdater</AssemblyName>
+    <RootNamespace>FireUpdater</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>FireUpdater</Product>
+    <Description>Upgrades Firebird databases, from 2.0 up, and proves the data arrived intact.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Spectre.Console" Version="0.57.2" />
+    <PackageReference Include="Spectre.Console.Cli" Version="0.57.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FireUpdater.Tests" />
+  </ItemGroup>
+
+  <!-- The Firebird engines, next to the program in engines/<version>/. -->
+  <Target Name="FetchEngines" BeforeTargets="PrepareForBuild">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\eng\fetch-engines.ps1&quot;" />
+  </Target>
+  <Target Name="ListEngineFiles" AfterTargets="FetchEngines" BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_EngineFile Include="$(EnginesDir)**\*" Exclude="$(EnginesDir)*\.complete" />
+      <None Include="@(_EngineFile)" Link="engines\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+      <!-- Firebird 2.5 needs the Visual C++ 2005 runtime. Windows looks for it beside the program that loads the
+           engine, so machines without that runtime installed find this copy. -->
+      <None Include="$(EnginesDir)2.5\Microsoft.VC80.CRT.manifest;$(EnginesDir)2.5\msvcr80.dll;$(EnginesDir)2.5\msvcp80.dll" Link="Microsoft.VC80.CRT\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,396 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace FireUpdater.Firebird;
+
+internal sealed class FirebirdException(string message, int code) : Exception(message)
+{
+    /// <summary>Firebird's own error number, for the few errors the program handles itself.</summary>
+    public int Code => code;
+}
+
+/// <summary>One connection with one read-only snapshot transaction, or a writable one when asked for.</summary>
+internal sealed unsafe class Database : IDisposable
+{
+    private uint _handle;
+    private uint _transaction;
+    private readonly bool _writable;
+
+    /// <param name="charset">NONE returns text exactly as stored. UTF8 is for running statements.</param>
+    public Database(string name, string? user, string? password, string charset = "NONE", bool writable = false, int dialect = 3)
+    {
+        _writable = writable;
+        Dialect = dialect;
+        _sqlEncoding = charset == "NONE" ? Encoding.Latin1 : Encoding.UTF8;
+        var dpb = new List<byte> { 1 };
+        void Add(byte tag, byte[] value) { dpb.Add(tag); dpb.Add((byte)value.Length); dpb.AddRange(value); }
+        Add(28, Encoding.Latin1.GetBytes(string.IsNullOrEmpty(user) ? "SYSDBA" : user));
+        if (!string.IsNullOrEmpty(password)) Add(29, Encoding.Latin1.GetBytes(password));
+        Add(48, Encoding.ASCII.GetBytes(charset));
+
+        var path = AnsiPath.Encode(name);
+        fixed (byte* pathPointer = path)
+        fixed (byte* dpbPointer = dpb.ToArray())
+        fixed (uint* handle = &_handle)
+        {
+            var status = stackalloc nint[Isc.StatusLength];
+            Check(status, Isc.isc_attach_database(status, (short)path.Length, pathPointer, handle, (short)dpb.Count, dpbPointer));
+        }
+        Begin();
+    }
+
+    public int Dialect { get; set; }
+
+    /// <summary>On a NONE connection text passes through untouched, so SQL may carry names as raw bytes.</summary>
+    private readonly Encoding _sqlEncoding;
+
+    public void Commit() { End(commit: true); Begin(); }
+
+    public void Rollback() { End(commit: false); Begin(); }
+
+    private void Begin()
+    {
+        // version3, then: read|write, concurrency (a stable snapshot), nowait
+        byte* parameters = stackalloc byte[] { 3, (byte)(_writable ? 9 : 8), 2, 7 };
+        fixed (uint* handle = &_handle)
+        fixed (uint* transaction = &_transaction)
+        {
+            var block = new Isc.TransactionBlock { Database = handle, Length = 4, Parameters = parameters };
+            var status = stackalloc nint[Isc.StatusLength];
+            Check(status, Isc.isc_start_multiple(status, transaction, 1, &block));
+        }
+    }
+
+    private void End(bool commit)
+    {
+        if (_transaction == 0) return;
+        fixed (uint* transaction = &_transaction)
+        {
+            var status = stackalloc nint[Isc.StatusLength];
+            var result = commit ? Isc.isc_commit_transaction(status, transaction) : Isc.isc_rollback_transaction(status, transaction);
+            if (result == 0) return;
+            var error = ToException(status);
+            if (commit) Isc.isc_rollback_transaction(status, transaction);
+            _transaction = 0;
+            throw error;
+        }
+    }
+
+    /// <summary>Runs a statement that returns no rows.</summary>
+    public void Execute(string sql)
+    {
+        using var statement = new Statement(this, sql);
+    }
+
+    public Statement Query(string sql) => new(this, sql);
+
+    /// <summary>The first column of the first row as text, or null.</summary>
+    public string? Scalar(string sql)
+    {
+        using var rows = Query(sql);
+        return rows.Read() ? rows.Text(0) : null;
+    }
+
+    /// <summary>Asks the engine for one number about the database (an isc_info item).</summary>
+    public long Info(byte item)
+    {
+        var bytes = InfoBytes(item);
+        return bytes.Length switch { 0 => 0, 1 => bytes[0], 2 => BinaryPrimitives.ReadInt16LittleEndian(bytes), 4 => BinaryPrimitives.ReadInt32LittleEndian(bytes), _ => BinaryPrimitives.ReadInt64LittleEndian(bytes) };
+    }
+
+    /// <summary>For example "WI-V2.5.9.27139 Firebird 2.5".</summary>
+    public string EngineVersion()
+    {
+        // isc_info_firebird_version: a count, then length-prefixed strings. The first is the engine.
+        var bytes = InfoBytes(103);
+        return bytes.Length < 2 ? "" : Encoding.ASCII.GetString(bytes, 2, Math.Min(bytes[1], bytes.Length - 2));
+    }
+
+    private byte[] InfoBytes(byte item)
+    {
+        var buffer = stackalloc byte[1024];
+        fixed (uint* handle = &_handle)
+        {
+            var status = stackalloc nint[Isc.StatusLength];
+            Check(status, Isc.isc_database_info(status, handle, 1, &item, 1024, buffer));
+        }
+        if (buffer[0] != item) return [];
+        return new ReadOnlySpan<byte>(buffer + 3, *(ushort*)(buffer + 1)).ToArray();
+    }
+
+    /// <summary>Feeds a blob's content to <paramref name="sink"/> in pieces and returns its length.</summary>
+    public long ReadBlob(long id, byte[] buffer, Action<ReadOnlyMemory<byte>> sink)
+    {
+        long total = 0;
+        uint blob = 0;
+        var status = stackalloc nint[Isc.StatusLength];
+        fixed (uint* handle = &_handle)
+        fixed (uint* transaction = &_transaction)
+        fixed (byte* data = buffer)
+        {
+            Check(status, Isc.isc_open_blob2(status, handle, transaction, &blob, &id, 0, null));
+            while (true)
+            {
+                ushort length;
+                var result = Isc.isc_get_segment(status, &blob, &length, (ushort)Math.Min(buffer.Length, 65535), data);
+                if (result == Isc.SegmentsEnd) break;
+                if (result != 0 && result != Isc.SegmentPartial)
+                {
+                    var error = ToException(status);
+                    Isc.isc_close_blob(status, &blob);
+                    throw error;
+                }
+                sink(buffer.AsMemory(0, length));
+                total += length;
+            }
+            Check(status, Isc.isc_close_blob(status, &blob));
+        }
+        return total;
+    }
+
+    public byte[] ReadBlob(long id)
+    {
+        var content = new MemoryStream();
+        ReadBlob(id, new byte[32768], piece => content.Write(piece.Span));
+        return content.ToArray();
+    }
+
+    /// <summary>The bounds and element type of an array column, for <see cref="ReadArray"/>.</summary>
+    public byte[] DescribeArray(string relation, string field)
+    {
+        var descriptor = new byte[136];
+        var status = stackalloc nint[Isc.StatusLength];
+        fixed (uint* handle = &_handle)
+        fixed (uint* transaction = &_transaction)
+        fixed (byte* relationPointer = _sqlEncoding.GetBytes(relation + "\0"))
+        fixed (byte* fieldPointer = _sqlEncoding.GetBytes(field + "\0"))
+        fixed (byte* target = descriptor)
+            Check(status, Isc.isc_array_lookup_bounds(status, handle, transaction, relationPointer, fieldPointer, target));
+        return descriptor;
+    }
+
+    public byte[] ReadArray(long id, byte[] descriptor)
+    {
+        // dtype @0, element length @2, dimensions @68, bounds (lower, upper as 16-bit) @72
+        var element = BinaryPrimitives.ReadUInt16LittleEndian(descriptor.AsSpan(2)) + (descriptor[0] == 37 ? 2 : 0);
+        var size = element;
+        for (var i = 0; i < BinaryPrimitives.ReadInt16LittleEndian(descriptor.AsSpan(68)); i++)
+        {
+            var bounds = descriptor.AsSpan(72 + i * 4);
+            size *= BinaryPrimitives.ReadInt16LittleEndian(bounds[2..]) - BinaryPrimitives.ReadInt16LittleEndian(bounds) + 1;
+        }
+        var slice = new byte[size];
+        var status = stackalloc nint[Isc.StatusLength];
+        fixed (uint* handle = &_handle)
+        fixed (uint* transaction = &_transaction)
+        fixed (byte* descriptorPointer = descriptor)
+        fixed (byte* target = slice)
+            Check(status, Isc.isc_array_get_slice(status, handle, transaction, &id, descriptorPointer, target, &size));
+        return slice;
+    }
+
+    /// <summary>The version text of a server, which needs no database on it.</summary>
+    public static string ServerVersion(string host, string user, string password)
+    {
+        var spb = new List<byte> { 2, 2 };
+        void Add(byte tag, string value) { var bytes = Encoding.Latin1.GetBytes(value); spb.Add(tag); spb.Add((byte)bytes.Length); spb.AddRange(bytes); }
+        Add(28, user);
+        Add(29, password);
+        var name = Encoding.Latin1.GetBytes($"{host}:service_mgr");
+        var status = stackalloc nint[Isc.StatusLength];
+        uint service = 0;
+        fixed (byte* namePointer = name)
+        fixed (byte* spbPointer = spb.ToArray())
+            Check(status, Isc.isc_service_attach(status, (ushort)name.Length, namePointer, &service, (ushort)spb.Count, spbPointer));
+        byte request = 55; // isc_info_svc_server_version
+        var buffer = stackalloc byte[512];
+        var result = Isc.isc_service_query(status, &service, null, 0, null, 1, &request, 512, buffer);
+        var error = result == 0 ? null : ToException(status);
+        Isc.isc_service_detach(status, &service);
+        if (error is not null) throw error;
+        return buffer[0] == request ? Encoding.ASCII.GetString(buffer + 3, *(ushort*)(buffer + 1)) : "";
+    }
+
+    internal static void Check(nint* status, nint result)
+    {
+        if (result != 0) throw ToException(status);
+    }
+
+    private static FirebirdException ToException(nint* status)
+    {
+        var code = (int)status[1];
+        var lines = new List<string>();
+        var buffer = stackalloc byte[1024];
+        var next = status;
+        while (Isc.fb_interpret(buffer, 1024, &next) != 0)
+            lines.Add(TextRepair.Lenient(new ReadOnlySpan<byte>(buffer, 1024)[..new ReadOnlySpan<byte>(buffer, 1024).IndexOf((byte)0)]));
+        return new FirebirdException(string.Join(Environment.NewLine, lines), code);
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0) return;
+        try { End(commit: false); } catch (FirebirdException) { } // the connection is going away anyway
+        fixed (uint* handle = &_handle)
+        {
+            var status = stackalloc nint[Isc.StatusLength];
+            Isc.isc_detach_database(status, handle);
+        }
+        _handle = 0;
+    }
+
+    /// <summary>A running statement. Values are read from the row buffer the engine fills.</summary>
+    internal sealed class Statement : IDisposable
+    {
+        private readonly Database _database;
+        private readonly byte* _sqlda;
+        private byte* _row;
+        private uint _handle;
+
+        public Statement(Database database, string sql)
+        {
+            _database = database;
+            var text = database._sqlEncoding.GetBytes(sql + "\0");
+            var status = stackalloc nint[Isc.StatusLength];
+            const int guess = 32;
+            _sqlda = Allocate(guess);
+            try
+            {
+                fixed (uint* db = &database._handle)
+                fixed (uint* transaction = &database._transaction)
+                fixed (uint* handle = &_handle)
+                fixed (byte* sqlPointer = text)
+                {
+                    Check(status, Isc.isc_dsql_allocate_statement(status, db, handle));
+                    Check(status, Isc.isc_dsql_prepare(status, transaction, handle, 0, sqlPointer, (ushort)database.Dialect, _sqlda));
+                    var columns = *(short*)(_sqlda + Isc.Sqlda.Used);
+                    if (columns > guess)
+                    {
+                        NativeMemory.Free(_sqlda);
+                        _sqlda = Allocate(columns);
+                        Check(status, Isc.isc_dsql_describe(status, handle, 1, _sqlda));
+                    }
+                    Columns = new Column[columns];
+                    Bind();
+                    Check(status, Isc.isc_dsql_execute(status, transaction, handle, 1, null));
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public Column[] Columns { get; private set; } = [];
+
+        private static byte* Allocate(int columns)
+        {
+            var sqlda = (byte*)NativeMemory.AllocZeroed((nuint)(Isc.Sqlda.HeaderSize + columns * Isc.Sqlda.ItemSize));
+            *(short*)(sqlda + Isc.Sqlda.Version) = 1;
+            *(short*)(sqlda + Isc.Sqlda.Allocated) = (short)columns;
+            return sqlda;
+        }
+
+        private void Bind()
+        {
+            var size = 0;
+            for (var i = 0; i < Columns.Length; i++)
+            {
+                var item = _sqlda + Isc.Sqlda.HeaderSize + i * Isc.Sqlda.ItemSize;
+                var type = (SqlType)(*(short*)(item + Isc.Sqlda.Type) & ~1);
+                var length = *(ushort*)(item + Isc.Sqlda.Length);
+                size = (size + 15) & ~15;
+                Columns[i] = new Column(type, *(short*)(item + Isc.Sqlda.Scale), *(short*)(item + Isc.Sqlda.SubType), length, size);
+                size += length + (type == SqlType.Varying ? 2 : 0);
+            }
+            var indicators = (size + 15) & ~15;
+            _row = (byte*)NativeMemory.AllocZeroed((nuint)(indicators + Columns.Length * 2 + 16));
+            for (var i = 0; i < Columns.Length; i++)
+            {
+                var item = _sqlda + Isc.Sqlda.HeaderSize + i * Isc.Sqlda.ItemSize;
+                *(short*)(item + Isc.Sqlda.Type) |= 1; // always ask for the NULL indicator, even for NOT NULL columns
+                *(byte**)(item + Isc.Sqlda.Data) = _row + Columns[i].Offset;
+                *(byte**)(item + Isc.Sqlda.Indicator) = _row + indicators + i * 2;
+            }
+            _indicators = (short*)(_row + indicators);
+        }
+
+        private short* _indicators;
+
+        public bool Read()
+        {
+            var status = stackalloc nint[Isc.StatusLength];
+            fixed (uint* handle = &_handle)
+            {
+                var result = Isc.isc_dsql_fetch(status, handle, 1, _sqlda);
+                if (result == Isc.EndOfRows) return false;
+                Check(status, result);
+                return true;
+            }
+        }
+
+        public bool IsNull(int column) => _indicators[column] < 0;
+
+        /// <summary>The value's bytes, without the length prefix or unused space.</summary>
+        public ReadOnlySpan<byte> Bytes(int column)
+        {
+            ref readonly var info = ref Columns[column];
+            var data = _row + info.Offset;
+            return info.Type switch
+            {
+                SqlType.Varying => new(data + 2, *(ushort*)data),
+                SqlType.TimestampTz or SqlType.TimestampTzEx => new(data, 10), // the rest is padding
+                SqlType.TimeTz or SqlType.TimeTzEx => new(data, 6),
+                _ => new(data, info.Length),
+            };
+        }
+
+        public long BlobId(int column) => *(long*)(_row + Columns[column].Offset);
+
+        /// <summary>Text of a character or number column; null when the value is NULL. Not for blobs.</summary>
+        public string? Text(int column)
+        {
+            if (IsNull(column)) return null;
+            var bytes = Bytes(column);
+            return Columns[column].Type switch
+            {
+                SqlType.Text or SqlType.Varying => TextRepair.Lenient(bytes).TrimEnd(' ', '\0'),
+                SqlType.Short => BinaryPrimitives.ReadInt16LittleEndian(bytes).ToString(),
+                SqlType.Long => BinaryPrimitives.ReadInt32LittleEndian(bytes).ToString(),
+                SqlType.Int64 => BinaryPrimitives.ReadInt64LittleEndian(bytes).ToString(),
+                SqlType.Boolean => bytes[0] != 0 ? "true" : "false",
+                _ => Convert.ToHexString(bytes),
+            };
+        }
+
+        /// <summary>A name's stored bytes, one character per byte, to use in SQL on a NONE connection.</summary>
+        public string RawName(int column) => Encoding.Latin1.GetString(Bytes(column)).TrimEnd(' ', '\0');
+
+        public long Number(int column) => IsNull(column) ? 0 : long.Parse(Text(column)!);
+
+        public void Dispose()
+        {
+            if (_handle != 0)
+            {
+                var status = stackalloc nint[Isc.StatusLength];
+                fixed (uint* handle = &_handle) Isc.isc_dsql_free_statement(status, handle, 2);
+                _handle = 0;
+            }
+            NativeMemory.Free(_row);
+            _row = null;
+            NativeMemory.Free(_sqlda);
+            GC.SuppressFinalize(this);
+        }
+    }
+
+    internal readonly record struct Column(SqlType Type, short Scale, short SubType, int Length, int Offset);
+}
+
+internal enum SqlType : short
+{
+    Text = 452, Varying = 448, Short = 500, Long = 496, Float = 482, Double = 480, DFloat = 530, Timestamp = 510,
+    Blob = 520, Array = 540, Quad = 550, Time = 560, Date = 570, Int64 = 580, TimestampTzEx = 32748, TimeTzEx = 32750,
+    Int128 = 32752, TimestampTz = 32754, TimeTz = 32756, Dec16 = 32760, Dec34 = 32762, Boolean = 32764, Null = 32766,
+}

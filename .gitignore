@@ -25,7 +25,8 @@ TestResults/
 !tests/fixtures/**
 
 # Downloaded Firebird kits
-third_party/firebird/
+third_party/engines/
+third_party/download/
 
 # Claude Code files (local only)
 CLAUDE.md
