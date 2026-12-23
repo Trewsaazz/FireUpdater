@@ -48,6 +48,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
             view.Begin("Back up");
             await session.Backup("source.fbk", structureOnly: false, cancel);
+            await session.AdaptBackup("source.fbk", source, cancel);
             view.End("done");
 
             try { await RestoreAndVerify(session, work, result, source, header, output, cancel); }

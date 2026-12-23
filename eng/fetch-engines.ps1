@@ -22,7 +22,7 @@ $github = 'https://github.com/FirebirdSQL/firebird/releases/download'
 # What every 3.0+ kit contributes.
 $modern = 'fbclient.dll', 'firebird.msg', 'gbak.exe', 'gfix.exe', 'isql.exe', 'ib_util.dll', 'icu*', 'zlib1.dll',
     'msvcp*.dll', 'msvcr*.dll', 'vcruntime*.dll', 'I*License.txt', 'intl/*', 'tzdata/*',
-    'plugins/engine*.dll', 'plugins/srp.dll', 'plugins/legacy_*.dll', 'plugins/chacha.dll',
+    'plugins.conf', 'plugins/engine*.dll', 'plugins/srp.dll', 'plugins/legacy_*.dll', 'plugins/chacha.dll',
     'plugins/udr_engine.*', 'plugins/udr/udf_compat.*', 'UDF/*.dll', 'misc/upgrade/v4.0/udf_replace.sql'
 
 $kits = @(

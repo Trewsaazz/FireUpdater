@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache Firebird kits
+        uses: actions/cache@v4
+        with:
+          path: third_party/download
+          key: firebird-${{ hashFiles('eng/fetch-engines.ps1', 'eng/run-tests.ps1') }}
+
+      - name: Build and test
+        shell: pwsh
+        run: ./eng/run-tests.ps1 -Configuration Release
+
+      - name: Package
+        shell: pwsh
+        run: ./eng/package.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FireUpdater-win-x64
+          path: artifacts/*.zip
+          if-no-files-found: error

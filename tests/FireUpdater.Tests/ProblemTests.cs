@@ -67,6 +67,80 @@ public sealed class ProblemTests : IDisposable
         Assert.Contains(warning.Items, item => item.Contains("MI_FUNCION") && item.Contains("P_TERCERO"));
     }
 
+    [Theory]
+    [InlineData("4.0"), InlineData("5.0")]
+    public async Task Functions_whose_replacement_is_a_plugin_work_too(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            declare external function sdow timestamp, varchar(5) returns parameter 2 entry_point 'SDOW' module_name 'fbudf';
+            create table t (id integer not null primary key, born timestamp);
+            create index ix_day on t computed by (sdow(born));
+            insert into t values (1, '2024-02-29');
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains(result.Repairs, repair => repair.Contains("index"));
+        Assert.Equal(await _folder.Value("2.5", source, "select sdow(born) from t"), await _folder.Value(target, result.Output!.Path, "select sdow(born) from t"));
+    }
+
+    /// <summary>Firebird's script skips these, and even plain SQL that calls them fails after an ordinary upgrade.</summary>
+    [Theory]
+    [InlineData("4.0"), InlineData("5.0")]
+    public async Task Library_functions_with_the_name_of_a_built_in_one_give_the_same_answers(string target)
+    {
+        var source = _folder.File("source.fdb");
+        string[] calls =
+        [
+            "abs(-2.5e0)", "acos(0.3)", "asin(0.3)", "atan(0.3)", "atan2(0.3, -2)", "bin_and(12, 10)", "bin_or(12, 10)", "bin_xor(12, 10)", "ceiling(-1.5)", "floor(-1.5)",
+            "cos(1.1)", "cosh(1.1)", "cot(1.1)", "sin(1.1)", "sinh(1.1)", "tan(1.1)", "tanh(1.1)", "ln(2.5)", "log(2, 10)", "log10(2.5)", "sqrt(2)", "pi()", "sign(-0.5)", "sign(0)",
+            "mod(7, 2) / 2", "mod(-7, 3)", "my_div(-7, 2)", "my_frac(-1.25)", "ascii_char(65)", "ascii_val('A')", "ascii_val('\u00D1')", "my_lower('ABC\u00D1X')",
+            "'[' || lpad('ab', 7, 'xyz') || ']'", "'[' || lpad('abcdef', 3, 'x') || ']'", "'[' || rpad('ab', 7, 'xyz') || ']'", "coalesce(lpad('ab', -1, 'x'), 'null')",
+            "my_strlen('abc ')", "'[' || my_substr('abcdef', 2, 4) || ']'", "'[' || my_substr('abcdef', 5, 9) || ']'", "'[' || my_substr('abcdef', 9, 12) || ']'",
+        ];
+        string Declare(string name, string arguments, string returns, string? entry = null) => $"declare external function {name} {arguments} returns {returns} entry_point 'IB_UDF_{entry ?? name}' module_name 'ib_udf';";
+        string[] one = ["abs", "acos", "asin", "atan", "ceiling", "floor", "cos", "cosh", "cot", "sin", "sinh", "tan", "tanh", "ln", "log10", "sqrt"];
+        const string number = "double precision", byValue = "double precision by value", text = "cstring(80) free_it";
+        await _folder.Sql("2.5", source, string.Join("\n", [
+            .. one.Select(name => Declare(name, number, byValue)),
+            Declare("atan2", $"{number}, {number}", byValue), Declare("log", $"{number}, {number}", byValue), Declare("sign", number, "integer by value"),
+            .. new[] { "bin_and", "bin_or", "bin_xor" }.Select(name => Declare(name, "integer, integer", "integer by value")),
+            Declare("mod", "integer, integer", byValue), Declare("my_div", "integer, integer", byValue, "div"), Declare("my_frac", number, byValue, "frac"),
+            Declare("pi", "", byValue), Declare("rand", "", byValue), Declare("ascii_char", "integer", "cstring(1) free_it"), Declare("ascii_val", "char(1)", "integer by value"),
+            Declare("my_lower", "cstring(80)", text, "lower"), Declare("\"LOWER\"", "cstring(80)", text, "lower"), Declare("lpad", "cstring(80), integer, cstring(5)", text), Declare("rpad", "cstring(80), integer, cstring(5)", text),
+            Declare("my_strlen", "cstring(80)", "integer by value", "strlen"), Declare("my_substr", "cstring(80), smallint, smallint", text, "substr"),
+            "commit;",
+            "create table t (id integer not null primary key, x double precision, half computed by (mod(id, 2) / 2), positive computed by (abs(x)));",
+            "create index ix_abs on t computed by (abs(x));", "insert into t values (3, -2.5);",
+            "create view v (a) as select sin(x) from t;",
+        ]), create: "default character set win1252");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        // Computed columns are part of the comparison, so stored code was checked with real values too.
+        Assert.DoesNotContain(result.Differences, difference => difference.Severity != Severity.Note);
+        Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Attention);
+        // One by one, so that a failure names the function.
+        foreach (var call in calls)
+        {
+            // The connection has no character set, so the bytes have to be those of WIN1252.
+            var query = $"select {call.Replace("'\u00D1'", "cast(x'D1' as char(1) character set win1252)").Replace("'ABC\u00D1X'", "'ABC' || cast(x'D1' as char(1) character set win1252) || 'X'")} from rdb$database";
+            var (before, after) = (await _folder.Value("2.5", source, query), await _folder.Value(target, result.Output!.Path, query));
+            Assert.True(before == after, $"{call} was {before} and is now {after}");
+        }
+        Assert.Equal(await _folder.Value("2.5", source, "select a from v"), await _folder.Value(target, result.Output!.Path, "select a from v"));
+
+        // A backup and restore by the owner must keep working, because that is what they will do every night.
+        var again = await Tool.Run(new Engine(target), "gbak", ["-b", result.Output.Path, "again.fbk"], _folder.Path, null, null, null, TestFolder.Cancel);
+        Assert.Equal(0, again.ExitCode);
+        again = await Tool.Run(new Engine(target), "gbak", ["-c", "again.fbk", "again.fdb"], _folder.Path, null, null, null, TestFolder.Cancel);
+        Assert.True(again.ExitCode == 0, string.Join("\n", again.Problems));
+        Assert.Equal(await _folder.Value(target, result.Output.Path, "select positive || half from t"), await _folder.Value(target, _folder.File("again.fdb"), "select positive || half from t"));
+    }
+
     [Fact]
     public async Task Firebird_3_still_has_the_old_libraries()
     {
@@ -118,6 +192,21 @@ public sealed class ProblemTests : IDisposable
         Assert.Contains("T.MUST", problem.Title);
         Assert.Equal(["ID = 1", "ID = 2"], problem.Items);
         Assert.Null(result.Output);
+    }
+
+    [Fact]
+    public async Task Rows_that_break_a_unique_key_are_never_reported_as_identical()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t (code); insert into t values (1, 'CODEXAAAA'); insert into t values (2, 'CODEXBBBB');", create: "");
+        Patch(source, "CODEXBBBB"u8, "CODEXAAAA");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.False(result.Verified);
+        Assert.Contains(result.Problems, problem => problem.Items.Any(item => item.Contains("UX_CODE")));
+        Assert.False(File.Exists(_folder.File("source.fb50.fdb")));
+        Assert.True(File.Exists(_folder.File("source.fb50.not-identical.fdb")));
     }
 
     [Fact]

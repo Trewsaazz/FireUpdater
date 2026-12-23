@@ -87,12 +87,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
     private void CheckFunctions()
     {
         var dropsUdfs = options.Target.IsAtLeast(Engine.V40);
-        var replaceable = dropsUdfs ? LegacyFunctions.Replaceable(options.Target) : [];
         var standard = source.Functions.Where(LegacyFunctions.IsStandard).ToList();
-        var replaced = standard.Where(function => replaceable.Contains(function.Name)).ToList();
+        var replaced = dropsUdfs ? standard.Where(function => LegacyFunctions.CanReplace(function, options.Target)).ToList() : [];
         if (replaced.Count > 0)
             Add(ProblemKind.Automatic, $"{Words.Count(replaced.Count, "function comes", "functions come")} from the old ib_udf and fbudf libraries", replaced.Select(Describe).ToList(),
-                $"{options.Target} no longer has these libraries. Firebird's own built-in versions replace the functions. One thing changes: given NULL, most of them return NULL, where the old library returned 0 or empty text. Look for code that relies on that, such as STRLEN(X) = 0. Stored data is not affected.");
+                $"{options.Target} no longer has these libraries. Functions with the same names, written in SQL, replace them. Two things change. Given NULL, most of them return NULL, where the old library returned 0 or empty text. Impossible calculations, such as MOD(X, 0) or LN(0), give an error instead of infinity. Look for code that relies on that, such as STRLEN(X) = 0. Stored data is not affected.");
 
         var left = (dropsUdfs ? standard.Except(replaced) : []).Concat(source.Functions.Except(standard)).ToList();
         if (left.Count == 0) return;
@@ -105,15 +104,16 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (others.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(others.Count, "function comes", "functions come")} from {(dropsUdfs ? "an external library that has no replacement" : "an external library")}", others.Select(Describe).ToList(),
                 "Their code is outside the database. What uses them fails until a 64-bit version of the library is installed on the new server and allowed in firebird.conf (UdfAccess), or the functions are rewritten.");
-
-        static string Describe(ExternalFunction function) =>
-            $"{function.Name} ({function.Module}){(function.UsedBy.Count == 0 ? ", not used" : $", used by {string.Join(", ", function.UsedBy)}")}";
     }
+
+    private static string Describe(ExternalFunction function) =>
+        $"{function.Name} ({function.Module}){(function.UsedBy.Count == 0 ? ", not used" : $", used by {string.Join(", ", function.UsedBy)}")}";
 
     /// <summary>Upgrades an empty copy, and compiles all the code in it with the new version.</summary>
     private async Task CheckCode(CancellationToken cancel)
     {
         await session.Backup("trial.fbk", structureOnly: true, cancel);
+        await session.AdaptBackup("trial.fbk", source, cancel);
         var restore = await session.Restore("trial.fbk", session.Work.File("trial.fdb"), structureOnly: true, cancel);
         if (!restore.Created)
         {
@@ -122,10 +122,13 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         }
         var trial = session.Target(session.Work.File("trial.fdb"), local: true);
         await session.ReplaceFunctions(trial, source, cancel);
+        if (session.StillCalled.Count > 0)
+            Add(ProblemKind.Attention, $"{Words.Count(session.StillCalled.Count, "old library function is", "old library functions are")} called by code that FireUpdater could not adapt", session.StillCalled.Select(Describe).ToList(),
+                "This code fails until it is edited and saved again with the new version: the name then means the built-in function.");
 
         var compiled = await session.Run<CompileResult>(trial with { Task = WorkerTask.Compile }, cancel);
         // Code that calls an external function cannot be judged here, where the library is missing. That was reported above.
-        var unavailable = source.Functions.Where(function => !LegacyFunctions.IsStandard(function)).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unavailable = source.Functions.Where(function => !LegacyFunctions.IsStandard(function) || (options.Target.IsAtLeast(Engine.V40) && !LegacyFunctions.CanReplace(function, options.Target))).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var errors = compiled.Errors.Where(error => !unavailable.Contains(error.Item)).ToList();
         if (errors.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",

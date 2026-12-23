@@ -1,0 +1,169 @@
+using System.Diagnostics;
+using System.Text.Json;
+using FireUpdater.Reporting;
+using FireUpdater.Terminal;
+
+namespace FireUpdater.Tests;
+
+/// <summary>The program as people and scripts run it.</summary>
+public sealed class ProgramTests : IDisposable
+{
+    private readonly TestFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    private async Task<(int Code, string Output)> Run(params string[] arguments)
+    {
+        var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), arguments)
+            { WorkingDirectory = _folder.Path, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, StandardOutputEncoding = System.Text.Encoding.UTF8, CreateNoWindow = true };
+        using var process = Process.Start(info)!;
+        process.StandardInput.Close();
+        var output = process.StandardOutput.ReadToEndAsync(TestFolder.Cancel);
+        var errors = process.StandardError.ReadToEndAsync(TestFolder.Cancel);
+        await process.WaitForExitAsync(TestFolder.Cancel);
+        return (process.ExitCode, await output + await errors);
+    }
+
+    [Fact]
+    public async Task Upgrade_saves_the_database_and_a_report()
+    {
+        _folder.Fixture("fb20-clean");
+
+        var (code, output) = await Run("upgrade", "fb20-clean.fdb", "--to", "4.0");
+
+        Assert.Equal(ExitCodes.Done, code);
+        Assert.Contains(_folder.File("fb20-clean.fb40.fdb"), output); // in one piece, so it can be copied
+        Assert.DoesNotContain("\u001b", output);
+        Assert.Contains("every row is identical", await File.ReadAllTextAsync(_folder.File("fb20-clean.fb40.report.html"), TestFolder.Cancel));
+        using var report = JsonDocument.Parse(await File.ReadAllTextAsync(_folder.File("fb20-clean.fb40.report.json"), TestFolder.Cancel));
+        Assert.True(report.RootElement.GetProperty("verified").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Exit_codes_tell_scripts_what_happened()
+    {
+        _folder.Fixture("fb20-nulls");
+        _folder.Fixture("fb20-clean");
+        _folder.Fixture("fb21-clean");
+        Assert.Equal(ExitCodes.NeedsDecision, (await Run("upgrade", "fb20-nulls.fdb")).Code);
+        Assert.Equal(ExitCodes.Done, (await Run("check", "fb20-clean.fdb")).Code);
+        Assert.Equal(ExitCodes.Done, (await Run("verify", "fb20-clean.fdb", "fb20-clean.fdb")).Code);
+        Assert.Equal(ExitCodes.NotIdentical, (await Run("verify", "fb20-clean.fdb", "fb20-nulls.fdb")).Code);
+        Assert.Equal(ExitCodes.Failed, (await Run("upgrade", "missing.fdb")).Code);
+        Assert.Equal(ExitCodes.Failed, (await Run("upgrade", "fb20-clean.fdb", "--to", "2.5")).Code);
+        Assert.Equal(ExitCodes.Failed, (await Run("upgrade")).Code);
+        Assert.Equal(["fb20-clean.fdb", "fb20-nulls.fdb", "fb21-clean.fdb"], _folder.Contents);
+    }
+
+    [Fact]
+    public async Task A_folder_goes_on_after_a_failure_and_skips_what_is_done()
+    {
+        Directory.CreateDirectory(_folder.File("in/deeper"));
+        _folder.Fixture("fb20-clean", "in/deeper/good.fdb");
+        _folder.Fixture("fb20-nulls", "in/bad.fdb");
+        await File.WriteAllTextAsync(_folder.File("in/junk.gdb"), "no database", TestFolder.Cancel);
+
+        var (code, output) = await Run("upgrade", "in", "--out", "out");
+        Assert.Equal(ExitCodes.NeedsDecision, code);
+        Assert.Contains("not a Firebird database", output);
+        Assert.True(File.Exists(_folder.File("out/deeper/good.fb50.fdb")));
+        Assert.False(File.Exists(_folder.File("out/bad.fb50.fdb")));
+
+        Assert.Contains("already done", (await Run("upgrade", "in", "--out", "out")).Output);
+    }
+
+    [Fact]
+    public async Task A_server_password_is_never_asked_from_a_script()
+    {
+        var (code, output) = await Run("upgrade", "server:C:\\data\\x.fdb");
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("FIREUPDATER_PASSWORD", output);
+    }
+
+    [Theory]
+    [InlineData("año 2009 (cópia).fdb"), InlineData("with 'quote' & ampersand.fdb")]
+    public async Task Awkward_file_names_work(string name)
+    {
+        _folder.Fixture("fb20-clean", name);
+        var (code, output) = await Run("upgrade", name);
+        Assert.True(code == ExitCodes.Done, output);
+        Assert.True(File.Exists(_folder.File(Path.GetFileNameWithoutExtension(name) + ".fb50.fdb")));
+    }
+
+    [Theory]
+    [InlineData(1024), InlineData(16384)]
+    public async Task Any_page_size_works(int pageSize)
+    {
+        await _folder.Sql("2.5", _folder.File("s.fdb"), "create table t (id integer not null primary key, name varchar(60)); create index ix on t (name); insert into t values (1, 'x');", create: $"page_size {pageSize}");
+        var result = await _folder.Upgrade(_folder.Options(_folder.File("s.fdb")));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+    }
+
+    [Theory]
+    [InlineData(42, 0x0400, "nbackup"), InlineData(42, 0x0001, "shadow"), InlineData(18, 0x0002, "newer or older")]
+    public void Files_that_cannot_be_copied_safely_are_refused(int offset, int bits, string why)
+    {
+        var file = _folder.Fixture("fb20-clean");
+        var bytes = File.ReadAllBytes(file);
+        if (offset == 18) (bytes[18], bytes[19]) = (10, 0x80);
+        else { bytes[offset] |= (byte)bits; bytes[offset + 1] |= (byte)(bits >> 8); }
+        File.WriteAllBytes(file, bytes);
+
+        var error = Assert.Throws<UserException>(() => HeaderPage.Read(file));
+        Assert.Contains(why == "newer or older" ? "older than Firebird 2.0" : why, error.Message);
+    }
+
+    [Fact]
+    public async Task An_encrypted_or_split_database_is_refused()
+    {
+        var encrypted = _folder.File("encrypted.fdb");
+        await _folder.Sql("3.0", encrypted, "create table t (id integer);", create: "");
+        var bytes = await File.ReadAllBytesAsync(encrypted, TestFolder.Cancel);
+        bytes[42] |= 0x40;
+        await File.WriteAllBytesAsync(encrypted, bytes, TestFolder.Cancel);
+        Assert.Contains("encrypted", Assert.Throws<UserException>(() => HeaderPage.Read(encrypted)).Message);
+
+        await _folder.Sql("2.5", _folder.File("split.fdb"), "create table t (id integer);", create: $"file '{_folder.File("split.2")}' starting at page 300");
+        Assert.Contains("several files", Assert.Throws<UserException>(() => HeaderPage.Read(_folder.File("split.fdb"))).Message);
+    }
+
+    [Fact]
+    public async Task A_database_left_in_shutdown_can_be_upgraded()
+    {
+        var file = _folder.Fixture("fb20-clean");
+        var bytes = await File.ReadAllBytesAsync(file, TestFolder.Cancel);
+        bytes[43] |= 0x10; // full shutdown
+        bytes[42] |= 0x80;
+        await File.WriteAllBytesAsync(file, bytes, TestFolder.Cancel);
+
+        var result = await _folder.Upgrade(_folder.Options(file));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+    }
+
+    [Fact]
+    public void Names_in_a_report_cannot_run_as_code()
+    {
+        var result = new UpgradeResult { Source = new Location(null, @"C:\x.fdb"), Target = "5.0" };
+        result.Problems.Add(new Problem(ProblemKind.Attention, "<script>alert(1)</script>", ["<img src=x onerror=alert(2)>"], "a & b"));
+        result.TableRows.Add(new TableRows("<b>T</b>", 1, true));
+
+        var page = File.ReadAllText(Report.Write(result, _folder.File("r")));
+
+        Assert.DoesNotContain("<script", page);
+        Assert.DoesNotContain("<img", page);
+        Assert.DoesNotContain("<b>", page);
+    }
+
+    [Theory]
+    [InlineData(@"C:\data\x.fdb", null, @"C:\data\x.fdb")]
+    [InlineData(@"srv:C:\data\x.fdb", "srv", @"C:\data\x.fdb")]
+    [InlineData("srv/3051:/data/x.fdb", "srv/3051", "/data/x.fdb")]
+    [InlineData("srv:alias", "srv", "alias")]
+    [InlineData("inet://srv:3051/C:/x.fdb", "srv/3051", "C:/x.fdb")]
+    [InlineData("[::1]/3051:alias", "[::1]/3051", "alias")]
+    public void Locations_are_understood(string text, string? host, string path) => Assert.Equal(new Location(host, path), Location.Parse(text));
+
+    [Theory]
+    [InlineData("\"C:\\my data\\x.fdb\""), InlineData("& 'C:\\my data\\x.fdb'"), InlineData(" C:\\my data\\x.fdb ")]
+    public void A_dragged_file_is_understood(string text) => Assert.Equal(@"C:\my data\x.fdb", GuidedScreen.Clean(text));
+}

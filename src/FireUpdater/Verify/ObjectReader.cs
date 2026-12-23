@@ -165,16 +165,19 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, Finger
 
     private void ReadExternalFunctions(List<SystemColumn> columns)
     {
-        var functions = new List<(string Name, string Module, string Entry)>();
+        var functions = new List<(string Name, string Module, string Entry, int Return)>();
         var flag = columns.Any(column => column.Name == "RDB$SYSTEM_FLAG") ? "coalesce(rdb$system_flag, 0) = 0 and" : "";
-        using (var rows = database.Query($"select rdb$function_name, rdb$module_name, rdb$entrypoint from rdb$functions where {flag} rdb$module_name is not null"))
-            while (rows.Read()) functions.Add((rows.RawName(0), rows.Text(1)!, rows.Text(2) ?? ""));
-        foreach (var (name, module, entry) in functions)
+        using (var rows = database.Query($"select rdb$function_name, rdb$module_name, rdb$entrypoint, rdb$return_argument from rdb$functions where {flag} rdb$module_name is not null"))
+            while (rows.Read()) functions.Add((rows.RawName(0), rows.Text(1)!, rows.Text(2) ?? "", (int)rows.Number(3)));
+        foreach (var (name, module, entry, returned) in functions)
         {
             var users = new List<string>();
             using var rows = database.Query($"select distinct rdb$dependent_name, rdb$dependent_type from rdb$dependencies where rdb$depended_on_name = {Sql.Text(name)} and rdb$depended_on_type = 15");
             while (rows.Read()) users.Add(DescribeDependent(Display(rows.RawName(0)), (int)rows.Number(1)));
-            result.Functions.Add(new ExternalFunction(Display(name), module, entry, users));
+            var arguments = new List<FunctionArgument>();
+            using var parts = database.Query($"select a.rdb$argument_position, a.rdb$field_type, a.rdb$field_length, a.rdb$field_scale, c.rdb$character_set_name, c.rdb$bytes_per_character from rdb$function_arguments a left join rdb$character_sets c on c.rdb$character_set_id = a.rdb$character_set_id where a.rdb$function_name = {Sql.Text(name)} order by 1");
+            while (parts.Read()) arguments.Add(new FunctionArgument((int)parts.Number(0), (int)parts.Number(1), (int)parts.Number(2), (int)parts.Number(3), parts.IsNull(4) ? null : parts.RawName(4), Math.Max(1, (int)parts.Number(5))));
+            result.Functions.Add(new ExternalFunction(Display(name), module, entry, users) { Arguments = arguments, ReturnPosition = returned });
         }
     }
 

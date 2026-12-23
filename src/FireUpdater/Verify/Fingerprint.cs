@@ -61,4 +61,13 @@ internal sealed class TableFingerprint
 /// <summary>Text that is not valid in the character set it is stored as.</summary>
 internal sealed record MalformedText(string Where, byte[] Bytes, bool FixableAsUnicodeFss = true);
 
-internal sealed record ExternalFunction(string Name, string Module, string EntryPoint, List<string> UsedBy);
+internal sealed record ExternalFunction(string Name, string Module, string EntryPoint, List<string> UsedBy)
+{
+    /// <summary>By position. Position 0 is the returned value, unless a parameter is returned.</summary>
+    public List<FunctionArgument> Arguments { get; init; } = [];
+
+    public int ReturnPosition { get; init; }
+}
+
+/// <param name="Type">Firebird's number for the type, as in RDB$FIELD_TYPE.</param>
+internal sealed record FunctionArgument(int Position, int Type, int Length, int Scale, string? Charset, int BytesPerCharacter);

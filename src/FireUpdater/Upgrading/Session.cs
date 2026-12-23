@@ -104,7 +104,27 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         await File.WriteAllTextAsync(work.File("functions.sql"), LegacyFunctions.Script(options.Target, standard), cancel);
         var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-i", "functions.sql", target.Database], work.Folder, target.User, target.Password, null, cancel);
         if (result.ExitCode != 0) throw new UserException("The old library functions could not be replaced.", string.Join(Environment.NewLine, result.Output.Take(20)));
-        var replaceable = LegacyFunctions.Replaceable(options.Target);
-        return standard.Where(function => replaceable.Contains(function.Name)).Select(function => function.Name).ToList();
+
+        // What Firebird's script leaves out: mostly functions whose name is a built-in function today. The dead
+        // declarations go first, so that the replacements reach the built-in functions.
+        var builtIn = standard.Where(LegacyFunctions.IsBuiltIn).ToList();
+        var drops = builtIn.Select(function => $"drop function {Sql.Quote(function.Name)}");
+        var replacements = standard.Select(function => LegacyFunctions.Replacement(function, options.Target)).OfType<string>();
+        StillCalled.Clear();
+        foreach (var failure in await Run<List<string>>(target with { Task = WorkerTask.Execute, Lines = [.. drops, .. replacements] }, cancel))
+        {
+            // Firebird refuses to drop a function that some code still calls: a call that could not be adapted.
+            var function = builtIn.Find(function => failure.StartsWith($"drop function {Sql.Quote(function.Name)}:", StringComparison.Ordinal));
+            StillCalled.Add(function ?? throw new UserException("The old library functions could not be replaced.", failure));
+        }
+        return standard.Except(StillCalled).Where(function => LegacyFunctions.CanReplace(function, options.Target)).Select(function => function.Name).ToList();
     }
+
+    /// <summary>Functions that could not be replaced because of the code that calls them.</summary>
+    public List<ExternalFunction> StillCalled { get; } = [];
+
+    /// <summary>Prepares a backup for a version without the old libraries.</summary>
+    public Task AdaptBackup(string file, Fingerprint source, CancellationToken cancel) => options.Target.IsAtLeast(Engine.V40)
+        ? LegacyFunctions.CallBuiltIns(work.File(file), source.Functions.Where(function => LegacyFunctions.IsStandard(function) && LegacyFunctions.IsBuiltIn(function) && function.UsedBy.Count > 0), cancel)
+        : Task.CompletedTask;
 }

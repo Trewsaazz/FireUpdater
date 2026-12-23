@@ -1,0 +1,87 @@
+# User guide
+
+FireUpdater makes a new copy of a Firebird database in a newer version, and compares every row of the two. It
+upgrades databases from Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 to 3.0, 4.0 or 5.0. Your original is only read.
+
+It runs on 64-bit Windows. Firebird does not have to be installed.
+
+## The quick way
+
+Double-click `fireupdater.exe`, or drag a database file onto it. It asks for the version, shows what it found, and
+asks before it starts.
+
+The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fdb`. A report goes with it.
+
+## Before you start
+
+- **Close the programs that use the database,** or upgrade it through its server (see below).
+- **Have free space** for about three and a half times the size of the database.
+- **Keep the original** until your programs have worked with the new database for a while.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `fireupdater check sales.fdb --to 5.0` | Lists what would go wrong. Creates nothing |
+| `fireupdater upgrade sales.fdb --to 5.0` | Upgrades and compares |
+| `fireupdater upgrade D:\databases --to 5.0` | Does this for every database in the folder. Run it again to continue |
+| `fireupdater verify old.fdb new.fdb` | Compares two databases of any version |
+| `fireupdater users security2.fdb` | Makes a script with the old server's users |
+
+Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
+temporary files on another disk.
+
+## Databases on a server
+
+Write the server before the path. Add the port when it is not 3050.
+
+```
+fireupdater upgrade oldserver:C:\data\sales.fdb --out D:\new\sales.fdb
+fireupdater upgrade oldserver/3051:C:\data\sales.fdb --out newserver:D:\data\sales.fdb
+```
+
+FireUpdater asks for the passwords. In a script, set `FIREUPDATER_PASSWORD` for the source and
+`FIREUPDATER_TO_PASSWORD` for the target. `--user` and `--to-user` change the user from SYSDBA.
+
+Do this when nobody is working. A change made during the upgrade makes the comparison fail.
+
+## When it stops
+
+**"Text was stored without a character set."** Old versions let programs store names, comments and code without
+saying in which character set. FireUpdater shows a sample in several character sets: pick the one that reads
+correctly. On the command line, use `--names-charset WIN1252`, or `--text-charset` for text in tables. A wrong choice
+changes accented letters, so look at the sample.
+
+**"Must not be empty, but rows have no value."** The database breaks its own rule. The message lists the rows. Give
+them a value in the original and run the upgrade again.
+
+**A damaged table.** Repair is a decision for a person, because it can lose rows. Start with Firebird's own
+`gfix -validate` on a copy.
+
+**"Not identical."** The result is kept as `sales.fb50.not-identical.fdb` so that it can be examined. Do not use it.
+The report says which tables and columns differ.
+
+## After the upgrade
+
+The report lists what applies to your database. These come up most:
+
+- **Users are not in the database.** Move them with `fireupdater users`. It makes new passwords, or keeps the old ones
+  with `--keep-passwords`. The script says how to run it. Keep it private.
+- **Old library functions.** Firebird 4.0 and later replace the functions of `ib_udf` and `fbudf` with built-in ones.
+  Given NULL, most of the new ones return NULL, where the old ones returned 0 or empty text.
+- **Functions from other vendors** need a 64-bit version of their library on the new server.
+- **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
+- **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.
+- **Aliases** and **external table files** are outside the database, and have to be moved by hand.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Done, and identical |
+| 1 | Failed. Nothing was left behind |
+| 3 | Something must be fixed or answered first |
+| 4 | Not identical |
+| 130 | Stopped with Ctrl+C. Nothing was left behind |
+
+For a folder, the code is that of its worst database.

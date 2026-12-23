@@ -25,6 +25,32 @@ public sealed class ServerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_2_0_server_upgrades_to_a_5_0_server_and_a_change_during_the_run_is_noticed()
+    {
+        using var old = new PrivateServer("Firebird-2.0.7");
+        using var server = new PrivateServer("Firebird-5.0");
+        File.Copy(_folder.Fixture("fb20-clean"), old.PathOf("sales.fdb"));
+        var options = From(old, "sales.fdb") with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password };
+
+        var quiet = await _folder.Upgrade(options);
+        Assert.True(quiet.Verified, UpgradeTests.Describe(quiet));
+
+        var busy = await new Upgrader(options with { Output = new Location(server.Host, server.PathOf("busy.fdb")) }, _folder)
+        {
+            // After the source was read and before it is backed up.
+            Confirm = _ => { ChangeOn(old, "sales.fdb").GetAwaiter().GetResult(); return true; },
+        }.Upgrade(TestFolder.Cancel);
+        Assert.False(busy.Verified);
+    }
+
+    private async Task ChangeOn(PrivateServer server, string name)
+    {
+        await File.WriteAllTextAsync(_folder.File("change.sql"), "create table added_meanwhile (id integer);\ncommit;\n", TestFolder.Cancel);
+        var result = await Tool.Run(new Engine("2.5"), "isql", ["-q", "-bail", "-i", "change.sql", $"{server.Host}:{server.PathOf(name)}"], _folder.Path, "SYSDBA", PrivateServer.Password, null, TestFolder.Cancel);
+        Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
+    }
+
+    [Fact]
     public async Task A_local_file_becomes_a_database_on_a_new_server()
     {
         using var server = new PrivateServer("Firebird-5.0");
