@@ -15,7 +15,8 @@ internal sealed class PrivateServer : IDisposable
     private readonly string _folder = Directory.CreateTempSubdirectory("fireupdater-server-").FullName;
 
     /// <param name="kit">Start of the kit's file name in third_party/download.</param>
-    public PrivateServer(string kit)
+    /// <param name="users">SQL to run in the security database before the server starts.</param>
+    public PrivateServer(string kit, string users = "")
     {
         var archive = Directory.EnumerateFiles(Path.Combine(Root(), "third_party", "download"), kit + "*.zip").SingleOrDefault(file => !file.Contains("embed", StringComparison.Ordinal));
         if (archive is null) Assert.Skip($"The kit {kit} is not in third_party/download; eng/make-fixtures.ps1 fetches the 2.0 one.");
@@ -29,8 +30,8 @@ internal sealed class PrivateServer : IDisposable
             + (isOld ? "" : "AuthServer = Srp256, Srp, Legacy_Auth\nUserManager = Srp, Legacy_UserManager\nWireCrypt = Enabled\n"));
         if (!isOld)
         {
-            File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n");
-            RunHere("isql.exe", "-q", "-user", "SYSDBA", "-i", "init.sql", "security.db");
+            File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n{users}");
+            RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-user", "SYSDBA", "-i", "init.sql", "security.db");
         }
         _process = Process.Start(Info(isOld ? "bin/fbserver.exe" : "firebird.exe", ["-a", "-p", port.ToString()]))!;
         WaitForPort(port);

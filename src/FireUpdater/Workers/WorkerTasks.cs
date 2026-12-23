@@ -86,9 +86,9 @@ internal static class WorkerTasks
         bool Has(string table) => database.Scalar($"select count(*) from rdb$relations where rdb$relation_name = {Sql.Text(table)}") != "0";
         var users = new Dictionary<string, DatabaseUser>(StringComparer.Ordinal);
 
-        void Read(string table, string prefix, string hashColumns, Func<Database.Statement, DatabaseUser, DatabaseUser> add)
+        void Read(string table, string columns, Func<Database.Statement, DatabaseUser, DatabaseUser> add)
         {
-            using var rows = database.Query($"select {prefix}user_name, {prefix}first_name, {prefix}middle_name, {prefix}last_name, {hashColumns} from {table}");
+            using var rows = database.Query($"select {columns} from {table}");
             while (rows.Read())
             {
                 var name = rows.Text(0) ?? "";
@@ -98,11 +98,11 @@ internal static class WorkerTasks
         }
 
         if (Has("RDB$USERS"))
-            Read("rdb$users", "rdb$", "rdb$passwd", (rows, user) => user with { LegacyHash = rows.Text(4) });
+            Read("rdb$users", "rdb$user_name, rdb$first_name, rdb$middle_name, rdb$last_name, rdb$passwd", (rows, user) => user with { LegacyHash = rows.Text(4) });
         if (Has("PLG$USERS"))
-            Read("plg$users", "plg$", "plg$passwd", (rows, user) => user with { LegacyHash = rows.Text(4) });
+            Read("plg$users", "plg$user_name, plg$first_name, plg$middle_name, plg$last_name, plg$passwd", (rows, user) => user with { LegacyHash = rows.Text(4) });
         if (Has("PLG$SRP"))
-            Read("plg$srp", "plg$", "plg$verifier, plg$salt, plg$active", (rows, user) => user with
+            Read("plg$srp", "plg$user_name, plg$first, plg$middle, plg$last, plg$verifier, plg$salt, plg$active", (rows, user) => user with
             {
                 SrpVerifier = Convert.ToHexString(rows.Bytes(4)), SrpSalt = Convert.ToHexString(rows.Bytes(5)), Active = rows.IsNull(6) || rows.Text(6) == "true",
             });
