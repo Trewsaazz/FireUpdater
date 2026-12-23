@@ -72,9 +72,8 @@ internal static class Comparer
             foreach (var column in before.Keys.Union(after.Keys))
             {
                 if (!source.ObjectColumns.Contains($"{table}.{column}") || !target.ObjectColumns.Contains($"{table}.{column}")) continue;
-                // Older versions leave a flag empty where newer ones write 0.
-                var old = before.GetValueOrDefault(column, "0");
-                var now = after.GetValueOrDefault(column, "0");
+                var old = Plain(before.GetValueOrDefault(column));
+                var now = Plain(after.GetValueOrDefault(column));
                 if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
         }
@@ -97,6 +96,9 @@ internal static class Comparer
 
         bool IsReplacedFunction(string table, string name) => table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" && replacedFunctions.Contains(name.Split('|')[0]);
     }
+
+    /// <summary>Versions differ in whether they leave a flag or text empty or write 0 or nothing in it.</summary>
+    private static string Plain(string? value) => value is null or "" ? "0" : value;
 
     private static string Show(string value) => value is "0" ? "empty" : $"\"{(value.Length > 120 ? value[..120] + "…" : value)}\"";
 }

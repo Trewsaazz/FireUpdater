@@ -58,7 +58,7 @@ internal static class WorkerProcess
     }
 
     /// <summary>The other side: runs inside the worker process.</summary>
-    public static int Serve()
+    public static void Serve()
     {
         Console.InputEncoding = new UTF8Encoding(false);
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
@@ -69,34 +69,32 @@ internal static class WorkerProcess
             Isc.Load(Path.Combine(AppContext.BaseDirectory, "engines", request.Engine));
             var result = WorkerTasks.Run(request, (step, rows) => Send(new WorkerMessage(step, rows)));
             Send(new WorkerMessage(Result: JsonSerializer.SerializeToElement(result)));
-            return 0;
         }
         catch (UserException error)
         {
             Send(new WorkerMessage(Error: error.Message, Advice: error.Advice ?? ""));
-            return 1;
         }
         catch (FirebirdException error)
         {
             Send(new WorkerMessage(Error: error.Message, Code: error.Code));
-            return 1;
         }
+        // Every connection is closed by now. The 2.5 engine would still take three seconds to shut itself down.
+        Process.GetCurrentProcess().Kill();
     }
 }
 
 internal static class FirebirdEnvironment
 {
-    /// <summary>
-    /// Points a process at one engine and at its own scratch folder, whatever Firebird is installed or configured on
-    /// this machine.
-    /// </summary>
+    /// <summary>Points a process at one engine and one folder for sort files, whatever Firebird this machine has set up.</summary>
+    /// <remarks>
+    /// The lock folder stays Firebird's standard one. Its files are shared memory whose names count for the whole
+    /// machine, so an engine with a folder of its own fails while any other Firebird program is running.
+    /// </remarks>
     public static void Apply(ProcessStartInfo start, string engineFolder, string scratch)
     {
         foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("ISC_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("FIREBIRD", StringComparison.OrdinalIgnoreCase)).ToList())
             start.Environment.Remove(name);
-        var locks = Directory.CreateDirectory(Path.Combine(scratch, "lock")).FullName;
         start.Environment["FIREBIRD"] = engineFolder;
-        start.Environment["FIREBIRD_LOCK"] = locks;
-        start.Environment["FIREBIRD_TMP"] = locks;
+        start.Environment["FIREBIRD_TMP"] = scratch;
     }
 }

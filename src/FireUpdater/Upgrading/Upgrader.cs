@@ -1,0 +1,238 @@
+using System.Text.RegularExpressions;
+
+namespace FireUpdater.Upgrading;
+
+/// <summary>Runs an upgrade, or only its checks, from start to end.</summary>
+internal sealed partial class Upgrader(UpgradeOptions options, IProgressView view)
+{
+    /// <summary>
+    /// Asked when text was stored without a character set. Returns the answer, or null to stop. Without this the run
+    /// ends with the question in its result.
+    /// </summary>
+    public Func<CharsetQuestion, string?>? Ask { get; init; }
+
+    private UpgradeOptions _options = options;
+
+    public Task<UpgradeResult> Check(CancellationToken cancel) => Run(checkOnly: true, cancel);
+
+    public Task<UpgradeResult> Upgrade(CancellationToken cancel) => Run(checkOnly: false, cancel);
+
+    private async Task<UpgradeResult> Run(bool checkOnly, CancellationToken cancel)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var result = new UpgradeResult { Source = _options.Source, Target = _options.Target.Version };
+        var output = _options.Output ?? DefaultOutput();
+        if (!checkOnly) RequireNewOutput(output);
+        _options = _options with { Output = output };
+
+        var folder = _options.WorkFolder ?? (output.IsServer || checkOnly ? Path.GetTempPath() : Path.GetDirectoryName(output.Path)!);
+        using var work = new WorkArea(folder);
+        var session = new Session(_options, work, view);
+        try
+        {
+            var header = await Open(session, work, result, checkOnly, cancel);
+
+            view.Begin("Read");
+            var source = await session.ReadSource(cancel);
+            session.Owner = source.Owner is "" ? "SYSDBA" : source.Owner;
+            session.SourcePageSize = source.PageSize;
+            Describe(result, source);
+            if (_options.Source.IsServer && !checkOnly) work.RequireSpace(source.SizeInBytes * 5 / 2);
+            view.End($"{Text.Count(result.Tables, "table")}, {Text.Count(result.Rows, "row")}");
+
+            (source, session) = await FindProblems(session, work, result, source, header, cancel);
+            if (checkOnly || result.IsBlocked) return result;
+
+            view.Begin("Back up");
+            await session.Backup("source.fbk", structureOnly: false, cancel);
+            view.End("done");
+
+            await RestoreAndVerify(session, work, result, source, header, output, cancel);
+            return result;
+        }
+        finally
+        {
+            result.Duration = clock.Elapsed;
+        }
+    }
+
+    private Location DefaultOutput()
+    {
+        var name = Path.GetFileNameWithoutExtension(_options.Source.DisplayName) + $".fb{_options.Target.Version.Replace(".", "")}.fdb";
+        return new Location(null, _options.Source.IsServer ? Path.GetFullPath(name) : Path.Combine(Path.GetDirectoryName(_options.Source.Path)!, name));
+    }
+
+    private static void RequireNewOutput(Location output)
+    {
+        if (output.IsServer) return; // gbak itself refuses to replace a database
+        if (File.Exists(output.Path)) throw new UserException($"{output.Path} already exists.", "Choose another name with --out, or move that file away. FireUpdater never replaces a file.");
+        if (!Directory.Exists(Path.GetDirectoryName(output.Path))) throw new UserException($"There is no folder {Path.GetDirectoryName(output.Path)}.");
+    }
+
+    /// <summary>Finds out what the source is and makes it readable without touching it.</summary>
+    private async Task<HeaderPage?> Open(Session session, WorkArea work, UpgradeResult result, bool checkOnly, CancellationToken cancel)
+    {
+        if (_options.Source.IsServer)
+        {
+            view.Begin("Connect");
+            var request = new WorkerRequest(WorkerTask.Identify, Engine.V50.Version, _options.Source.Connection, _options.User, _options.Password);
+            var identity = await session.Run<Identity>(request, cancel);
+            result.SourceVersion = VersionNumber().Match(identity.EngineVersion) is { Success: true } match ? match.Groups[1].Value : throw new UserException($"The server's version is not recognised: {identity.EngineVersion}");
+            RequireUpgrade(result.SourceVersion);
+            session.SourceEngine = Engine.ForSource(result.SourceVersion);
+            session.SourceRequest = request with { Engine = session.SourceEngine.Version };
+            if (identity.Connections > 0)
+                result.Problems.Add(new Problem(ProblemKind.Attention, $"{Text.Count(identity.Connections, "other connection is", "other connections are")} using the database", identity.OtherUsers.Distinct().ToList(),
+                    "What they change from now on may be missing in the result. Upgrade when nobody is working, and stop using the old database afterwards."));
+            view.End($"Firebird {result.SourceVersion} on {_options.Source.Host}");
+            await RequireTargetServer(session, cancel);
+            return null;
+        }
+
+        view.Begin("Copy");
+        var header = HeaderPage.Read(_options.Source.Path);
+        result.SourceVersion = header.Version;
+        RequireUpgrade(header.Version);
+        session.SourceEngine = Engine.ForSource(header.Version);
+        await RequireTargetServer(session, cancel);
+        var size = new FileInfo(_options.Source.Path).Length;
+        // The copy, its backup, and a result that is a little larger. A check needs only the copy.
+        work.RequireSpace(checkOnly ? size + (64 << 20) : size * 7 / 2);
+        var copy = await work.Copy(_options.Source.Path, "source.fdb", header, cancel);
+        session.SourceRequest = new WorkerRequest(WorkerTask.Identify, session.SourceEngine.Version, copy);
+        view.End($"Firebird {header.Version}, {Text.Size(size)}");
+        return header;
+    }
+
+    private void RequireUpgrade(string version)
+    {
+        if (string.CompareOrdinal(version, _options.Target.Version) >= 0)
+            throw new UserException($"This database is already Firebird {version}.", $"Choose a version above it. FireUpdater does not go back to an older version.");
+    }
+
+    private async Task RequireTargetServer(Session session, CancellationToken cancel)
+    {
+        if (_options.Output is not { IsServer: true } output) return;
+        var login = session.Target(output.Connection, local: false);
+        var version = await session.Run<string>(login with { Task = WorkerTask.ServerVersion, Database = output.Host! }, cancel);
+        if (VersionNumber().Match(version) is not { Success: true } match || match.Groups[1].Value != _options.Target.Version)
+            throw new UserException($"The server {output.Host} runs {version}, not {_options.Target}.", "Choose the version the server runs with --to.");
+    }
+
+    private async Task<(Fingerprint, Session)> FindProblems(Session session, WorkArea work, UpgradeResult result, Fingerprint source, HeaderPage? header, CancellationToken cancel)
+    {
+        var known = result.Problems;
+        while (true)
+        {
+            view.Begin("Check");
+            result.Problems = [.. known, .. await new Checker(session, _options, source).Run(cancel)];
+            var blocks = result.Problems.Count(problem => problem.Kind == ProblemKind.Blocks);
+            var questions = result.Problems.Where(problem => problem.Kind == ProblemKind.NeedsAnswer).ToList();
+            var others = result.Problems.Count - blocks - questions.Count;
+            view.End(blocks > 0 ? $"{Text.Count(blocks, "problem")} must be fixed first" : questions.Count > 0 ? "a question to answer first" : others > 0 ? $"can be upgraded, {Text.Count(others, "remark")}" : "no problems");
+            if (blocks > 0 || questions.Count == 0 || Ask is null) return (source, session);
+
+            foreach (var question in questions.Select(problem => problem.Question!))
+            {
+                if (Ask(question) is not { } charset) return (source, session);
+                _options = question.AboutNames ? _options with { NameCharset = charset } : _options with { DataCharset = charset };
+            }
+            // Read again: names and text now have another meaning.
+            session = new Session(_options, work, view) { SourceRequest = session.SourceRequest, SourceEngine = session.SourceEngine, Owner = session.Owner, SourcePageSize = session.SourcePageSize };
+            foreach (var trial in new[] { "trial.fbk", "trial.fdb" }) File.Delete(work.File(trial));
+            view.Begin("Read");
+            source = await session.ReadSource(cancel);
+            Describe(result, source);
+            view.End("again, with that character set");
+        }
+    }
+
+    private async Task RestoreAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, HeaderPage? header, Location output, CancellationToken cancel)
+    {
+        var database = output.IsServer ? output.Connection : work.File("target.fdb");
+        var target = session.Target(database, local: !output.IsServer);
+
+        view.Begin("Restore");
+        var restored = await session.Restore("source.fbk", database, structureOnly: false, cancel);
+        if (!restored.Created) throw new UserException($"{_options.Target} could not restore the database.", string.Join(Environment.NewLine, restored.Messages.Take(20)));
+        File.Delete(work.File("source.fbk"));
+        view.End("done");
+
+        view.Begin("Repair");
+        if (restored.HasInactiveIndexes)
+        {
+            var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);
+            if (online.ExitCode != 0) throw new UserException("The restored database could not be brought online.", string.Join(Environment.NewLine, online.Output));
+        }
+        var replaced = await session.ReplaceFunctions(target, source, cancel);
+        if (replaced.Count > 0) result.Repairs.Add($"{Text.Count(replaced.Count, "old library function")} replaced");
+        await BuildIndexes(session, target, result, source, cancel);
+        view.End(result.Repairs.Count == 0 ? "nothing to repair" : string.Join(", ", result.Repairs));
+
+        view.Begin("Verify");
+        var after = await session.Run<Fingerprint>(target, cancel);
+        result.Differences = Comparer.Compare(source, after, replaced);
+        await FindColumns(session, target, result, source, cancel);
+        result.Verified = result.Differences.All(difference => difference.Severity != Severity.Error);
+        var wrong = result.Differences.Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).ToHashSet(StringComparer.Ordinal);
+        result.TableRows = source.Tables.Select(table => new TableRows(table.Name, table.Rows, !wrong.Contains($"Table {table.Name}"))).ToList();
+        view.End(result.Verified ? $"{Text.Count(result.Tables, "table")}, {Text.Count(result.Rows, "row")}, all identical" : $"NOT identical: {Text.Count(wrong.Count, "difference")}");
+
+        if (output.IsServer)
+        {
+            result.Output = output;
+            return;
+        }
+        if (header is { ReadOnly: true }) await Tool.Run(_options.Target, "gfix", ["-mode", "read_only", database], work.Folder, null, null, null, cancel);
+        // A result that did not pass is kept for a look, under a name nobody will mistake for the upgraded database.
+        var final = result.Verified ? output.Path : Path.ChangeExtension(output.Path, ".not-identical.fdb");
+        cancel.ThrowIfCancellationRequested();
+        if (File.Exists(final)) throw new UserException($"{final} already exists.", "Move that file away and run this again.");
+        File.Move(database, final);
+        result.Output = new Location(null, final);
+    }
+
+    /// <summary>Builds the indexes the restore left out because their function was not there yet.</summary>
+    private static async Task BuildIndexes(Session session, WorkerRequest target, UpgradeResult result, Fingerprint source, CancellationToken cancel)
+    {
+        var restored = await session.Run<Fingerprint>(target with { StructureOnly = true }, cancel);
+        static bool IsActive(SortedDictionary<string, string> index) => index.GetValueOrDefault("RDB$INDEX_INACTIVE", "0") == "0";
+        var missing = source.Objects.Where(row => row.Key.StartsWith("RDB$INDICES ", StringComparison.Ordinal) && IsActive(row.Value))
+            .Where(row => restored.Objects.TryGetValue(row.Key, out var now) && !IsActive(now)).ToList();
+        if (missing.Count == 0) return;
+        // Foreign keys come last, because they need the primary key they point to.
+        var statements = missing.OrderBy(row => row.Value.ContainsKey("RDB$FOREIGN_KEY")).Select(row => $"ALTER INDEX {Sql.Name(row.Value["RDB$INDEX_NAME"], source.Dialect)} ACTIVE").ToList();
+        var failures = await session.Run<List<string>>(target with { Task = WorkerTask.Execute, Lines = statements }, cancel);
+        if (failures.Count > 0)
+            result.Problems.Add(new Problem(ProblemKind.Attention, $"{Text.Count(failures.Count, "index", "indexes")} could not be built", failures.Select(text => text.ReplaceLineEndings(" ")).ToList(),
+                "The rows break the index's own rule, usually duplicates or a missing parent row. The rows are all there. Correct them in the original and run this again."));
+        if (failures.Count < missing.Count) result.Repairs.Add($"{Text.Count(missing.Count - failures.Count, "index", "indexes")} rebuilt");
+    }
+
+    /// <summary>For tables that differ, says in which columns.</summary>
+    private static async Task FindColumns(Session session, WorkerRequest target, UpgradeResult result, Fingerprint source, CancellationToken cancel)
+    {
+        var names = source.Tables.Select(table => table.Name).Where(name => result.Differences.Any(difference => difference.What == $"Table {name}")).ToList();
+        if (names.Count == 0) return;
+        WorkerRequest Only(WorkerRequest request) => request with { PerColumn = true, OnlyTables = names };
+        var before = (await session.ReadSource(cancel, Only)).Tables.ToDictionary(table => table.Name);
+        var after = (await session.Run<Fingerprint>(Only(target), cancel)).Tables.ToDictionary(table => table.Name);
+        result.Differences = result.Differences.Select(difference =>
+        {
+            var name = names.Find(name => difference.What == $"Table {name}");
+            if (name is null || !after.TryGetValue(name, out var now)) return difference;
+            var columns = before[name].ColumnHashes!.Where(column => now.ColumnHashes!.GetValueOrDefault(column.Key) != column.Value).Select(column => column.Key).ToList();
+            return columns.Count == 0 ? difference : difference with { Detail = $"{difference.Detail}, in {string.Join(", ", columns)}" };
+        }).ToList();
+    }
+
+    private static void Describe(UpgradeResult result, Fingerprint source)
+    {
+        result.Tables = source.Tables.Count;
+        result.Rows = source.Tables.Sum(table => table.Rows);
+        result.SourceDescription = $"{Text.Size(source.SizeInBytes)}, character set {source.Charset}, dialect {source.Dialect}";
+    }
+
+    [GeneratedRegex(@"V(\d\.\d)")]
+    private static partial Regex VersionNumber();
+}

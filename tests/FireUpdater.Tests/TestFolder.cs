@@ -1,0 +1,55 @@
+using System.Security.Cryptography;
+
+namespace FireUpdater.Tests;
+
+/// <summary>A temporary folder with copies of fixtures, and shortcuts to run the program's parts on them.</summary>
+internal sealed class TestFolder : IDisposable, IProgressView
+{
+    public string Path { get; } = Directory.CreateTempSubdirectory("fireupdater-test-").FullName;
+
+    public List<string> Steps { get; } = [];
+
+    public static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    public string Fixture(string name, string? copyAs = null)
+    {
+        var copy = File(copyAs ?? name + ".fdb");
+        System.IO.File.Copy(System.IO.Path.Combine(AppContext.BaseDirectory, "fixtures", name + ".fdb"), copy);
+        return copy;
+    }
+
+    public string File(string name) => System.IO.Path.Combine(Path, name);
+
+    public static string Hash(string file) => Convert.ToHexString(SHA256.HashData(System.IO.File.ReadAllBytes(file)));
+
+    public UpgradeOptions Options(string source, string target = "5.0") => new(Location.Parse(source), Engine.ForTarget(target));
+
+    public Task<UpgradeResult> Upgrade(UpgradeOptions options) => new Upgrader(options, this).Upgrade(Cancel);
+
+    public Task<UpgradeResult> Check(UpgradeOptions options) => new Upgrader(options, this).Check(Cancel);
+
+    /// <summary>Runs SQL with one engine's own isql, for making and damaging databases.</summary>
+    public async Task Sql(string engine, string database, string sql, string user = "SYSDBA", string? create = null)
+    {
+        var text = create is null ? $"connect '{database}' user '{user}';\n{sql}" : $"set sql dialect 3;\ncreate database '{database}' user '{user}' {create};\n{sql}";
+        await System.IO.File.WriteAllTextAsync(File("script.sql"), text + "\ncommit;\nexit;\n", Cancel);
+        var result = await Tool.Run(new Engine(engine), "isql", ["-q", "-bail", "-ch", "UTF8", "-i", "script.sql"], Path, user, null, null, Cancel);
+        Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
+    }
+
+    public async Task<string> Value(string engine, string database, string sql) =>
+        (await WorkerProcess.Run<List<string[]>>(new WorkerRequest(WorkerTask.Rows, engine, database) { Lines = [sql] }, Path, null, Cancel))[0][0];
+
+    /// <summary>Everything in the folder, to prove that nothing was left behind.</summary>
+    public IEnumerable<string> Contents => Directory.EnumerateFileSystemEntries(Path).Select(entry => System.IO.Path.GetFileName(entry)!).Where(name => name != "script.sql").Order();
+
+    void IProgressView.Begin(string step) => Steps.Add(step);
+    void IProgressView.Detail(string text) { }
+    void IProgressView.End(string summary) => Steps[^1] += ": " + summary;
+
+    public void Dispose()
+    {
+        try { Directory.Delete(Path, recursive: true); }
+        catch (IOException) { } // a stopped engine can hold a file for a moment; the temp folder is cleaned by Windows
+    }
+}

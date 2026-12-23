@@ -1,0 +1,91 @@
+namespace FireUpdater.Upgrading;
+
+/// <summary>The source, the target and the temporary folder of one run, and the Firebird commands between them.</summary>
+internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressView view)
+{
+    /// <summary>More readers than this gain nothing on ordinary disks.</summary>
+    private static readonly int Readers = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
+
+    public WorkArea Work => work;
+
+    /// <summary>How to reach the source: the working copy, or the server.</summary>
+    public WorkerRequest SourceRequest { get; set; } = null!;
+
+    public Engine SourceEngine { get; set; } = null!;
+
+    /// <summary>Whoever restores a database becomes its owner, so the restore runs under the old owner's name.</summary>
+    public string Owner { get; set; } = "SYSDBA";
+
+    public Task<T> Source<T>(WorkerTask task, CancellationToken cancel, Func<WorkerRequest, WorkerRequest>? change = null)
+    {
+        var request = SourceRequest with { Task = task };
+        return Run<T>(change is null ? request : change(request), cancel);
+    }
+
+    public Task<T> Run<T>(WorkerRequest request, CancellationToken cancel) => WorkerProcess.Run<T>(request, work.Folder, Report, cancel);
+
+    public Task<Fingerprint> ReadSource(CancellationToken cancel, Func<WorkerRequest, WorkerRequest>? change = null) =>
+        Source<Fingerprint>(WorkerTask.Fingerprint, cancel, request =>
+        {
+            request = request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, Threads = Readers };
+            return change is null ? request : change(request);
+        });
+
+    /// <param name="local">A file in the temporary folder, which needs no login.</param>
+    public WorkerRequest Target(string database, bool local) => new(WorkerTask.Fingerprint, options.Target.Version, database,
+        local ? null : options.TargetUser ?? options.User, local ? null : options.TargetPassword ?? options.Password) { Threads = Readers };
+
+    private void Report(string step, long rows) => view.Detail(rows > 0 ? $"{step}, {rows:N0}" : step);
+
+    /// <summary>gbak's progress lines name the table it is at.</summary>
+    private void ReportTable(string line)
+    {
+        const string writing = "writing data for table ", restoring = "restoring data for table ", index = "activating and creating deferred index ";
+        foreach (var start in new[] { writing, restoring, index })
+            if (line.IndexOf(start, StringComparison.Ordinal) is >= 0 and var at) view.Detail((start == index ? "index " : "") + line[(at + start.Length)..].Trim());
+    }
+
+    public async Task Backup(string file, bool structureOnly, CancellationToken cancel)
+    {
+        // -g: no garbage collection, which would only slow it down.
+        List<string> arguments = ["-b", "-g", "-v"];
+        if (structureOnly) arguments.Add("-m");
+        arguments.AddRange([SourceRequest.Database, file]);
+        var result = await Tool.Run(SourceEngine, "gbak", arguments, work.Folder, SourceRequest.User, SourceRequest.Password, ReportTable, cancel);
+        if (result.ExitCode != 0) throw new UserException("Firebird could not back up the database.", string.Join(Environment.NewLine, result.Problems.Take(20)));
+    }
+
+    public sealed record RestoreResult(bool Created, bool HasInactiveIndexes, List<string> Messages);
+
+    public async Task<RestoreResult> Restore(string file, string database, bool structureOnly, CancellationToken cancel)
+    {
+        var isServer = !structureOnly && options.Output is { IsServer: true };
+        // -mode: the working copy is marked read-only, and that must not carry over.
+        List<string> arguments = ["-c", "-v", "-mode", "read_write"];
+        // Small pages limit how long an index key can be, and 8 KB is the default since Firebird 3.0.
+        if (structureOnly || SourcePageSize < 8192) arguments.AddRange(["-p", "8192"]);
+        if (structureOnly) arguments.Add("-m");
+        if (options.NameCharset is not null) arguments.AddRange(["-fix_fss_metadata", options.NameCharset]);
+        if (options.DataCharset is not null) arguments.AddRange(["-fix_fss_data", options.DataCharset]);
+        if (options.Target == Engine.V50 && !isServer) arguments.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
+        arguments.AddRange([file, database]);
+        var target = Target(database, local: !isServer);
+        var result = await Tool.Run(options.Target, "gbak", arguments, work.Folder, isServer ? target.User : Owner, target.Password, ReportTable, cancel);
+        // 2 means that the data is in, but an index could not be built.
+        return new RestoreResult(result.ExitCode is 0 or 2, result.ExitCode == 2, result.Problems.Take(50).ToList());
+    }
+
+    public int SourcePageSize { get; set; } = 8192;
+
+    /// <summary>Puts the built-in versions in place of the old standard functions, and returns their names.</summary>
+    public async Task<List<string>> ReplaceFunctions(WorkerRequest target, Fingerprint source, CancellationToken cancel)
+    {
+        var standard = source.Functions.Where(LegacyFunctions.IsStandard).ToList();
+        if (standard.Count == 0 || !options.Target.IsAtLeast(Engine.V40)) return [];
+        await File.WriteAllTextAsync(work.File("functions.sql"), LegacyFunctions.Script(options.Target, standard), cancel);
+        var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-i", "functions.sql", target.Database], work.Folder, target.User, target.Password, null, cancel);
+        if (result.ExitCode != 0) throw new UserException("The old library functions could not be replaced.", string.Join(Environment.NewLine, result.Output.Take(20)));
+        var replaceable = LegacyFunctions.Replaceable(options.Target);
+        return standard.Where(function => replaceable.Contains(function.Name)).Select(function => function.Name).ToList();
+    }
+}

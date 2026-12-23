@@ -1,0 +1,161 @@
+namespace FireUpdater.Upgrading;
+
+/// <summary>Finds what will go wrong before it does. Changes nothing.</summary>
+internal sealed class Checker(Session session, UpgradeOptions options, Fingerprint source)
+{
+    private readonly List<Problem> _problems = [];
+
+    public async Task<List<Problem>> Run(CancellationToken cancel)
+    {
+        CheckNames();
+        CheckData();
+        await CheckNulls(cancel);
+        CheckFunctions();
+        if (source.ExternalTables.Count > 0)
+            Add(ProblemKind.Attention, $"{Text.Count(source.ExternalTables.Count, "table keeps its", "tables keep their")} rows in a separate file", source.ExternalTables,
+                "The table is upgraded, but its file is not part of the database. Copy the file to the new server and allow its folder in firebird.conf (ExternalFileAccess).");
+        if (source.Dialect == 1)
+            Add(ProblemKind.Attention, "This is a dialect 1 database", [], "It stays dialect 1, and everything in it keeps its meaning. New programs normally expect dialect 3.");
+        // The trial below needs names it can store.
+        if (!_problems.Any(problem => problem.Question?.AboutNames == true)) await CheckCode(cancel);
+        return _problems;
+    }
+
+    private void Add(ProblemKind kind, string title, List<string> items, string advice) => _problems.Add(new Problem(kind, title, items, advice));
+
+    private void CheckNames()
+    {
+        if (source.MalformedNames.Count > 0)
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, $"{Text.Count(source.MalformedNames.Count, "name, comment or piece of code was", "names, comments or pieces of code were")} stored without a character set",
+                source.MalformedNames.Select(text => text.Where).ToList(),
+                "Choose the character set they were typed in: --names-charset, for example WIN1252 for Western European Windows.")
+            { Question = new CharsetQuestion(true, SuggestCharset(), source.MalformedNames) });
+        else if (options.NameCharset is not null && source.NamesAlreadyUtf8 > 0)
+            Add(ProblemKind.Attention, $"Names, comments and code are read as {options.NameCharset}", [],
+                "Look at a few accented ones in the result. If only some of them were stored wrongly, the ones that were right can now be wrong.");
+    }
+
+    private void CheckData()
+    {
+        var samples = source.Tables.SelectMany(table => table.Samples).ToList();
+        var fixable = samples.Where(sample => sample.FixableAsUnicodeFss).ToList();
+        if (fixable.Count > 0)
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, "Some UNICODE_FSS columns hold text in another character set", Columns(fixable),
+                "Choose the character set the text was typed in: --text-charset, for example WIN1252.")
+            { Question = new CharsetQuestion(false, SuggestCharset(), fixable) });
+        var broken = samples.Where(sample => !sample.FixableAsUnicodeFss).ToList();
+        if (broken.Count > 0)
+            Add(ProblemKind.Blocks, "Some UTF8 columns hold text that is not UTF-8", Columns(broken),
+                "A newer Firebird refuses these rows. Correct them in the original, then run this again.");
+
+        List<string> Columns(List<MalformedText> of) => of.Select(sample => sample.Where).Distinct()
+            .Select(where => $"{where}: {Text.Count(source.Tables.Sum(table => table.MalformedText.Where(count => $"{table.Name}.{count.Key}" == where).Sum(count => count.Value)), "row")}").ToList();
+    }
+
+    /// <summary>The database's own character set is the best guess for what its owners typed.</summary>
+    private string SuggestCharset() => TextRepair.ForCharset(source.Charset) is null ? "WIN1252" : source.Charset;
+
+    private async Task CheckNulls(CancellationToken cancel)
+    {
+        foreach (var table in source.Tables)
+        {
+            foreach (var (column, count) in table.ForbiddenNulls)
+            {
+                var key = PrimaryKey(table.Name);
+                var items = new List<string>();
+                if (key.Count > 0)
+                    foreach (var row in await session.Source<List<string[]>>(WorkerTask.Rows, cancel, request => request with
+                    {
+                        Lines = [$"select first 20 {string.Join(", ", key.Select(Sql.Quote))} from {Sql.Quote(table.Name)} where {Sql.Quote(column)} is null"],
+                    }))
+                        items.Add(string.Join(", ", key.Zip(row, (name, value) => $"{name} = {value}")));
+                if (items.Count < count) items.Add($"{Text.Count(count, "row")} in total");
+                Add(ProblemKind.Blocks, $"{table.Name}.{column} must not be empty, but {Text.Count(count, "row has", "rows have")} no value", items,
+                    $"Give these rows a value in the original, then run this again: UPDATE {table.Name} SET {column} = ... WHERE {column} IS NULL");
+            }
+        }
+    }
+
+    private List<string> PrimaryKey(string table)
+    {
+        var index = source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_CONSTRAINTS ", StringComparison.Ordinal))
+            .FirstOrDefault(row => row.Value.GetValueOrDefault("RDB$RELATION_NAME") == table && row.Value.GetValueOrDefault("RDB$CONSTRAINT_TYPE") == "PRIMARY KEY").Value?.GetValueOrDefault("RDB$INDEX_NAME");
+        return index is null ? [] : source.Objects.Where(row => row.Key.StartsWith($"RDB$INDEX_SEGMENTS {index}|", StringComparison.Ordinal))
+            .OrderBy(row => int.Parse(row.Value.GetValueOrDefault("RDB$FIELD_POSITION", "0"))).Select(row => row.Value["RDB$FIELD_NAME"]).ToList();
+    }
+
+    private void CheckFunctions()
+    {
+        var dropsUdfs = options.Target.IsAtLeast(Engine.V40);
+        var replaceable = dropsUdfs ? LegacyFunctions.Replaceable(options.Target) : [];
+        var standard = source.Functions.Where(LegacyFunctions.IsStandard).ToList();
+        var replaced = standard.Where(function => replaceable.Contains(function.Name)).ToList();
+        if (replaced.Count > 0)
+            Add(ProblemKind.Automatic, $"{Text.Count(replaced.Count, "function comes", "functions come")} from the old ib_udf and fbudf libraries", replaced.Select(function => function.Name).ToList(),
+                $"{options.Target} no longer has these libraries. The functions are replaced by exact built-in versions.");
+
+        var left = (dropsUdfs ? standard.Except(replaced) : []).Concat(source.Functions.Except(standard)).ToList();
+        if (left.Count == 0) return;
+        var used = left.Where(function => function.UsedBy.Count > 0).ToList();
+        var inIndexes = used.Where(function => function.UsedBy.Any(user => user.StartsWith("index ", StringComparison.Ordinal))).ToList();
+        if (inIndexes.Count > 0)
+            Add(ProblemKind.Blocks, "An index is calculated with a function from an external library", inIndexes.Select(Describe).ToList(),
+                "The index cannot be built without the library. Drop the index in the original, run this again, and create it afterwards.");
+        var others = left.Except(inIndexes).ToList();
+        if (others.Count > 0)
+            Add(ProblemKind.Attention, $"{Text.Count(others.Count, "function comes", "functions come")} from {(dropsUdfs ? "an external library that has no replacement" : "an external library")}", others.Select(Describe).ToList(),
+                "Their code is outside the database. What uses them fails until a 64-bit version of the library is installed on the new server and allowed in firebird.conf (UdfAccess), or the functions are rewritten.");
+
+        static string Describe(ExternalFunction function) =>
+            $"{function.Name} ({function.Module}){(function.UsedBy.Count == 0 ? ", not used" : $", used by {string.Join(", ", function.UsedBy)}")}";
+    }
+
+    /// <summary>Upgrades an empty copy, and compiles all the code in it with the new version.</summary>
+    private async Task CheckCode(CancellationToken cancel)
+    {
+        await session.Backup("trial.fbk", structureOnly: true, cancel);
+        var restore = await session.Restore("trial.fbk", session.Work.File("trial.fdb"), structureOnly: true, cancel);
+        if (!restore.Created)
+        {
+            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", restore.Messages, "Fix what the messages name in the original, then run this again.");
+            return;
+        }
+        var trial = session.Target(session.Work.File("trial.fdb"), local: true);
+        await session.ReplaceFunctions(trial, source, cancel);
+
+        var compiled = await session.Run<CompileResult>(trial with { Task = WorkerTask.Compile }, cancel);
+        // Code that calls an external function cannot be judged here, where the library is missing. That was reported above.
+        var unavailable = source.Functions.Where(function => !LegacyFunctions.IsStandard(function)).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var errors = compiled.Errors.Where(error => !unavailable.Contains(error.Item)).ToList();
+        if (errors.Count > 0)
+            Add(ProblemKind.Attention, $"{Text.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",
+                errors.Select(error => $"{error.Item}: {error.Message.ReplaceLineEndings(" ")}").ToList(),
+                $"{options.Target} no longer accepts how they are written, often because a name became a reserved word. Put the name in double quotes, or change it, the next time you edit them.");
+
+        var names = PlainNames();
+        var before = await session.Source<List<string>>(WorkerTask.ReservedNames, cancel, request => request with { Lines = names });
+        var after = await session.Run<List<string>>(trial with { Task = WorkerTask.ReservedNames, Lines = names }, cancel);
+        var reserved = after.Except(before).ToHashSet(StringComparer.Ordinal);
+        if (reserved.Count > 0)
+            Add(ProblemKind.Attention, $"{Text.Count(reserved.Count, "name is", "names are")} now a reserved word", WhereUsed(reserved),
+                source.Dialect == 1
+                    ? "Programs can no longer use these names in SQL, because dialect 1 has no quoted names. Rename them in the original first, or convert the database to dialect 3."
+                    : "Programs that use these names in SQL must now write them in double quotes, for example \"OFFSET\".");
+    }
+
+    private static readonly string[] NamedTables = ["RDB$RELATIONS", "RDB$RELATION_FIELDS", "RDB$PROCEDURES", "RDB$FUNCTIONS"];
+
+    private IEnumerable<(string Name, string Where)> Names() =>
+        from row in source.Objects
+        let space = row.Key.IndexOf(' ')
+        let table = row.Key[..space]
+        where NamedTables.Contains(table)
+        let path = row.Key[(space + 1)..]
+        select (path.Split('|')[^1], $"{ObjectReader.Describe(table).ToLowerInvariant()} {path.Replace('|', '.')}");
+
+    /// <summary>Names that could be written without quotes; the others were always quoted.</summary>
+    private List<string> PlainNames() => Names().Select(item => item.Name).Distinct()
+        .Where(name => name.Length > 0 && char.IsAsciiLetterUpper(name[0]) && name.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c is '_' or '$')).ToList();
+
+    private List<string> WhereUsed(HashSet<string> reserved) => Names().Where(item => reserved.Contains(item.Name)).Select(item => item.Where).ToList();
+}

@@ -1,0 +1,38 @@
+namespace FireUpdater.Upgrading;
+
+/// <summary>Compares two existing databases, wherever they are and whatever their versions.</summary>
+internal static class Verifier
+{
+    public static async Task<List<Difference>> Run(Location first, Location second, UpgradeOptions login, IProgressView view, CancellationToken cancel)
+    {
+        using var work = new WorkArea(login.WorkFolder ?? Path.GetTempPath());
+        var before = await Read(first, "first.fdb", login.User, login.Password, login);
+        var after = await Read(second, "second.fdb", login.TargetUser ?? login.User, login.TargetPassword ?? login.Password, login with { NameCharset = null, DataCharset = null });
+        var replaced = before.Functions.Where(LegacyFunctions.IsStandard).Select(function => function.Name)
+            .Where(name => after.Functions.All(function => function.Name != name) && after.Objects.ContainsKey($"RDB$FUNCTIONS {name}")).ToList();
+        return Comparer.Compare(before, after, replaced);
+
+        async Task<Fingerprint> Read(Location location, string copyName, string? user, string? password, UpgradeOptions charsets)
+        {
+            view.Begin(copyName.StartsWith("first", StringComparison.Ordinal) ? "First" : "Second");
+            var session = new Session(charsets with { Source = location }, work, view);
+            if (location.IsServer)
+            {
+                session.SourceRequest = new WorkerRequest(WorkerTask.Fingerprint, Engine.V50.Version, location.Connection, user, password);
+                var identity = await session.Source<Identity>(WorkerTask.Identify, cancel);
+                var version = System.Text.RegularExpressions.Regex.Match(identity.EngineVersion, @"V(\d\.\d)").Groups[1].Value;
+                session.SourceRequest = session.SourceRequest with { Engine = Engine.ForSource(version).Version };
+            }
+            else
+            {
+                var header = HeaderPage.Read(location.Path);
+                work.RequireSpace(new FileInfo(location.Path).Length + (64 << 20));
+                var copy = await work.Copy(location.Path, copyName, header, cancel);
+                session.SourceRequest = new WorkerRequest(WorkerTask.Fingerprint, Engine.ForSource(header.Version).Version, copy);
+            }
+            var fingerprint = await session.ReadSource(cancel);
+            view.End($"{fingerprint.EngineVersion}, {Text.Count(fingerprint.Tables.Count, "table")}, {Text.Count(fingerprint.Tables.Sum(table => table.Rows), "row")}");
+            return fingerprint;
+        }
+    }
+}
