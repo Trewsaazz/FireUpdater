@@ -19,7 +19,7 @@ internal class SourceSettings : CommandSettings
     [CommandOption("--names-charset <CHARSET>"), Description("The character set old names, comments and code were typed in, such as WIN1252")]
     public string? NamesCharset { get; init; }
 
-    [CommandOption("--text-charset <CHARSET>"), Description("The same for the text in UNICODE_FSS columns")]
+    [CommandOption("--text-charset <CHARSET>"), Description("The same for the text in Unicode columns")]
     public string? TextCharset { get; init; }
 
     [CommandOption("--work <FOLDER>"), Description("Where temporary files go. By default next to the result")]
@@ -122,7 +122,7 @@ internal sealed class VerifySettings : CommandSettings
     [CommandOption("--names-charset <CHARSET>"), Description("The character set the upgrade was given for names and code")]
     public string? NamesCharset { get; init; }
 
-    [CommandOption("--text-charset <CHARSET>"), Description("The character set the upgrade was given for UNICODE_FSS text")]
+    [CommandOption("--text-charset <CHARSET>"), Description("The character set the upgrade was given for the text in tables")]
     public string? TextCharset { get; init; }
 }
 

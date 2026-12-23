@@ -28,9 +28,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (source.MalformedNames.Count > 0)
             _problems.Add(new Problem(ProblemKind.NeedsAnswer, $"{Words.Count(source.MalformedNames.Count, "name, comment or piece of code was", "names, comments or pieces of code were")} stored without a character set",
                 source.MalformedNames.Select(text => text.Where).ToList(),
-                "Choose the character set they were typed in: --names-charset, for example WIN1252 for Western European Windows.")
+                $"Choose the character set they were typed in: --names-charset, {Hint()}.")
             { Question = new CharsetQuestion(true, SuggestCharset(), source.MalformedNames) });
-        else if (options.NameCharset is not null && !session.CanRepairNames && source is { RepairedNames: > 0, NamesAlreadyUtf8: > 0 })
+        else if (options.NameCharset is not null && !session.CanRepair && source is { RepairedNames: > 0, NamesAlreadyUtf8: > 0 })
             Add(ProblemKind.Attention, $"Names, comments and code are read as {options.NameCharset}", [],
                 $"{Words.Count(source.NamesAlreadyUtf8, "one was", "of them were")} right already and will now be wrong. To repair only the wrong ones, copy the database file from the server and upgrade the file.");
     }
@@ -38,20 +38,20 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
     private void CheckData()
     {
         var samples = source.Tables.SelectMany(table => table.Samples).ToList();
-        var fixable = samples.Where(sample => sample.FixableAsUnicodeFss).ToList();
+        var fixable = samples.Where(sample => sample.CanBeRepaired).ToList();
         if (fixable.Count > 0)
-            _problems.Add(new Problem(ProblemKind.NeedsAnswer, "Some UNICODE_FSS columns hold text in another character set", Columns(fixable),
-                "Choose the character set the text was typed in: --text-charset, for example WIN1252.")
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, "Some Unicode columns hold text in another character set", Columns(fixable),
+                $"Choose the character set the text was typed in: --text-charset, {Hint()}.")
             { Question = new CharsetQuestion(false, SuggestCharset(), fixable) });
         foreach (var table in source.Tables)
             foreach (var (column, wrong) in table.RepairedText)
-                if (table.CorrectText.TryGetValue(column, out var right))
+                if (!session.CanRepair && table.CorrectText.TryGetValue(column, out var right))
                     Add(ProblemKind.Blocks, $"{table.Name}.{column} mixes text in {options.DataCharset} with text that is already right", [$"{Words.Count(wrong, "row is", "rows are")} wrong", $"{Words.Count(right, "row is", "rows are")} right"],
-                        "The repair converts the whole column and would spoil the right ones. Correct the wrong rows in the original by typing them again, then run this without --text-charset.");
-        var broken = samples.Where(sample => !sample.FixableAsUnicodeFss).ToList();
+                        "On a server the repair converts the whole column and would spoil the right ones. Copy the database file from the server and upgrade the file: there FireUpdater repairs only the wrong ones.");
+        var broken = samples.Where(sample => !sample.CanBeRepaired).ToList();
         if (broken.Count > 0)
             Add(ProblemKind.Blocks, "Some UTF8 columns hold text that is not UTF-8", Columns(broken),
-                "A newer Firebird refuses these rows. Correct them in the original, then run this again.");
+                "A newer Firebird refuses these rows. " + (options.Source.IsServer ? "Copy the database file from the server and upgrade the file: there FireUpdater can repair them." : "Correct them in the original, then run this again."));
 
         List<string> Columns(List<MalformedText> of) => of.Select(sample => sample.Where).Distinct()
             .Select(where => $"{where}: {Words.Count(source.Tables.Sum(table => table.MalformedText.Where(count => $"{table.Name}.{count.Key}" == where).Sum(count => count.Value)), "row")}").ToList();
@@ -59,6 +59,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     /// <summary>The database's own character set is the best guess for what its owners typed.</summary>
     private string SuggestCharset() => TextRepair.ForCharset(source.Charset) is null ? "WIN1252" : source.Charset;
+
+    private string Hint() => TextRepair.ForCharset(source.Charset) is null ? "for example WIN1252 for Western European Windows" : $"most likely {source.Charset}, which the database itself uses";
 
     private async Task CheckNulls(CancellationToken cancel)
     {
@@ -122,7 +124,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var restore = await session.Restore("trial.fbk", session.Work.File("trial.fdb"), structureOnly: true, cancel);
         if (!restore.Created)
         {
-            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", restore.Messages, options.NameCharset is not null && !session.CanRepairNames
+            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", restore.Messages, options.NameCharset is not null && !session.CanRepair
                 ? "Copy the database file from the server and upgrade the file: FireUpdater can repair more there. If it is a file already, drop its shadow in a copy first."
                 : "Fix what the messages name in the original, then run this again.");
             return;

@@ -75,7 +75,9 @@ internal static class Comparer
                 if (!source.ObjectColumns.Contains($"{table}.{column}") || !target.ObjectColumns.Contains($"{table}.{column}")) continue;
                 var old = Plain(before.GetValueOrDefault(column));
                 var now = Plain(after.GetValueOrDefault(column));
-                if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
+                if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
+                    add(Severity.Note, what, "sorts by the Unicode version of the new Firebird, which can order rare characters differently");
+                else if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
         }
 
@@ -113,6 +115,10 @@ internal static class Comparer
 
     /// <summary>Versions differ in whether they leave a flag or text empty or write 0 or nothing in it.</summary>
     private static string Plain(string? value) => value is null or "" ? "0" : value;
+
+    /// <summary>A collation's attributes without the versions that the engine notes there itself.</summary>
+    private static string WithoutVersions(string attributes) =>
+        Plain(string.Join(';', attributes.Split(';').Where(part => !part.StartsWith("COLL-VERSION=", StringComparison.Ordinal) && !part.StartsWith("ICU-VERSION=", StringComparison.Ordinal))));
 
     private static string Show(string value) => value is "0" ? "empty" : $"\"{(value.Length > 120 ? value[..120] + "…" : value)}\"";
 }

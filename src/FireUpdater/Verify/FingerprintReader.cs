@@ -28,7 +28,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         _result.Owner = database.Scalar("select rdb$owner_name from rdb$relations where rdb$relation_name = 'RDB$DATABASE'") ?? "";
 
         progress("the structure", 0);
-        new ObjectReader(database, _nameEncoding, request.OnlyWrongNames, _result).Read();
+        new ObjectReader(database, _nameEncoding, request.OnlyWrongText, _result).Read();
 
         var tables = ReadTables(database);
         if (request.OnlyTables is { } only) tables = tables.Where(table => only.Contains(table.Name)).ToList();
@@ -44,7 +44,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
     private string Display(string raw)
     {
         var bytes = Encoding.Latin1.GetBytes(raw);
-        return _nameEncoding is not null && !(request.OnlyWrongNames && TextRepair.IsValidUtf8(bytes)) ? _nameEncoding.GetString(bytes) : TextRepair.Lenient(bytes);
+        return _nameEncoding is not null && !(request.OnlyWrongText && TextRepair.IsValidUtf8(bytes)) ? _nameEncoding.GetString(bytes) : TextRepair.Lenient(bytes);
     }
 
     private List<Table> ReadTables(Database database)
@@ -89,7 +89,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
 
         void Work(Database database)
         {
-            var hasher = new RowHasher(database, _dataEncoding);
+            var hasher = new RowHasher(database, _dataEncoding, request.OnlyWrongText);
             while (true)
             {
                 Table table;
@@ -146,7 +146,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
     private TableFingerprint ReadRows(RowHasher hasher, Table table, List<Field> fields) =>
         hasher.Read(table, fields, request.PerColumn, rows => progress(table.Name, Interlocked.Add(ref _rows, rows)));
 
-    private sealed class RowHasher(Database database, Encoding? dataEncoding)
+    private sealed class RowHasher(Database database, Encoding? dataEncoding, bool onlyWrong)
     {
         private const int Octets = 1, UnicodeFss = 3, Utf8 = 4;
         private readonly ArrayBufferWriter<byte> _row = new(4096);
@@ -226,18 +226,19 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         {
             if (field.Charset is UnicodeFss or Utf8 && !Ascii.IsValid(bytes))
             {
-                if (field.Charset == UnicodeFss && dataEncoding is not null)
+                var valid = TextRepair.IsValidUtf8(bytes);
+                if (dataEncoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss))
                 {
                     // gbak converts every value, so a correct one between wrong ones would be spoiled on both sides.
-                    Count(TextRepair.IsValidUtf8(bytes) ? result.CorrectText : result.RepairedText, field.Name);
-                    // The same conversion the restore is told to make, so both sides compare equal.
+                    Count(valid ? result.CorrectText : result.RepairedText, field.Name);
+                    // The same conversion the repair or the restore makes, so both sides compare equal.
                     bytes = Encoding.UTF8.GetBytes(dataEncoding.GetString(bytes));
                 }
-                else if (!TextRepair.IsValidUtf8(bytes))
+                else if (!valid)
                 {
                     Count(result.MalformedText, field.Name);
                     if (result.Samples.Count < 20)
-                        result.Samples.Add(new MalformedText($"{result.Name}.{field.Name}", bytes[..Math.Min(bytes.Length, 200)].ToArray(), field.Charset == UnicodeFss));
+                        result.Samples.Add(new MalformedText($"{result.Name}.{field.Name}", bytes[..Math.Min(bytes.Length, 200)].ToArray(), onlyWrong || field.Charset == UnicodeFss));
                 }
             }
             WriteLength(bytes.Length);

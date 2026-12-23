@@ -58,7 +58,7 @@ internal sealed class TableFingerprint
     /// <summary>UTF-8 columns that hold something else, with the number of rows.</summary>
     public Dictionary<string, long> MalformedText { get; set; } = [];
 
-    /// <summary>With a character set to repair UNICODE_FSS columns: values that were wrong, and that were right already.</summary>
+    /// <summary>With a character set to repair text in tables: values that were wrong, and that were right already.</summary>
     public Dictionary<string, long> RepairedText { get; set; } = [];
     public Dictionary<string, long> CorrectText { get; set; } = [];
 
@@ -69,7 +69,7 @@ internal sealed class TableFingerprint
 }
 
 /// <summary>Text that is not valid in the character set it is stored as.</summary>
-internal sealed record MalformedText(string Where, byte[] Bytes, bool FixableAsUnicodeFss = true);
+internal sealed record MalformedText(string Where, byte[] Bytes, bool CanBeRepaired = true);
 
 internal sealed record ExternalFunction(string Name, string Module, string EntryPoint, List<string> UsedBy)
 {

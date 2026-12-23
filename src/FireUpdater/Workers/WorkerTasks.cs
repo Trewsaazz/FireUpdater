@@ -18,6 +18,7 @@ internal static class WorkerTasks
         WorkerTask.Execute => Execute(request),
         WorkerTask.Users => Users(request),
         WorkerTask.RepairNames => new NameRepair(request).Run(),
+        WorkerTask.RepairText => new TableTextRepair(request, progress).Run(),
         _ => throw new ArgumentOutOfRangeException(nameof(request)),
     };
 

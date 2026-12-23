@@ -16,16 +16,34 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     /// <summary>Whoever restores a database becomes its owner, so the restore runs under the old owner's name.</summary>
     public string Owner { get; set; } = "SYSDBA";
 
-    /// <summary>True when the source is a working copy whose names can be corrected in place, before gbak sees them.</summary>
-    public bool CanRepairNames { get; set; }
+    /// <summary>True when the source is a working copy in which text can be corrected, before gbak sees it.</summary>
+    public bool CanRepair { get; private set; }
+
+    private const int RepairableOds = 11;
 
     /// <summary>
     /// Only the 2.5 engine lets its system tables be written. A shadow is a second file that the engine keeps equal, so
     /// writing to the copy would write to the original's shadow.
     /// </summary>
-    public async Task FindOutWhetherNamesCanBeRepaired(HeaderPage header, CancellationToken cancel) =>
-        CanRepairNames = header.OdsMajor == 11 &&
+    public async Task FindOutWhatCanBeRepaired(HeaderPage header, CancellationToken cancel)
+    {
+        CanRepair = header.OdsMajor == RepairableOds &&
             (await Source<List<string[]>>(WorkerTask.Rows, cancel, request => request with { Lines = ["select count(*) from rdb$files"] }))[0][0] == "0";
+    }
+
+    /// <summary>The same source, read with other answers.</summary>
+    public Session With(UpgradeOptions changed) => new(changed, work, view)
+    {
+        SourceRequest = SourceRequest, SourceEngine = SourceEngine, Owner = Owner, SourcePageSize = SourcePageSize,
+        CanRepair = CanRepair,
+    };
+
+    private async Task Repair(WorkerTask task, List<string> lines, CancellationToken cancel)
+    {
+        HeaderPage.MakeCopyWritable(SourceRequest.Database, RepairableOds);
+        await Source<int>(task, cancel, request => request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, Lines = lines });
+        HeaderPage.MakeCopyReadOnly(SourceRequest.Database, RepairableOds);
+    }
 
     public Task<T> Source<T>(WorkerTask task, CancellationToken cancel, Func<WorkerRequest, WorkerRequest>? change = null)
     {
@@ -37,16 +55,18 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
 
     public async Task<Fingerprint> ReadSource(CancellationToken cancel)
     {
-        if (!CanRepairNames) return await ReadSource(cancel, request => request);
+        var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
+        var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join('\t', [table.Name, .. table.RepairedText.Keys])).ToList();
+        if (CanRepair && wrong.Count > 0) await Repair(WorkerTask.RepairText, wrong, cancel);
+        return source;
+    }
+
+    private async Task<Fingerprint> ReadAndRepairNames(CancellationToken cancel)
+    {
         // The structure is read as it was, and the rows after the repair: the engine cannot read a table whose own name
         // is wrong.
         var source = await ReadSource(cancel, request => request with { StructureOnly = true });
-        if (source.RepairedNames > 0)
-        {
-            HeaderPage.MakeCopyWritable(SourceRequest.Database, 11);
-            await Source<int>(WorkerTask.RepairNames, cancel, request => request with { NameCharset = options.NameCharset });
-            HeaderPage.MakeCopyReadOnly(SourceRequest.Database, 11);
-        }
+        if (source.RepairedNames > 0) await Repair(WorkerTask.RepairNames, [], cancel);
         try
         {
             var repaired = await ReadSource(cancel, request => request);
@@ -61,7 +81,7 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
 
     public Task<Fingerprint> ReadSource(CancellationToken cancel, Func<WorkerRequest, WorkerRequest> change) =>
         Source<Fingerprint>(WorkerTask.Fingerprint, cancel, request =>
-            change(request with { NameCharset = options.NameCharset, OnlyWrongNames = CanRepairNames, DataCharset = options.DataCharset, Threads = Readers }));
+            change(request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, OnlyWrongText = CanRepair, Threads = Readers }));
 
     /// <param name="local">A file in the temporary folder, which needs no login.</param>
     public WorkerRequest Target(string database, bool local) => new(WorkerTask.Fingerprint, options.Target.Version, database,
@@ -112,8 +132,8 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         // Small pages limit how long an index key can be, and 8 KB is the default since Firebird 3.0.
         if (structureOnly || SourcePageSize < 8192) arguments.AddRange(["-p", "8192"]);
         if (structureOnly) arguments.Add("-m");
-        if (options.NameCharset is not null && !CanRepairNames) arguments.AddRange(["-fix_fss_metadata", options.NameCharset]);
-        if (options.DataCharset is not null) arguments.AddRange(["-fix_fss_data", options.DataCharset]);
+        if (options.NameCharset is not null && !CanRepair) arguments.AddRange(["-fix_fss_metadata", options.NameCharset]);
+        if (options.DataCharset is not null && !CanRepair) arguments.AddRange(["-fix_fss_data", options.DataCharset]);
         if (options.Target == Engine.V50 && !isServer) arguments.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
         arguments.AddRange([file, database]);
         var target = Target(database, local: !isServer);

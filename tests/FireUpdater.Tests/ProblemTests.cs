@@ -51,18 +51,61 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("ESPAÑAXY", await _folder.Value("5.0", result.Output!.Path, "select name from t where id = 1"));
     }
 
-    [Fact]
-    public async Task A_column_that_mixes_wrong_and_right_text_is_not_converted_as_a_whole()
+    [Theory]
+    [InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
+    public async Task Only_the_wrong_rows_are_corrected_and_no_trigger_notices(string target)
     {
         var source = _folder.File("source.fdb");
-        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, name varchar(20) character set unicode_fss); insert into t values (1, 'ESPANAXY'); insert into t values (2, 'Perú');", create: "");
+        await _folder.Sql("2.5", source, """
+            create table k (code varchar(10) character set utf8 not null primary key);
+            create table t (id integer not null primary key, code varchar(10) character set utf8 references k (code) on update cascade,
+                name varchar(20) character set unicode_fss, note varchar(8000) character set utf8, stamp integer default 0, check (code <> 'x'));
+            create index t_upper on t computed by (upper(code));
+            create exception refused 'no changes';
+            insert into k values ('ESPANAXY'); insert into k values ('Perú');
+            insert into t (id, code, name, note) values (1, 'ESPANAXY', 'Perú', rpad('', 8000, 'ESPANAXY'));
+            insert into t (id, code, name) values (2, 'Perú', 'ESPANAXY');
+            commit;
+            create trigger t_bu for t before update as begin new.stamp = 1; exception refused; end
+            """.Replace("create trigger", "set term ^;\ncreate trigger") + "^\nset term ;^", create: "");
         Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
 
-        var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
+        var stopped = await _folder.Upgrade(_folder.Options(source, target));
+        Assert.Contains(stopped.Problems, problem => problem is { Kind: ProblemKind.NeedsAnswer, Question.AboutNames: false });
 
-        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
-        Assert.Contains("T.NAME", problem.Title);
-        Assert.Null(result.Output);
+        var result = await _folder.Upgrade(_folder.Options(source, target) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        var output = result.Output!.Path;
+        Assert.Equal("2", await _folder.Value(target, output, "select count(*) from t join k on k.code = t.code where t.stamp = 0"));
+        Assert.Equal("2", await _folder.Value(target, output, "select count(*) from t where code in (_utf8 x'45535041C391415859', _utf8 x'506572C3BA') and name in (_utf8 x'45535041C391415859', _utf8 x'506572C3BA')"));
+        Assert.Equal("8000", await _folder.Value(target, output, "select char_length(note) from t where id = 1"));
+        Assert.Equal("0", await _folder.Value(target, output, "select count(*) from rdb$indices where rdb$index_inactive = 1"));
+    }
+
+    [Theory]
+    [InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
+    public async Task Triggers_on_connect_neither_run_nor_stop_an_upgrade(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table log (what varchar(20));
+            create exception closed 'closed';
+            create collation uni_ci for utf8 from unicode case insensitive;
+            create table t (id integer not null primary key, name varchar(20) character set utf8 unique collate uni_ci);
+            insert into t values (1, 'Ñandú');
+            commit;
+            set term ^;
+            create trigger at_connect on connect as begin insert into log values ('connect'); exception closed; end^
+            set term ;^
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(1, result.Rows);
+        Assert.Contains(result.Differences, difference => difference.What.Contains("UNI_CI") && difference.Severity == Severity.Note);
     }
 
     [Theory]
@@ -290,7 +333,8 @@ public sealed class ProblemTests : IDisposable
         var bytes = File.ReadAllBytes(file);
         var at = bytes.AsSpan().IndexOf(find);
         Assert.True(at > 0);
-        System.Text.Encoding.Latin1.GetBytes(latin1).CopyTo(bytes, at);
+        for (var next = 0; next >= 0; next = bytes.AsSpan(at).IndexOf(find), at += Math.Max(next, 0))
+            System.Text.Encoding.Latin1.GetBytes(latin1).CopyTo(bytes, at);
         File.WriteAllBytes(file, bytes);
     }
 }
