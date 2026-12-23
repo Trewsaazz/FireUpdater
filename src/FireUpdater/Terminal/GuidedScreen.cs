@@ -47,7 +47,7 @@ internal static class GuidedScreen
         finally
         {
             // Started by a double click or a dropped file, the window would close before anyone could read it.
-            if (OwnsWindow())
+            if (OwnsWindow() && !cancel.IsCancellationRequested)
             {
                 console.WriteLine();
                 console.WriteLine("  Press any key to close.");
@@ -74,7 +74,7 @@ internal static class GuidedScreen
     {
         var host = AskFor("Server name or address (add /PORT if it is not 3050):", _ => null);
         var path = AskFor("Path or alias of the database on that server:", _ => null);
-        var user = AnsiConsole.Prompt(new TextPrompt<string>("  User:").DefaultValue("SYSDBA"));
+        var user = Prompts.Ask(new TextPrompt<string>("  User:").DefaultValue("SYSDBA"));
         var password = Passwords.Get("FIREUPDATER_PASSWORD", user, host);
         return new UpgradeOptions(new Location(host, path), ChooseVersion(Engine.Targets)) { User = user, Password = password };
     }
@@ -93,7 +93,7 @@ internal static class GuidedScreen
         var samples = question.Samples.DistinctBy(sample => Convert.ToHexString(sample.Bytes)).Take(4).ToList();
         string Line(string charset) => string.Join("  ", samples.Select(sample => Excerpt(question.Preview(sample, charset))));
         const string other = "Another character set", stop = "I do not know, stop here";
-        var choice = AnsiConsole.Prompt(new SelectionPrompt<string>().PageSize(14).AddChoices([.. charsets, other, stop])
+        var choice = Prompts.Ask(new SelectionPrompt<string>().PageSize(14).AddChoices([.. charsets, other, stop])
             .UseConverter(item => Markup.Escape(charsets.Contains(item) ? $"{item,-10} {Line(item)}" : item)));
         if (choice == stop) return null;
         if (choice == other)
@@ -112,17 +112,20 @@ internal static class GuidedScreen
     private static Engine ChooseVersion(Engine[] engines)
     {
         var choices = engines.Reverse().ToArray();
-        var chosen = AnsiConsole.Prompt(new SelectionPrompt<Engine>().Title("  Upgrade to which version?").AddChoices(choices)
+        var chosen = Prompts.Ask(new SelectionPrompt<Engine>().Title("  Upgrade to which version?").AddChoices(choices)
             .UseConverter(engine => engine == choices[0] ? $"{engine} (newest)" : engine.ToString()));
         AnsiConsole.MarkupLine($"  Upgrade to    [bold]{chosen}[/]");
         return chosen;
     }
 
-    private static string Choose(string title, string[] choices) => AnsiConsole.Prompt(new SelectionPrompt<string>().Title("  " + title).AddChoices(choices));
+    private static string Choose(string title, string[] choices) => Prompts.Ask(new SelectionPrompt<string>().Title("  " + title).AddChoices(choices));
 
-    private static string AskFor(string question, Func<string, string?> problem) =>
-        AnsiConsole.Prompt(new TextPrompt<string>("  " + question + Environment.NewLine + "  >").Validate(text =>
+    private static string AskFor(string question, Func<string, string?> problem)
+    {
+        AnsiConsole.WriteLine("  " + question);
+        return Prompts.Ask(new TextPrompt<string>("  >").Validate(text =>
             problem(text) is { } message ? ValidationResult.Error($"  [red]{Markup.Escape(message)}[/]") : ValidationResult.Success()));
+    }
 
     /// <summary>A file dragged into a terminal arrives in quotes when its path has spaces; PowerShell adds an ampersand.</summary>
     internal static string Clean(string path) => Path.GetFullPath(path.Trim().TrimStart('&').Trim().Trim('"', '\''));

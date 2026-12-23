@@ -62,7 +62,7 @@ internal static class Passwords
     {
         if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } password) return password;
         if (Console.IsInputRedirected) throw new UserException($"The password of {user} on {host} is needed.", $"Set the environment variable {variable}.");
-        return AnsiConsole.Prompt(new TextPrompt<string>($"  Password of {Markup.Escape(user)} on {Markup.Escape(host)}:").Secret(null).AllowEmpty());
+        return Prompts.Ask(new TextPrompt<string>($"  Password of {Markup.Escape(user)} on {Markup.Escape(host)}:").Secret(null).AllowEmpty());
     }
 }
 

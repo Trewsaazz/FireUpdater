@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using FireUpdater;
 using FireUpdater.Terminal;
@@ -9,12 +10,22 @@ if (args is [WorkerProcess.Argument]) WorkerProcess.Serve();
 Console.OutputEncoding = Encoding.UTF8;
 if (Console.IsOutputRedirected) AnsiConsole.Profile.Width = 1000; // a file or another program has no line width
 using var cancel = new CancellationTokenSource();
+using var finished = new ManualResetEventSlim();
+Prompts.Cancel = cancel.Token;
 Console.CancelKeyPress += (_, press) =>
 {
     // The program ends by itself after removing its temporary files.
     press.Cancel = true;
     cancel.Cancel();
 };
+// Closing the window or shutting Windows down ends the program when this returns, or after five seconds.
+void EndSoon(PosixSignalContext signal)
+{
+    cancel.Cancel();
+    finished.Wait(4500);
+}
+using var windowClosed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, EndSoon);
+using var shutdown = PosixSignalRegistration.Create(PosixSignal.SIGTERM, EndSoon);
 
 try
 {
@@ -48,6 +59,10 @@ catch (UserException error)
 catch (Exception error) when (error is FirebirdException or IOException or UnauthorizedAccessException or CommandAppException)
 {
     return Fail(error.Message, null, ExitCodes.Failed);
+}
+finally
+{
+    finished.Set();
 }
 
 static int Fail(string message, string? advice, int code)
