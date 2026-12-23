@@ -16,6 +16,7 @@ public sealed class ProgramTests : IDisposable
     {
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), arguments)
             { WorkingDirectory = _folder.Path, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, StandardOutputEncoding = System.Text.Encoding.UTF8, CreateNoWindow = true };
+        info.Environment["GITHUB_ACTIONS"] = "true"; // makes Spectre write colours into files unless the program prevents it
         using var process = Process.Start(info)!;
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync(TestFolder.Cancel);

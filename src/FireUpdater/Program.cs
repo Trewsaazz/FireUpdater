@@ -8,7 +8,13 @@ using Spectre.Console.Cli;
 if (args is [WorkerProcess.Argument]) WorkerProcess.Serve();
 
 Console.OutputEncoding = Encoding.UTF8;
-if (Console.IsOutputRedirected) AnsiConsole.Profile.Width = 1000; // a file or another program has no line width
+if (Console.IsOutputRedirected)
+{
+    // A file or another program has no line width and no colours. Spectre turns colours on by itself on build servers.
+    AnsiConsole.Profile.Width = 1000;
+    AnsiConsole.Profile.Capabilities.Ansi = false;
+    AnsiConsole.Profile.Capabilities.ColorSystem = ColorSystem.NoColors;
+}
 using var cancel = new CancellationTokenSource();
 using var finished = new ManualResetEventSlim();
 Prompts.Cancel = cancel.Token;
