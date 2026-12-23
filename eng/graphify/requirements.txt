@@ -1,0 +1,5 @@
+# graphify (knowledge graph for Claude Code). The PyPI package name is graphifyy (double y); the command is graphify.
+# Needs Python 3.11.5 to 3.14. eng/setup-graphify.ps1 installs the first non-comment line below with uv.
+# Extras: mcp = MCP server (graphify-mcp), watch = rebuild the graph when files change.
+# Other extras exist (leiden, pdf, office, video, all); swap them in here if you want them.
+graphifyy[mcp,watch]>=0.8.42

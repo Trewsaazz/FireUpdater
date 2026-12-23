@@ -1,0 +1,35 @@
+# .NET build output
+bin/
+obj/
+artifacts/
+TestResults/
+*.nupkg
+
+# Editors
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Databases and backups are customer data: never commit them. Test fixtures are the only exception.
+*.fdb
+*.fbk
+*.gdb
+*.gbk
+!tests/fixtures/**
+
+# Downloaded Firebird kits
+third_party/firebird/
+
+# Claude Code files (local only)
+CLAUDE.md
+.claude/
+
+# graphify output (rebuilt locally by /graphify)
+graphify-out/

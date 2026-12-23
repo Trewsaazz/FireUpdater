@@ -1,0 +1,16 @@
+# Files graphify should skip. Same syntax as .gitignore, and graphify also honours .gitignore
+# (bin/, obj/, the downloaded Firebird kits). Keep this file free of ! negations: a negation
+# turns off directory pruning and makes the scan slow on large trees.
+
+# Downloaded and vendored files
+third_party/
+
+# Test databases and other binary assets
+tests/fixtures/
+*.fdb
+*.fbk
+*.png
+*.ico
+
+# Generated code
+*.g.cs
