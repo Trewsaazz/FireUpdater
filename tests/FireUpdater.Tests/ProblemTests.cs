@@ -142,6 +142,24 @@ public sealed class ProblemTests : IDisposable
     }
 
     [Fact]
+    public async Task Permissions_on_library_functions_from_3_0_are_understood()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("3.0", source, """
+            declare external function sin double precision returns double precision by value entry_point 'IB_UDF_sin' module_name 'ib_udf';
+            declare external function abs double precision returns double precision by value entry_point 'IB_UDF_abs' module_name 'ib_udf';
+            grant execute on function abs to joe;
+            create table t (id integer not null primary key, x double precision, s computed by (sin(x)));
+            insert into t values (1, 1.5);
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal("1", await _folder.Value("5.0", result.Output!.Path, "select count(*) from rdb$user_privileges where rdb$user = 'JOE' and rdb$relation_name = 'ABS'"));
+    }
+
+    [Fact]
     public async Task Firebird_3_still_has_the_old_libraries()
     {
         var result = await _folder.Upgrade(_folder.Options(_folder.Fixture("fb20-udf"), "3.0"));

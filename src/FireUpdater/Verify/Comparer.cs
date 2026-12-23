@@ -66,6 +66,7 @@ internal static class Comparer
             var what = $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}".TrimEnd();
             if (!target.Objects.TryGetValue(key, out var after))
             {
+                if (table == "RDB$USER_PRIVILEGES" && IsForDroppedFunction(before)) continue;
                 add(Severity.Error, what, "is missing");
                 continue;
             }
@@ -99,6 +100,11 @@ internal static class Comparer
             "X" => isBefore30 && permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15",
             _ => false,
         };
+
+        // The built-in function that took its place needs no permission.
+        bool IsForDroppedFunction(SortedDictionary<string, string> permission) =>
+            permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15" && permission.GetValueOrDefault("RDB$RELATION_NAME") is { } function
+            && replacedFunctions.Contains(function) && !target.Objects.ContainsKey($"RDB$FUNCTIONS {function}");
 
         static (string Table, string Name) Split(string key) => (key[..key.IndexOf(' ')], key[(key.IndexOf(' ') + 1)..]);
 
