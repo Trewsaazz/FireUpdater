@@ -25,7 +25,17 @@ jobs:
 
       - name: Build and test
         shell: pwsh
-        run: ./eng/run-tests.ps1 -Configuration Release
+        run: |
+          ./eng/run-tests.ps1 -Configuration Release | Tee-Object -FilePath test.log
+          $code = $LASTEXITCODE
+          # Failures show on the run's page, without opening the log. GitHub shows ten per step.
+          if ($code -ne 0) {
+            Select-String -Path test.log -Pattern '^failed ' -Context 0, 12 | Select-Object -First 10 | ForEach-Object {
+              $text = (@($_.Line) + $_.Context.PostContext) -join "`n"
+              "::error::" + $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+            }
+          }
+          exit $code
 
       - name: Package
         shell: pwsh
