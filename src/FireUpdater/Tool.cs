@@ -1,15 +1,19 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace FireUpdater;
 
 /// <summary>Runs one of Firebird's own programs.</summary>
-internal static class Tool
+internal static partial class Tool
 {
     public sealed record Result(int ExitCode, List<string> Output)
     {
         /// <summary>The lines that say something went wrong, without the progress lines around them.</summary>
-        public List<string> Problems => Output.Where(line => line.Contains("ERROR", StringComparison.Ordinal) || line.Contains("WARNING", StringComparison.Ordinal) || !line.StartsWith("gbak:", StringComparison.Ordinal))
+        public List<string> Problems => Said is [] && ExitCode != 0 ? ["It stopped halfway: a file is not complete, or the disk is full."] : Said;
+
+        private List<string> Said => Output.Where(line => line.Contains("ERROR", StringComparison.Ordinal) || line.Contains("WARNING", StringComparison.Ordinal) || !line.StartsWith("gbak:", StringComparison.Ordinal))
             .Where(line => line.Trim().Length > 0).Distinct().ToList();
     }
 
@@ -31,18 +35,38 @@ internal static class Tool
 
     private static Process Start(ProcessStartInfo start, Engine engine, string tool)
     {
-        try { return Process.Start(start)!; }
-        catch (System.ComponentModel.Win32Exception error)
+        // When a backup ends too early or the disk is full, gbak asks for the next disk. It asks standard input if that is
+        // a device, and otherwise a console that nobody sees, for ever. NUL is a device, and answers at once. A process
+        // started here can only get this program's own input or a pipe, so NUL is that for a moment.
+        lock (Nothing)
         {
-            throw new UserException($"{tool}.exe of {engine} cannot be started: {error.Message}", "A virus scanner may have removed it. Unpack FireUpdater again, and make an exception for its folder.");
+            var own = GetStdHandle(StandardInput);
+            SetStdHandle(StandardInput, Nothing.DangerousGetHandle());
+            try { return Process.Start(start)!; }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                throw new UserException($"{tool}.exe of {engine} cannot be started: {error.Message}", "A virus scanner may have removed it. Unpack FireUpdater again, and make an exception for its folder.");
+            }
+            finally { SetStdHandle(StandardInput, own); }
         }
     }
+
+    private static readonly SafeFileHandle Nothing = File.OpenHandle(@"\\.\NUL", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Inheritable);
+
+    private const int StandardInput = -10;
+
+    [LibraryImport("kernel32")]
+    private static partial nint GetStdHandle(int which);
+
+    [LibraryImport("kernel32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetStdHandle(int which, nint handle);
 
     private static async Task<Result> RunOnce(Engine engine, string tool, IReadOnlyList<string> arguments, string folder, string? user, string? password, Action<string>? onLine, CancellationToken cancel)
     {
         var start = new ProcessStartInfo(Path.Combine(engine.Folder, tool + ".exe"), arguments)
         {
-            WorkingDirectory = folder, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = folder, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.Latin1, StandardErrorEncoding = Encoding.Latin1, // bytes, decoded per line below
         };
         FirebirdEnvironment.Apply(start, engine.Folder, folder);
@@ -51,7 +75,7 @@ internal static class Tool
 
         using var process = Start(start, engine, tool);
         using var registration = cancel.Register(() => WorkerProcess.Stop(process));
-        process.StandardInput.Close();
+
         var output = new List<string>();
         async Task Read(StreamReader reader)
         {

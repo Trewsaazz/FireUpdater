@@ -106,12 +106,12 @@ public sealed class ProgramTests : IDisposable
     {
         var file = _folder.Fixture("fb20-clean");
         var bytes = File.ReadAllBytes(file);
-        if (offset == 18) (bytes[18], bytes[19]) = (10, 0x80);
+        if (offset == 18) (bytes[18], bytes[19]) = (9, 0x80);
         else { bytes[offset] |= (byte)bits; bytes[offset + 1] |= (byte)(bits >> 8); }
         File.WriteAllBytes(file, bytes);
 
         var error = Assert.Throws<UserException>(() => HeaderPage.Read(file));
-        Assert.Contains(why == "newer or older" ? "older than Firebird 2.0" : why, error.Message);
+        Assert.Contains(why == "newer or older" ? "older than Firebird 1.0" : why, error.Message);
     }
 
     [Theory]

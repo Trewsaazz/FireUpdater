@@ -3,6 +3,9 @@ namespace FireUpdater;
 /// <summary>One of the Firebird engines shipped with the program.</summary>
 internal sealed record Engine(string Version)
 {
+    /// <summary>32-bit, and only their gbak is used: to bring old files into the format that 2.5 reads.</summary>
+    public static readonly Engine V15 = new("1.5"), V20 = new("2.0");
+
     public static readonly Engine V25 = new("2.5"), V30 = new("3.0"), V40 = new("4.0"), V50 = new("5.0");
 
     public static readonly Engine[] Targets = [V30, V40, V50];

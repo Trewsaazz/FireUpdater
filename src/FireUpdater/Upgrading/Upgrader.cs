@@ -33,7 +33,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         var session = new Session(_options, work, view);
         try
         {
-            var header = await Open(session, work, result, checkOnly, cancel);
+            await Open(session, work, result, checkOnly, cancel);
 
             view.Begin("Read");
             var source = await session.ReadSource(cancel);
@@ -43,7 +43,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             if (_options.Source.IsServer && !checkOnly) RequireSpace(work, output, source.SizeInBytes, source.SizeInBytes * 5 / 2);
             view.End(source.RowsAreMissing ? "the structure" : $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
 
-            (source, session) = await FindProblems(session, work, result, source, header, cancel);
+            (source, session) = await FindProblems(session, work, result, source, cancel);
             if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
 
             view.Begin("Back up");
@@ -51,7 +51,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             await session.AdaptBackup("source.fbk", source, cancel);
             view.End("done");
 
-            try { await RestoreAndVerify(session, work, result, source, header, output, cancel); }
+            try { await RestoreAndVerify(session, work, result, source, output, cancel); }
             catch when (output.IsServer)
             {
                 await session.DropTarget(session.Target(output.Connection, local: false));
@@ -89,7 +89,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
     }
 
     /// <summary>Finds out what the source is and makes it readable without touching it.</summary>
-    private async Task<HeaderPage?> Open(Session session, WorkArea work, UpgradeResult result, bool checkOnly, CancellationToken cancel)
+    private async Task Open(Session session, WorkArea work, UpgradeResult result, bool checkOnly, CancellationToken cancel)
     {
         if (_options.Source.IsServer)
         {
@@ -105,24 +105,35 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
                     "What they change from now on may be missing in the result. Upgrade when nobody is working, and stop using the old database afterwards."));
             view.End($"Firebird {result.SourceVersion} on {_options.Source.Host}");
             await RequireTargetServer(session, cancel);
-            return null;
+            return;
         }
 
-        view.Begin("Copy");
-        var header = HeaderPage.Read(_options.Source.Path);
-        result.SourceVersion = header.Version;
-        RequireUpgrade(header.Version);
-        session.SourceEngine = Engine.ForSource(header.Version);
+        var backup = BackupFile.Read(_options.Source.Path);
+        var isOld = backup is null && HeaderPage.Read(_options.Source.Path).OdsMajor == 10;
+        view.Begin(backup is null ? "Copy" : "Unpack");
+        result.SourceVersion = backup?.Engine.Version ?? HeaderPage.Read(_options.Source.Path).Version;
+        RequireUpgrade(result.SourceVersion);
         await RequireTargetServer(session, cancel);
         var size = new FileInfo(_options.Source.Path).Length;
         // The copy, its backup, and a result that is a little larger. A check needs the copy, and room to sort its keys.
-        if (checkOnly) work.RequireSpace(size * 3 / 2 + (64 << 20));
-        else RequireSpace(work, _options.Output!, size, size * 7 / 2);
-        var copy = await work.Copy(_options.Source.Path, "source.fdb", header, cancel);
-        session.SourceRequest = new WorkerRequest(WorkerTask.Identify, session.SourceEngine.Version, copy);
-        session.CanRepair = header.OdsMajor == Session.RepairableOds;
-        view.End($"Firebird {header.Version}, {Words.Size(size)}");
-        return header;
+        void RequireRoom(long database, long present)
+        {
+            if (checkOnly) work.RequireSpace((isOld ? database * 3 : database * 3 / 2) + (64 << 20) - present);
+            else RequireSpace(work, _options.Output!, database, database * 7 / 2 - present);
+        }
+        RequireRoom(size, 0);
+        await session.TakeFile(_options.Source.Path, "source.fdb", cancel);
+        if (backup is not null)
+        {
+            // How much a backup unpacks to is only known now.
+            size = new FileInfo(work.File("source.fdb")).Length;
+            RequireRoom(size, size);
+            result.Problems.Add(new Problem(ProblemKind.Attention, "This is a backup, not a database", [], $"{backup.Engine} restored it first, and the comparison starts from there. Whatever the backup itself left out cannot be noticed."));
+        }
+        if (isOld)
+            result.Problems.Add(new Problem(ProblemKind.Attention, $"This is a Firebird {result.SourceVersion} database", [],
+                "Firebird 1.5 made a backup of it and 2.0 restored that, with the same number of rows in every table. The comparison of the contents starts from there."));
+        view.End($"Firebird {result.SourceVersion}, {Words.Size(size)}");
     }
 
     private void RequireUpgrade(string version)
@@ -143,7 +154,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         throw new UserException($"{output} already exists.", "Choose another name with --out. FireUpdater never replaces a database.");
     }
 
-    private async Task<(Fingerprint, Session)> FindProblems(Session session, WorkArea work, UpgradeResult result, Fingerprint source, HeaderPage? header, CancellationToken cancel)
+    private async Task<(Fingerprint, Session)> FindProblems(Session session, WorkArea work, UpgradeResult result, Fingerprint source, CancellationToken cancel)
     {
         var known = result.Problems;
         while (true)
@@ -173,7 +184,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
     }
 
-    private async Task RestoreAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, HeaderPage? header, Location output, CancellationToken cancel)
+    private async Task RestoreAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, Location output, CancellationToken cancel)
     {
         var database = output.IsServer ? output.Connection : work.File("target.fdb");
         var target = session.Target(database, local: !output.IsServer);
@@ -213,7 +224,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             result.Output = output;
             return;
         }
-        if (header is { ReadOnly: true }) await Tool.Run(_options.Target, "gfix", ["-mode", "read_only", database], work.Folder, null, null, null, cancel);
+        if (session.Header is { ReadOnly: true }) await Tool.Run(_options.Target, "gfix", ["-mode", "read_only", database], work.Folder, null, null, null, cancel);
         // A result that did not pass is kept for a look, under a name nobody will mistake for the upgraded database.
         var final = result.Verified ? output.Path : NotIdentical(output);
         cancel.ThrowIfCancellationRequested();

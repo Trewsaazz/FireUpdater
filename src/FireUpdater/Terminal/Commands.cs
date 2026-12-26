@@ -7,7 +7,7 @@ namespace FireUpdater.Terminal;
 
 internal class SourceSettings : CommandSettings
 {
-    [CommandArgument(0, "<source>"), Description("A database file, a folder with databases, or SERVER:PATH (SERVER/PORT:PATH)")]
+    [CommandArgument(0, "<source>"), Description("A database file, a backup (.fbk), a folder with databases, or SERVER:PATH (SERVER/PORT:PATH)")]
     public string Source { get; init; } = "";
 
     [CommandOption("--to <VERSION>"), Description("3.0, 4.0 or 5.0"), DefaultValue("5.0")]

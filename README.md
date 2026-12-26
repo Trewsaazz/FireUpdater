@@ -1,6 +1,6 @@
 # FireUpdater
 
-A Windows command-line tool that upgrades whole Firebird databases, from Firebird **2.0, 2.1, 2.5, 3.0 or 4.0** to
+A Windows command-line tool that upgrades whole Firebird databases, from Firebird **1.0, 1.5, 2.0, 2.1, 2.5, 3.0 or 4.0** to
 **3.0, 4.0 or 5.0**. It makes a new database next to the old one, compares every row of the two, and tells you whether
 they are identical. The original is only read.
 
@@ -39,8 +39,7 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   text typed in two different old character sets comes out half right.
 - Prefer upgrading the file over upgrading through a server when old text needs repair. Most of it can only be corrected
   in a copy of the file, and FireUpdater says so when it matters.
-- A database split over several files can only be upgraded through its server. A backup (`.fbk`, `.gbk`) has to be
-  restored first.
+- A database split over several files can only be upgraded through its server, or from a backup (`.fbk`, `.gbk`).
 
 **After**
 
@@ -56,14 +55,15 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 
 **What it does not do**
 
-- Go back to an older version, or read databases older than 2.0. Upgrade those to 2.5 first, with Firebird's tools.
+- Go back to an older version, or read databases older than Firebird 1.0 and InterBase 6. Make a backup of those with
+  their own `gbak`, and give that.
 - Repair damaged databases. It stops and names the table, because repair can lose rows.
 - Open encrypted databases. Decrypt them on their own server first.
 - Clean up after a power cut. If that happens, delete the folder `fireupdater-...` next to the database.
 
 **State of version 1.0**
 
-- Tested with databases made by real Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 engines and on real 2.0, 2.5 and 5.0
+- Tested with databases made by real Firebird 1.5, 2.0, 2.1, 2.5, 3.0 and 4.0 engines and on real 2.0, 2.5 and 5.0
   servers, with nine character sets, page sizes from 1 to 16 KB and both dialects. The largest from 2.0 had 6 million
   rows (1.4 GB): 2 min 16 s, under 200 MB of memory. 72 randomly generated 2.0 databases, with accents in every kind of
   name, came out identical, and so did production databases from 3.0. No production database from 2.0 or 2.1 has been

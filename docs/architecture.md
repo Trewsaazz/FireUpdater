@@ -16,6 +16,8 @@ engine takes three seconds to shut down.
 | 3.0 | 3.0.14 |
 | 4.0, 5.0 | 5.0.5 |
 
+Two more engines are only used through their `gbak`, 1.5.6 and 2.0.7. They are 32-bit, which no worker could load.
+
 Workers use Firebird's C API through `Firebird/Isc.cs`. A connection has character set NONE, so text arrives as the
 bytes that are stored and nothing converts it on the way.
 
@@ -30,6 +32,10 @@ default: its shared memory has machine-wide names, and a private folder fails wh
    marked read-only. A source on a server is not copied. `WorkArea` works next to the result, or in the user's temporary
    folder when Firebird cannot work there: on a network share, under a very long path, or with letters outside the code
    page of this Windows.
+   A backup is restored here instead (`Session.TakeFile`), by the oldest engine that reads its format. For all formats
+   before 2.1 that is 2.0: it accepts names in an unknown character set, which every later `gbak` refuses even with its
+   own option for them. A 1.x database is backed up by 1.5 and restored by 2.0, and the rows of each table are counted on
+   both sides.
 2. **Read.** `FingerprintReader` hashes every row (SHA-256) and adds the hashes up per table, so row order does not
    matter. `ObjectReader` reads all structure from the system tables. Text in a wrong character set is then corrected in
    the working copy (see below), and the fingerprint has the corrected text to compare with.
@@ -76,6 +82,8 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 
 - The source is opened for reading only, and never by an engine.
 - Everything unfinished is in one temporary folder, which is removed however the run ends.
+- Firebird's tools get NUL as their input (`Tool`). When a backup ends too early or a disk is full, `gbak` asks for the
+  next disk, and with any other input it asks on a console that nobody sees, and waits for ever.
 - `gbak` runs with `-k`, or it would write the shadow of the original again, where the original has it.
 - An existing database is never replaced. On a server, only a database that this run's `gbak` said it created is removed.
 - Database triggers, such as one on connect, do not run. Firebird allows skipping them to the owner and SYSDBA only, so

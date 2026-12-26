@@ -339,10 +339,11 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 
 ### Phase 10: Every old database (XL)
 
-- [ ] **10.1 Backups as a source** (`.fbk`, `.gbk`). Often the backup is all that is left. The old engine restores it
+- [x] **10.1 Backups as a source** (`.fbk`, `.gbk`). Often the backup is all that is left. The old engine restores it
       first, and the report says that the comparison starts from there
-- [ ] **10.2 Firebird 1.0 and 1.5, and InterBase 6.** Their engine is 32-bit, so it needs a 32-bit worker. Start with a
-      trial: can Firebird 1.5.6 read these files from a worker, and 5.0 restore its backup?
+- [x] **10.2 Firebird 1.0 and 1.5, and InterBase 6.** The trial showed that no 32-bit worker is needed: the `gbak` of
+      1.5.6 backs these files up, and that of 2.0.7 restores them. Tested with a 1.5 file. Real files of 1.0 and InterBase 6
+      are still wanted
 - [ ] **10.3 Well-known third-party UDF libraries,** such as FreeAdhocUDF and rFunc. Collect which functions real
       databases use, replace those in SQL, and compare each with the original library
 - [ ] **10.4 More than one old character set.** Text typed in DOS850 and in WIN1252 comes out half right today. Allow a

@@ -1,7 +1,7 @@
 # User guide
 
 FireUpdater makes a new copy of a Firebird database in a newer version, and compares every row of the two. It
-upgrades databases from Firebird 2.0, 2.1, 2.5, 3.0 and 4.0 to 3.0, 4.0 or 5.0. Your original is only read.
+upgrades databases from Firebird 1.0 to 4.0, and backups made by `gbak`, to 3.0, 4.0 or 5.0. Your original is only read.
 
 It runs on 64-bit Windows. Firebird does not have to be installed.
 
@@ -25,12 +25,22 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 | --- | --- |
 | `fireupdater check sales.fdb --to 5.0` | Lists what would go wrong. Creates nothing |
 | `fireupdater upgrade sales.fdb --to 5.0` | Upgrades and compares |
+| `fireupdater upgrade sales.fbk --to 5.0` | The same from a backup. A folder run skips backups |
 | `fireupdater upgrade D:\databases --to 5.0` | Does this for every database in the folder. Run it again to continue |
 | `fireupdater verify old.fdb new.fdb` | Compares two databases of any version |
 | `fireupdater users security2.fdb` | Makes a script with the old server's users |
 
 Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
 temporary files on another disk.
+
+## Backups, and Firebird 1.x
+
+A backup is known by its content, whatever its name. The old Firebird restores it first, and the comparison starts from
+there: what the backup itself left out cannot be noticed.
+
+No Firebird after 1.5 opens a 1.x or InterBase 6 database. FireUpdater backs it up with 1.5, restores that with 2.0,
+and checks that every table has the same number of rows. The full comparison starts from there. For an older InterBase,
+make a backup with its own `gbak` and give that.
 
 ## Databases on a server
 

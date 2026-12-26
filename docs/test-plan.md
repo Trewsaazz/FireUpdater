@@ -133,7 +133,9 @@ from 2.0 are refused, as they should be.
 - [x] A transaction in limbo (8.20)
 - [ ] A database whose server crashed in the middle of work
 - [x] InterBase refused by its name (8.21)
-- [ ] InterBase 6 and Firebird 1.x upgraded (10.2)
+- [x] A Firebird 1.5 database and its backup, checked against what 1.5 itself reads (10.2)
+- [x] Backups of 2.0, 2.5, 3.0 and 4.0, read-only ones, and backups that end too early (10.1)
+- [ ] Files of InterBase 6 and Firebird 1.0 (10.2)
 - [x] A database that has a shadow, whose file is there or gone, also when names are repaired
 - [ ] A shadow that is in use
 - [ ] A backup file with the name of a database, and the other way round

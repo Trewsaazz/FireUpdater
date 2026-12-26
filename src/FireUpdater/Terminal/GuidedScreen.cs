@@ -61,15 +61,17 @@ internal static class GuidedScreen
     {
         var path = Clean(dropped ?? AskFor("Drag the database file here, or type its path:", text =>
         {
-            try { HeaderPage.Read(Clean(text)); return null; }
+            try { VersionOf(Clean(text)); return null; }
             catch (UserException error) { return $"{error.Message} {error.Advice}"; }
         }));
-        var header = HeaderPage.Read(path);
-        AnsiConsole.MarkupLine($"  [grey]Firebird {header.Version}, {Words.Size(new FileInfo(path).Length)}[/]");
-        var newer = Engine.Targets.Where(engine => string.CompareOrdinal(engine.Version, header.Version) > 0).ToArray();
-        if (newer.Length == 0) throw new UserException($"This database is already Firebird {header.Version}, the newest version FireUpdater knows.");
+        var version = VersionOf(path);
+        AnsiConsole.MarkupLine($"  [grey]Firebird {version}, {Words.Size(new FileInfo(path).Length)}[/]");
+        var newer = Engine.Targets.Where(engine => string.CompareOrdinal(engine.Version, version) > 0).ToArray();
+        if (newer.Length == 0) throw new UserException($"This database is already Firebird {version}, the newest version FireUpdater knows.");
         return new UpgradeOptions(new Location(null, path), ChooseVersion(newer));
     }
+
+    private static string VersionOf(string path) => BackupFile.Read(path)?.Engine.Version ?? HeaderPage.Read(path).Version;
 
     private static UpgradeOptions AskForServer()
     {

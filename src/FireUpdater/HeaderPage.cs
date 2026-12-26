@@ -13,6 +13,8 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
 
     public string Version => (OdsMajor, OdsMinor) switch
     {
+        (10, 0) => "1.0",
+        (10, _) => "1.5",
         (11, 0) => "2.0",
         (11, 1) => "2.1",
         (11, _) => "2.5",
@@ -23,7 +25,7 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
 
     public string Ods => $"{OdsMajor}.{OdsMinor}";
 
-    private static int ReadOnlyFlag(int ods) => ods == 11 ? 0x200 : 0x20;
+    private static int ReadOnlyFlag(int ods) => ods <= 11 ? 0x200 : 0x20;
 
     public static HeaderPage Read(string path)
     {
@@ -41,9 +43,9 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         if ((raw & 0x8000) == 0 && major >= 11)
             throw new UserException($"{Path.GetFileName(path)} is an InterBase database (on-disk structure {major}), not a Firebird one.",
                 "No Firebird can open it. Its data has to be copied with a program that connects to both.");
-        if (major < 11)
-            throw new UserException($"{Path.GetFileName(path)} is older than Firebird 2.0 (on-disk structure {major}).",
-                "Upgrade it to Firebird 2.5 first: back it up with its own gbak and restore with 2.5.");
+        if (major < 10)
+            throw new UserException($"{Path.GetFileName(path)} is older than Firebird 1.0 (on-disk structure {major}).",
+                "Back it up with its own gbak, and give the backup to FireUpdater.");
         if (major > 13)
             throw new UserException($"{Path.GetFileName(path)} was made by a Firebird newer than 5.0 (on-disk structure {major}).");
 
@@ -57,10 +59,10 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
                 "Unlock it on its own server first: nbackup -N <database>.");
         if (HasSecondFile(page, major, pageSize))
             throw new UserException($"{Path.GetFileName(path)} is split over several files.",
-                "Upgrade it through its server instead: fireupdater upgrade SERVER:PATH --to VERSION.");
+                major == 10 ? "Back it up with its own gbak, and give the backup to FireUpdater." : "Upgrade it through its server instead: fireupdater upgrade SERVER:PATH --to VERSION.");
 
-        return new HeaderPage(major, At(major == 11 ? 62 : 64), pageSize,
-            (flags & (major == 11 ? 0x100 : 0x10)) != 0 ? 3 : 1, (flags & ReadOnlyFlag(major)) != 0);
+        return new HeaderPage(major, At(major <= 11 ? 62 : 64), pageSize,
+            (flags & (major <= 11 ? 0x100 : 0x10)) != 0 ? 3 : 1, (flags & ReadOnlyFlag(major)) != 0);
     }
 
     /// <summary>
@@ -109,12 +111,12 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
     private static bool HasSecondFile(byte[] page, int major, int pageSize)
     {
         // Entries of <type> <length> <data> follow the fixed part of the header.
-        var secondFile = major == 11 ? 3 : 2;
-        for (var at = major switch { 11 => 96, 12 => 132, _ => 128 }; at + 1 < Math.Min(page.Length, pageSize) && page[at] != 0; at += page[at + 1] + 2)
+        var secondFile = major <= 11 ? 3 : 2;
+        for (var at = major switch { 10 or 11 => 96, 12 => 132, _ => 128 }; at + 1 < Math.Min(page.Length, pageSize) && page[at] != 0; at += page[at + 1] + 2)
             if (page[at] == secondFile) return true;
         return false;
     }
 
     private static UserException NotADatabase(string path) =>
-        new($"{Path.GetFileName(path)} is not a Firebird database.", "If it is a backup (.fbk, .gbk), restore it first and give the database file.");
+        new($"{Path.GetFileName(path)} is not a Firebird database.", "It is not a backup made by gbak either.");
 }

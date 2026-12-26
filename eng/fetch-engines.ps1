@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Writes third_party/engines/<version>/ for 2.5, 3.0, 4.0 and 5.0: the embedded engine plus gbak, gfix and
-    isql, and nothing else from the kit. The build runs this once; it does nothing when the engines are
+    isql, and nothing else from the kit. Of 1.5 and 2.0, which are 32-bit, only what gbak needs. The build runs this once; it does nothing when the engines are
     already there. To move to a new kit, change its Url and Sha256 together.
 
 .EXAMPLE
@@ -18,6 +18,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $engines = Join-Path $root 'third_party/engines'
 $downloads = Join-Path $root 'third_party/download'
 $github = 'https://github.com/FirebirdSQL/firebird/releases/download'
+$sourceforge = 'https://downloads.sourceforge.net/project/firebird/firebird-win32'
 
 # What every 3.0+ kit contributes.
 $modern = 'fbclient.dll', 'firebird.msg', 'gbak.exe', 'gfix.exe', 'isql.exe', 'ib_util.dll', 'icu*', 'zlib1.dll',
@@ -26,6 +27,36 @@ $modern = 'fbclient.dll', 'firebird.msg', 'gbak.exe', 'gfix.exe', 'isql.exe', 'i
     'plugins/udr_engine.*', 'plugins/udr/udf_compat.*', 'UDF/*.dll', 'misc/upgrade/v4.0/udf_replace.sql'
 
 $kits = @(
+    @{
+        Version = '1.5'; Engine = $null
+        Parts = @(
+            @{
+                Url = "$sourceforge/1.5.6-Release/Firebird-1.5.6.5026-0_embed_win32.zip"
+                Sha256 = '540F6EDE8EE625AFDB547BB6515ED7328A3FA87CB6769A4ECBFEC41C54032BE7'
+                Files = 'fbembed.dll', 'firebird.msg', 'ib_util.dll', 'I*License.txt', 'intl/*'
+            }
+            @{
+                Url = "$sourceforge/1.5.6-Release/Firebird-1.5.6.5026-0_win32.zip"
+                Sha256 = '4B718A918AF7C65FF08A69B38A720200397221B856B5C2517D509B08A62AD16F'
+                Files = , 'bin/gbak.exe'
+            }
+        )
+    }
+    @{
+        Version = '2.0'; Engine = $null
+        Parts = @(
+            @{
+                Url = "$sourceforge/2.0.7-Release/Firebird-2.0.7.13318-0_embed.zip"
+                Sha256 = '240B0E99A80ABC7AC84C659621398A757F42639B078A28A0E16D50DF9AB7A2A8'
+                Files = 'fbembed.dll', 'firebird.msg', 'ib_util.dll', 'icu*', 'msvc*.dll', 'I*License.txt', 'intl/*'
+            }
+            @{
+                Url = "$sourceforge/2.0.7-Release/Firebird-2.0.7.13318-0.zip"
+                Sha256 = 'D799E930B1D658BBEB048933EC4E55F5AE808B3B094A50E5D636DD5216C8940A'
+                Files = , 'bin/gbak.exe'
+            }
+        )
+    }
     @{
         Version = '2.5'; Engine = $null
         Parts = @(
@@ -83,7 +114,8 @@ foreach ($kit in $kits) {
         $archive = Join-Path $downloads ([IO.Path]::GetFileName($part.Url))
         if (-not (Test-Path $archive) -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne $part.Sha256) {
             Write-Host "Downloading $($part.Url)"
-            Invoke-WebRequest -Uri $part.Url -OutFile $archive -UseBasicParsing
+            # SourceForge answers a browser with a page instead of the file.
+            Invoke-WebRequest -Uri $part.Url -OutFile $archive -UseBasicParsing -UserAgent 'curl/8'
         }
         $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
         if ($hash -ne $part.Sha256) { throw "SHA-256 mismatch for $($part.Url): expected $($part.Sha256), got $hash" }
@@ -116,7 +148,7 @@ DefaultDbCachePages = 8192
         if ($kit.Version -eq '5.0') { 'MaxParallelWorkers = 64' | Add-Content (Join-Path $target 'firebird.conf') -Encoding ascii }
     }
     else {
-        # gbak, gfix and isql load fbclient.dll; giving them the embedded library makes them serverless.
+        # The tools load fbclient.dll; giving them the embedded library makes them serverless.
         Copy-Item (Join-Path $target 'fbembed.dll') (Join-Path $target 'fbclient.dll')
         'DefaultDbCachePages = 8192' | Set-Content (Join-Path $target 'firebird.conf') -Encoding ascii
     }

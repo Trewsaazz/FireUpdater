@@ -1,10 +1,11 @@
 FireUpdater includes the following software.
 
-Firebird 2.5.9, 3.0.14, 4.0.7 and 5.0.5 (folder "engines")
+Firebird 1.5.6, 2.0.7, 2.5.9, 3.0.14, 4.0.7 and 5.0.5 (folder "engines")
   Copyright (c) the Firebird Project, Inprise Corporation and all contributors.
   Unmodified files from the official kits, under the InterBase Public License 1.0 and the Initial Developer's
   Public License 1.0. Both texts are in each engine's folder (IPLicense.txt and IDPLicense.txt).
-  Source code: https://github.com/FirebirdSQL/firebird, tags R2_5_9, v3.0.14, v4.0.7 and v5.0.5.
+  Source code: https://github.com/FirebirdSQL/firebird, tags R2_5_9, v3.0.14, v4.0.7 and v5.0.5,
+  and for 1.5.6 and 2.0.7 https://sourceforge.net/projects/firebird/files/.
   The kits contain ICU (Unicode License), zlib (zlib License) and the Microsoft Visual C++ runtime.
 
 .NET runtime

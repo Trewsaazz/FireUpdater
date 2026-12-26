@@ -1,7 +1,9 @@
+using System.Text.RegularExpressions;
+
 namespace FireUpdater.Upgrading;
 
 /// <summary>The source, the target and the temporary folder of one run, and the Firebird commands between them.</summary>
-internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressView view)
+internal sealed partial class Session(UpgradeOptions options, WorkArea work, IProgressView view)
 {
     /// <summary>More readers than this gain nothing on ordinary disks.</summary>
     public static readonly int Readers = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
@@ -21,16 +23,90 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     /// its system tables be written. A shadow of the original is safe: the engine gives it up when the file it opens is
     /// not the one the shadow was made for.
     /// </summary>
-    public bool CanRepair { get; set; }
+    public bool CanRepair { get; private set; }
 
-    public const int RepairableOds = 11;
+    private const int RepairableOds = 11;
 
     /// <summary>The same source, read with other answers.</summary>
     public Session With(UpgradeOptions changed) => new(changed, work, view)
     {
         SourceRequest = SourceRequest, SourceEngine = SourceEngine, Owner = Owner, SourcePageSize = SourcePageSize,
-        CanRepair = CanRepair,
+        CanRepair = CanRepair, Header = Header,
     };
+
+    /// <summary>
+    /// Brings a database file into the temporary folder, where everything else happens. A backup is restored there by the
+    /// oldest engine that can, and a database of Firebird 1.x goes through a backup too: no engine shipped here reads it.
+    /// </summary>
+    public async Task TakeFile(string path, string name, CancellationToken cancel)
+    {
+        var copy = work.File(name);
+        var backup = BackupFile.Read(path);
+        Header = backup is null ? HeaderPage.Read(path) : null;
+        if (Header is { OdsMajor: > 10 })
+        {
+            await work.Copy(path, name, Header, cancel);
+        }
+        else
+        {
+            Dictionary<string, long> written = [], restored = [];
+            var original = Header;
+            // Under a name that every gbak can take.
+            var file = work.File("source.fbk");
+            if (original is null) await work.Copy(path, "source.fbk", null, cancel);
+            else
+            {
+                await work.Copy(path, "old.fdb", null, cancel);
+                // This gbak takes a login only here. It is no secret: without a server nobody checks it.
+                var read = await Tool.Run(Engine.V15, "gbak", ["-b", "-g", "-v", "-user", "SYSDBA", "-password", "none", work.File("old.fdb"), file], work.Folder, null, null, CountRows(written), cancel);
+                if (read.ExitCode != 0) throw new UserException("Firebird 1.5 could not read this database.", string.Join(Environment.NewLine, read.Problems.Take(20)));
+                File.Delete(work.File("old.fdb"));
+                backup = BackupFile.Read(file)!;
+            }
+            var isUnknown = false;
+            var count = CountRows(restored);
+            var unpacked = await Tool.Run(backup!.Engine, "gbak", ["-c", "-v", "-k", file, copy], work.Folder, null, null, line =>
+            {
+                // gbak goes on without what it does not know.
+                isUnknown |= line.Contains("do not recognize", StringComparison.Ordinal);
+                count(line);
+            }, cancel, beforeRetry: () => File.Delete(copy));
+            if (isUnknown) throw new UserException($"This backup holds something that {backup.Engine} does not know.", "It was made by a newer version.");
+            // 2 means that the rows are in, but an index could not be built.
+            if (unpacked.ExitCode != 0)
+                throw new UserException($"{backup.Engine} could not restore this backup.", string.Join(Environment.NewLine, unpacked.Problems.Take(20))
+                    + (unpacked.ExitCode == 2 ? Environment.NewLine + $"Restore it by hand with {backup.Engine}, correct those rows, and give that database to FireUpdater." : ""));
+            File.Delete(file);
+            if (original is not null && written.Concat(restored).FirstOrDefault(table => written.GetValueOrDefault(table.Key) != restored.GetValueOrDefault(table.Key)) is { Key: { } table })
+                throw new UserException($"Not every row of {table} arrived: Firebird 1.5 read {written.GetValueOrDefault(table):N0}, and {restored.GetValueOrDefault(table):N0} were restored.");
+            Header = HeaderPage.Read(copy);
+            HeaderPage.MakeCopyReadOnly(copy, Header.OdsMajor);
+        }
+        SourceEngine = Engine.ForSource(Header!.Version);
+        SourceRequest = new WorkerRequest(WorkerTask.Identify, SourceEngine.Version, copy);
+        CanRepair = Header.OdsMajor == RepairableOds;
+    }
+
+    /// <summary>Keeps the number of rows gbak names for each table, and shows its progress.</summary>
+    private Action<string> CountRows(Dictionary<string, long> rows)
+    {
+        var table = "";
+        return line =>
+        {
+            ReportTable(line);
+            if (TableLine().Match(line) is { Success: true } start) table = start.Groups[1].Value;
+            else if (RowsLine().Match(line) is { Success: true } count) rows[table] = long.Parse(count.Groups[1].Value);
+        };
+    }
+
+    [GeneratedRegex(@"(?:writing|restoring) data for table (.+?)\s*$")]
+    private static partial Regex TableLine();
+
+    [GeneratedRegex(@"(\d+) records (?:written|restored)")]
+    private static partial Regex RowsLine();
+
+    /// <summary>Of the source when it is a file; null for one on a server.</summary>
+    public HeaderPage? Header { get; private set; }
 
     private async Task Repair(WorkerTask task, List<string> lines, CancellationToken cancel)
     {

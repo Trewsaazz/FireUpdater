@@ -112,14 +112,14 @@ internal sealed partial class WorkArea : IDisposable
     }
 
     /// <summary>Copies a database in, marked read-only so that no engine writes to it. The original is only read.</summary>
-    public async Task<string> Copy(string database, string name, HeaderPage header, CancellationToken cancel)
+    /// <param name="header">Null for a file that is not a database.</param>
+    public async Task Copy(string file, string name, HeaderPage? header, CancellationToken cancel)
     {
         var copy = File(name);
-        await using (var from = HeaderPage.OpenShared(database))
+        await using (var from = HeaderPage.OpenShared(file))
         await using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
             await from.CopyToAsync(to, 4 << 20, cancel);
-        HeaderPage.MakeCopyReadOnly(copy, header.OdsMajor);
-        return copy;
+        if (header is not null) HeaderPage.MakeCopyReadOnly(copy, header.OdsMajor);
     }
 
     public void Dispose()

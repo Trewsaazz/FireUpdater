@@ -11,11 +11,11 @@ internal static class UserScript
 {
     public static async Task<List<DatabaseUser>> Read(string securityDatabase, IProgressView view, CancellationToken cancel)
     {
-        using var work = new WorkArea(Path.GetTempPath());
+        using var work = new WorkArea(WorkArea.Temp);
         view.Begin("Read users");
         var header = HeaderPage.Read(securityDatabase);
-        var copy = await work.Copy(securityDatabase, "security.fdb", header, cancel);
-        var users = await WorkerProcess.Run<List<DatabaseUser>>(new WorkerRequest(WorkerTask.Users, Engine.ForSource(header.Version).Version, copy), work.Folder, null, cancel);
+        await work.Copy(securityDatabase, "security.fdb", header, cancel);
+        var users = await WorkerProcess.Run<List<DatabaseUser>>(new WorkerRequest(WorkerTask.Users, Engine.ForSource(header.Version).Version, work.File("security.fdb")), work.Folder, null, cancel);
         if (users.Count == 0) throw new UserException($"{Path.GetFileName(securityDatabase)} has no user accounts.", "Give the server's security database: security2.fdb for 2.x, security3.fdb for 3.0, security4.fdb for 4.0.");
         view.End(Words.Count(users.Count, "account"));
         return users;

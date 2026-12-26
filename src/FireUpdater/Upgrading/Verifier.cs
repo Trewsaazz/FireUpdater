@@ -25,11 +25,9 @@ internal static class Verifier
             }
             else
             {
-                var header = HeaderPage.Read(location.Path);
+                if (!File.Exists(location.Path)) throw new UserException($"There is no file {location.Path}.");
                 work.RequireSpace(new FileInfo(location.Path).Length + (64 << 20));
-                var copy = await work.Copy(location.Path, copyName, header, cancel);
-                session.SourceRequest = new WorkerRequest(WorkerTask.Fingerprint, Engine.ForSource(header.Version).Version, copy);
-                session.CanRepair = header.OdsMajor == Session.RepairableOds;
+                await session.TakeFile(location.Path, copyName, cancel);
             }
             var fingerprint = await session.ReadSource(cancel);
             if (fingerprint.Limbo.Count > 0) throw new UserException($"{location}: {Checker.LimboTitle(fingerprint.Limbo)}.", Checker.LimboAdvice);
