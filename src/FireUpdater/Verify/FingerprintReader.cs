@@ -1,13 +1,15 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using FireUpdater.Firebird;
 
 namespace FireUpdater.Verify;
 
 /// <summary>Reads a whole database into a <see cref="Fingerprint"/>. Runs inside a worker process.</summary>
-internal sealed class FingerprintReader(WorkerRequest request, Action<string, long> progress)
+internal sealed partial class FingerprintReader(WorkerRequest request, Action<string, long> progress)
 {
     private readonly Encoding? _nameEncoding = request.NameCharset is { } name ? TextRepair.ForCharset(name) : null;
     private readonly Encoding? _dataEncoding = request.DataCharset is { } data ? TextRepair.ForCharset(data) : null;
@@ -39,9 +41,9 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         progress("the structure", 0);
         new ObjectReader(database, _nameEncoding, request.OnlyWrongText, _result).Read();
 
-        var tables = ReadTables(database);
+        var tables = ReadTables(database, views: false);
         if (request.OnlyTables is { } only) tables = tables.Where(table => only.Contains(table.Name)).ToList();
-        if (!request.StructureOnly) ReadData(database, tables);
+        if (!request.StructureOnly) ReadData(database, tables, request.Views ? ReadComparableViews(database) : []);
         return _result;
     }
 
@@ -58,7 +60,22 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         return encoding is not null && !(onlyWrong && TextRepair.IsValidUtf8(bytes)) ? encoding.GetString(bytes) : TextRepair.Lenient(bytes);
     }
 
-    private List<Table> ReadTables(Database database)
+    /// <summary>Without those on system tables, which differ between versions, and those that never show the same twice.</summary>
+    private List<Table> ReadComparableViews(Database database)
+    {
+        var others = new HashSet<string>(StringComparer.Ordinal);
+        using (var rows = database.Query("select rdb$view_name from rdb$view_relations where rdb$relation_name starting with 'RDB$' and rdb$relation_name <> 'RDB$DATABASE' or rdb$relation_name starting with 'MON$' or rdb$relation_name starting with 'SEC$'"))
+            while (rows.Read()) others.Add(rows.RawName(0));
+        using (var rows = database.Query("select rdb$relation_name, rdb$view_source from rdb$relations where rdb$view_source is not null"))
+            while (rows.Read())
+                if (Changing().IsMatch(Encoding.Latin1.GetString(database.ReadBlob(rows.BlobId(1))))) others.Add(rows.RawName(0));
+        return ReadTables(database, views: true).Where(view => !others.Contains(view.Raw)).ToList();
+    }
+
+    [GeneratedRegex(@"\b(CURRENT_TIME|CURRENT_TIMESTAMP|CURRENT_CONNECTION|CURRENT_TRANSACTION|LOCALTIME|LOCALTIMESTAMP|RAND|GEN_UUID)\b|'NOW'", RegexOptions.IgnoreCase)]
+    private static partial Regex Changing();
+
+    private List<Table> ReadTables(Database database, bool views)
     {
         var hasTypes = database.Scalar("select count(*) from rdb$relation_fields where rdb$relation_name = 'RDB$RELATIONS' and rdb$field_name = 'RDB$RELATION_TYPE'") != "0";
         var tables = new Dictionary<string, Table>(StringComparer.Ordinal);
@@ -72,7 +89,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
             from rdb$relations r
             join rdb$relation_fields rf on rf.rdb$relation_name = r.rdb$relation_name
             join rdb$fields f on f.rdb$field_name = rf.rdb$field_source
-            where coalesce(r.rdb$system_flag, 0) = 0 and r.rdb$view_blr is null
+            where coalesce(r.rdb$system_flag, 0) = 0 and r.rdb$view_blr is {(views ? "not null" : "null")}
             order by r.rdb$relation_name, rf.rdb$field_name
             """);
         while (rows.Read())
@@ -99,9 +116,11 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         return tables.Values.ToList();
     }
 
-    private void ReadData(Database first, List<Table> tables)
+    private void ReadData(Database first, List<Table> tables, List<Table> views)
     {
-        var queue = new Queue<Table>(tables);
+        var queue = new Queue<Table>(tables.Concat(views));
+        var isView = views.ToHashSet();
+        var viewTime = new Stopwatch();
         var failures = new List<Exception>();
 
         void Work(Database database)
@@ -113,6 +132,12 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
                 lock (queue)
                 {
                     if (failures.Count > 0 || !queue.TryDequeue(out table!)) return;
+                    if (isView.Contains(table)) viewTime.Start();
+                }
+                if (isView.Contains(table))
+                {
+                    Store(_result.Views, viewTime.Elapsed > LimitForAllViews ? new TableFingerprint { Name = table.Name, Error = TooSlow } : ReadView(database, hasher, table));
+                    continue;
                 }
                 var stored = table.Fields.Where(field => !field.Computed).ToList();
                 var computed = table.Fields.Where(field => field.Computed).ToList();
@@ -142,6 +167,19 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         if (failures.Count > 0) throw failures[0];
         _result.Tables.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         _result.Computed.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        _result.Views.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+    }
+
+    private static readonly TimeSpan LimitForView = TimeSpan.FromSeconds(10), LimitForAllViews = TimeSpan.FromMinutes(1);
+
+    /// <summary>The error of a view that was given up, which says nothing against the view.</summary>
+    public const string TooSlow = "takes too long";
+
+    /// <summary>A view can take hours, or fail for lack of a library. Neither is lost data.</summary>
+    private TableFingerprint ReadView(Database database, RowHasher hasher, Table view)
+    {
+        try { return database.Within(LimitForView, () => ReadRows(hasher, view, view.Fields)); }
+        catch (FirebirdException error) { return new TableFingerprint { Name = view.Name, Error = error.Code == Database.Cancelled ? TooSlow : error.Message }; }
     }
 
     /// <summary>Computed columns can fail to calculate, for example when a UDF is missing. That is not lost data.</summary>
@@ -264,6 +302,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
                 }
             }
             else if (!TextRepair.IsValidAsian(field.Charset, bytes)) CountRow(result, result.BrokenAsianText, field.Name);
+            else if (field.Charset == 0 && !Ascii.IsValid(bytes)) Count(result.UndeclaredText, field.Name);
             WriteLength(bytes.Length);
             Write(bytes);
         }

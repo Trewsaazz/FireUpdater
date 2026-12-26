@@ -293,6 +293,30 @@ internal sealed unsafe class Database : IDisposable
         return new FirebirdException(string.Join(Environment.NewLine, lines), code);
     }
 
+    public const int Cancelled = 335544794;
+
+    /// <summary>Runs something that fails with <see cref="Cancelled"/> when the engine takes longer than this.</summary>
+    public T Within<T>(TimeSpan limit, Func<T> work)
+    {
+        const ushort raise = 3;
+        var isCancelled = false;
+        using var stopped = new ManualResetEvent(false);
+        var timer = new Timer(_ =>
+        {
+            isCancelled = true;
+            var status = stackalloc nint[Isc.StatusLength];
+            fixed (uint* handle = &_handle) Isc.fb_cancel_operation(status, handle, raise);
+        }, null, limit, Timeout.InfiniteTimeSpan);
+        try { return work(); }
+        finally
+        {
+            timer.Dispose(stopped);
+            stopped.WaitOne();
+            // One that came too late would hit the next query instead.
+            if (isCancelled) try { Scalar("select 1 from rdb$database"); } catch (FirebirdException) { }
+        }
+    }
+
     public void Dispose()
     {
         if (_handle == 0) return;

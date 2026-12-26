@@ -41,7 +41,7 @@ default: its shared memory has machine-wide names, and a private folder fails wh
    the working copy (see below), and the fingerprint has the corrected text to compare with.
 3. **Check.** `Checker` looks for known problems, restores an empty copy in the new version and compiles all stored code
    there (`Compiler`). `KeyCheck` then looks for rows that break a unique or foreign key, without using the indexes: a
-   damaged index is how such rows come to exist.
+   damaged index is how such rows come to exist. `RuleCheck` looks for rows that break a CHECK, which are only mentioned.
 4. **Back up** with the source's `gbak`, and **restore** with the target's, under the old owner's name.
 5. **Repair.** For 4.0 and later, the functions of ib_udf and fbudf are replaced (see below). Indexes that needed them
    are built.
@@ -51,6 +51,9 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 What is compared: every row, generators and the counters of identity columns, and every column that a system table has in
 both versions, compiled code included. A restore copies compiled code byte for byte, and `LegacyFunctions` turns its own
 changes back before comparing. What belongs to the engine is told by its system flag, not by its name.
+Between two files the views are opened and compared too, each for at most ten seconds. A difference there is a remark
+and not an error, since nothing in a view is stored. A view can run code, so the result is marked read-only until the
+comparison is over.
 `ComparerTests` changes each of these things one at a time and expects it to be noticed.
 
 ## Text without a character set

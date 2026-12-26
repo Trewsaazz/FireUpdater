@@ -15,7 +15,7 @@ internal static class Verifier
         async Task<Fingerprint> Read(Location location, string copyName, string? user, string? password, UpgradeOptions charsets)
         {
             view.Begin(copyName.StartsWith("first", StringComparison.Ordinal) ? "First" : "Second");
-            var session = new Session(charsets with { Source = location }, work, view);
+            var session = new Session(charsets with { Source = location }, work, view) { ReadViews = !first.IsServer && !second.IsServer };
             if (location.IsServer)
             {
                 session.SourceRequest = new WorkerRequest(WorkerTask.Fingerprint, Engine.V50.Version, location.Connection, user, password);

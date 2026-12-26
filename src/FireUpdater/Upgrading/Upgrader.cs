@@ -30,7 +30,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
         var folder = _options.WorkFolder ?? (output.IsServer || checkOnly || !WorkArea.IsUsable(Path.GetDirectoryName(output.Path)!) ? WorkArea.Temp : Path.GetDirectoryName(output.Path)!);
         using var work = new WorkArea(folder);
-        var session = new Session(_options, work, view);
+        var session = new Session(_options, work, view) { ReadViews = !checkOnly && !_options.Source.IsServer && _options.Output is { IsServer: false } };
         try
         {
             await Open(session, work, result, checkOnly, cancel);
@@ -211,7 +211,10 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         view.End(result.Repairs.Count == 0 ? "nothing to repair" : string.Join(", ", result.Repairs));
 
         view.Begin("Verify");
-        var after = await session.Run<Fingerprint>(target, cancel);
+        // Whatever a view does when it is opened, it cannot change the result.
+        var ods = output.IsServer ? 0 : HeaderPage.Read(database).OdsMajor;
+        if (!output.IsServer) HeaderPage.MakeCopyReadOnly(database, ods);
+        var after = await session.Run<Fingerprint>(target with { Views = session.ReadViews }, cancel);
         result.Differences = Comparer.Compare(source, after, replaced);
         await FindColumns(session, target, result, source, cancel);
         result.Verified = result.Differences.All(difference => difference.Severity != Severity.Error);
@@ -224,7 +227,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             result.Output = output;
             return;
         }
-        if (session.Header is { ReadOnly: true }) await Tool.Run(_options.Target, "gfix", ["-mode", "read_only", database], work.Folder, null, null, null, cancel);
+        if (session.Header is not { ReadOnly: true }) HeaderPage.MakeCopyWritable(database, ods);
         // A result that did not pass is kept for a look, under a name nobody will mistake for the upgraded database.
         var final = result.Verified ? output.Path : NotIdentical(output);
         cancel.ThrowIfCancellationRequested();

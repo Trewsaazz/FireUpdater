@@ -39,6 +39,9 @@ internal static unsafe partial class Isc
     public static partial nint isc_detach_database(nint* status, uint* db);
 
     [LibraryImport(Library)]
+    public static partial nint fb_cancel_operation(nint* status, uint* db, ushort option);
+
+    [LibraryImport(Library)]
     public static partial nint isc_database_info(nint* status, uint* db, short itemLength, byte* items, short bufferLength, byte* buffer);
 
     [LibraryImport(Library)]

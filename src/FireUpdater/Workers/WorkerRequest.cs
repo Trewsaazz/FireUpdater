@@ -1,6 +1,6 @@
 namespace FireUpdater.Workers;
 
-internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, RepairNames, RepairText, BrokenKeys }
+internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, RepairNames, RepairText, BrokenKeys, BrokenRules }
 
 /// <summary>What a worker process is asked to do. Sent over its standard input, so passwords stay off command lines.</summary>
 internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Database, string? User = null, string? Password = null)
@@ -20,6 +20,9 @@ internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Data
     public int Threads { get; init; } = 1;
     public bool PerColumn { get; init; }
     public bool StructureOnly { get; init; }
+
+    /// <summary>Also opens the views. Only for a database that cannot be written to, because a view can run any code.</summary>
+    public bool Views { get; init; }
     public List<string>? OnlyTables { get; init; }
 
     /// <summary>Statements for Execute, queries for Rows, names for ReservedNames, a table and its columns separated by tabs for RepairText.</summary>
@@ -35,7 +38,13 @@ internal sealed record Identity(string EngineVersion, int Connections, List<stri
 /// <param name="Values">The first values that break it, with the number of rows.</param>
 internal sealed record BrokenKey(string Table, List<string> Columns, string? Parent, List<string> Values);
 
-internal sealed record CompileResult(List<CompileError> Errors, List<string> Hidden);
+/// <param name="Rule">The text of a CHECK, of the table itself or of the domain of a column.</param>
+/// <param name="Rows">The first rows that break it by their primary key, and how many there are.</param>
+internal sealed record BrokenRule(string Table, string Rule, List<string> Rows);
+
+/// <param name="Hidden">Code without its source.</param>
+/// <param name="TimeText">Code that makes text out of the current time.</param>
+internal sealed record CompileResult(List<CompileError> Errors, List<string> Hidden, List<string> TimeText);
 
 internal sealed record CompileError(string Item, string Message);
 

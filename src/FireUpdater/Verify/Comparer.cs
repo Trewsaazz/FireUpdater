@@ -24,8 +24,9 @@ internal static class Comparer
         void Add(Severity severity, string what, string detail) => differences.Add(new Difference(severity, what, detail));
 
         if (source.Dialect != target.Dialect) Add(Severity.Error, "SQL dialect", $"{source.Dialect} became {target.Dialect}");
-        CompareTables(source.Tables, target.Tables, Severity.Error, Add);
-        CompareTables(source.Computed, target.Computed, Severity.Warning, Add);
+        CompareTables("Table", source.Tables, target.Tables, Severity.Error, Add);
+        CompareTables("Computed columns of", source.Computed, target.Computed, Severity.Warning, Add);
+        if (source.Views.Count > 0 && target.Views.Count > 0) CompareTables("View", source.Views, target.Views, Severity.Warning, Add);
         CompareNumbers("Generator", source.Generators, target.Generators, Add);
         CompareNumbers("Counter of identity column", source.Identities, target.Identities, Add);
         CompareObjects(source, target, replacedFunctions, Add);
@@ -46,13 +47,13 @@ internal static class Comparer
         if (lost.Count > 0) add(Severity.Warning, "Permissions on system tables", $"are not kept by a restore: {string.Join("; ", lost)}. Everyone may read system tables from Firebird 3.0 on, and nobody may change them");
     }
 
-    private static void CompareTables(List<TableFingerprint> source, List<TableFingerprint> target, Severity severity, Action<Severity, string, string> add)
+    private static void CompareTables(string kind, List<TableFingerprint> source, List<TableFingerprint> target, Severity severity, Action<Severity, string, string> add)
     {
-        var kind = severity == Severity.Error ? "Table" : "Computed columns of";
         var remaining = target.ToDictionary(table => table.Name, StringComparer.Ordinal);
         foreach (var before in source)
         {
             if (!remaining.Remove(before.Name, out var after)) add(severity, $"{kind} {before.Name}", "is missing");
+            else if (before.Error == FingerprintReader.TooSlow || after.Error == FingerprintReader.TooSlow) add(Severity.Note, $"{kind} {before.Name}", "was not compared, because it takes too long to open");
             else if (before.Error is not null) add(Severity.Note, $"{kind} {before.Name}", $"could not be calculated before the upgrade either: {before.Error}");
             else if (after.Error is not null) add(severity, $"{kind} {before.Name}", $"cannot be calculated: {after.Error}");
             else if (before.Rows != after.Rows) add(severity, $"{kind} {before.Name}", $"has {after.Rows:N0} rows instead of {before.Rows:N0}");

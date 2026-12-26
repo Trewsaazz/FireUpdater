@@ -99,11 +99,15 @@ internal static class Report
         var notes = result.Differences.Where(difference => difference.Severity != Severity.Error).ToList();
         if (notes.Count > 0) List("Other changes", notes);
 
+        // Both are "4.0" or like it, so they compare as text.
+        var hasNewTypes = string.CompareOrdinal(result.SourceVersion, "4.0") < 0 && string.CompareOrdinal(result.Target, "4.0") >= 0;
         if (result.Output is not null)
-            page.Append("""
+            page.Append($"""
                 <h2>What to do next</h2>
                 <ul>
                 <li>Try your programs with the new database before you retire the old one. The data is the same, but an old program may still need a newer Firebird client library, or a changed login.</li>
+
+                {(hasNewTypes ? "<li>When an old program meets a data type it does not know, set DataTypeCompatibility = 3.0 (or 2.5) for this database in the new server's databases.conf. Since Firebird 4.0, CURRENT_TIMESTAMP has a time zone and sums have more digits.</li>" : "")}
                 <li>User names and passwords are not inside a database. Move them with: fireupdater users SECURITY-DATABASE</li>
                 <li>If programs reach the database by an alias, point the alias to the new file (databases.conf; aliases.conf before Firebird 3.0).</li>
                 </ul>

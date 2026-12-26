@@ -26,7 +26,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (_problems.Any(problem => problem.Question?.AboutNames == true) || source.TooLongNames.Count > 0) return _problems;
         await CheckCode(cancel);
         // This reads the tables again: not while an answer is still to come, which would do it twice.
-        if (!_problems.Any(problem => problem.Question is not null)) await CheckKeys(cancel);
+        if (_problems.Any(problem => problem.Question is not null)) return _problems;
+        await CheckKeys(cancel);
+        await CheckRules(cancel);
         return _problems;
     }
 
@@ -76,6 +78,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(options.Target.IsAtLeast(Engine.V40) ? ProblemKind.Blocks : ProblemKind.Attention, "Some text is not valid in the character set of its column", asian,
                 "Firebird 4.0 and later refuse these rows. Correct them in the original, then run this again.");
 
+        var undeclared = source.Tables.SelectMany(table => table.UndeclaredText.Select(column => $"{table.Name}.{column.Key}: {Words.Count(column.Value, "row")}")).ToList();
+        if (undeclared.Count > 0)
+            Add(ProblemKind.Attention, $"{Words.Count(undeclared.Count, "column holds", "columns hold")} accented letters without saying in which character set", undeclared,
+                "They arrive byte for byte the same, and programs that connect as before read them as before. A program that connects with UTF8 shows them wrong or gets an error, as it would today.");
+
         List<string> Columns(List<MalformedText> of) => of.Select(sample => sample.Where).Distinct()
             .Select(where => $"{where}: {Words.Count(source.Tables.Sum(table => table.MalformedText.Where(count => $"{table.Name}.{count.Key}" == where).Sum(count => count.Value)), "row")}").ToList();
     }
@@ -120,6 +127,13 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 Add(ProblemKind.Blocks, $"{key.Table} has rows whose {columns} does not exist in {key.Parent}", key.Values,
                     $"A foreign key forbids this. In the original, add what is missing to {key.Parent}, or correct these rows, then run this again.");
         }
+    }
+
+    private async Task CheckRules(CancellationToken cancel)
+    {
+        foreach (var rule in await session.Source<List<BrokenRule>>(WorkerTask.BrokenRules, cancel, request => request with { NameCharset = options.NameCharset, OnlyWrongText = session.CanRepair, Threads = Session.Readers }))
+            Add(ProblemKind.Attention, $"{rule.Table} has rows that break the rule {rule.Rule}", rule.Rows,
+                "They were probably there before the rule. They arrive unchanged, but neither the old nor the new version lets anyone change such a row without correcting it.");
     }
 
     /// <summary>Code in libraries that is not declared the old way: external routines since 3.0, and blob filters.</summary>
@@ -192,6 +206,10 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(ProblemKind.Attention, $"{Words.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",
                 errors.Select(error => $"{error.Item}: {error.Message.ReplaceLineEndings(" ")}").ToList(),
                 $"{options.Target} no longer accepts how they are written, often because a name became a reserved word. Put the name in double quotes, or change it, the next time you edit them.");
+
+        if (compiled.TimeText.Count > 0 && options.Target.IsAtLeast(Engine.V40) && !session.SourceEngine.IsAtLeast(Engine.V40))
+            Add(ProblemKind.Attention, $"{Words.Count(compiled.TimeText.Count, "piece of code makes", "pieces of code make")} text out of the current time", compiled.TimeText,
+                $"In {options.Target} this text ends with the time zone, such as \"Europe/Madrid\", and may no longer fit where it goes. Write LOCALTIMESTAMP instead of CURRENT_TIMESTAMP, and LOCALTIME instead of CURRENT_TIME.");
 
         if (compiled.Hidden.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(compiled.Hidden.Count, "piece of code has", "pieces of code have")} no source", compiled.Hidden,

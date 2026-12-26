@@ -29,9 +29,9 @@ internal sealed class TestFolder : IDisposable, IProgressView
     public Task<UpgradeResult> Check(UpgradeOptions options) => new Upgrader(options, this).Check(Cancel);
 
     /// <summary>Runs SQL with one engine's own isql, for making and damaging databases.</summary>
-    public async Task Sql(string engine, string database, string sql, string user = "SYSDBA", string? create = null)
+    public async Task Sql(string engine, string database, string sql, string user = "SYSDBA", string? create = null, int dialect = 3)
     {
-        var text = create is null ? $"connect '{database}' user '{user}';\n{sql}" : $"set sql dialect 3;\ncreate database '{database}' user '{user}' {create};\n{sql}";
+        var text = create is null ? $"connect '{database}' user '{user}';\n{sql}" : $"set sql dialect {dialect};\ncreate database '{database}' user '{user}' {create};\n{sql}";
         await System.IO.File.WriteAllTextAsync(File("script.sql"), text + "\ncommit;\nexit;\n", Cancel);
         var result = await Tool.Run(new Engine(engine), "isql", ["-q", "-bail", "-ch", "UTF8", "-i", "script.sql"], Path, user, null, null, Cancel);
         Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));

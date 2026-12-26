@@ -75,7 +75,8 @@ from 2.0 are refused, as they should be.
 - [ ] Every Firebird character set as a column, with each of its collations
 - [x] Malformed text in SJIS_0208, EUCJ_0208, KSC_5601, BIG_5 and GB_2312: every pair of bytes, against the engine (8.9)
 - [ ] Text in two old character sets in one database, one table, and one column (10.4)
-- [ ] Accented text in columns of character set NONE (10.5)
+- [x] Accented text in columns of character set NONE (10.5)
+- [x] Rows that break a CHECK of a table or a domain, in dialect 1 and 3 (10.6)
 - [ ] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
 - [ ] Malformed text in arrays, defaults, exception messages and the source of views
@@ -115,7 +116,8 @@ from 2.0 are refused, as they should be.
 - [ ] A text in code or data that looks like a call of such a function stays as it is
 - [ ] Every word that became reserved since 2.0, as each kind of name
 - [ ] Each syntax that a later version refuses, from the release notes of 2.1 to 5.0
-- [ ] Every view and every procedure that returns rows gives the same rows before and after (10.7)
+- [x] Every view gives the same rows before and after; slow ones and ones that run code (10.7)
+- [ ] The same for every procedure that returns rows
 - [ ] The functions of FreeAdhocUDF and rFunc (10.3)
 
 ## 6. Broken and unusual databases

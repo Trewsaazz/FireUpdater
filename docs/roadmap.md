@@ -348,14 +348,14 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
       databases use, replace those in SQL, and compare each with the original library
 - [ ] **10.4 More than one old character set.** Text typed in DOS850 and in WIN1252 comes out half right today. Allow a
       choice per table and column, with samples for each
-- [ ] **10.5 Columns with character set NONE that hold accented text.** They arrive byte for byte, and then programs that
+- [x] **10.5 Columns with character set NONE that hold accented text.** They arrive byte for byte, and then programs that
       connect with UTF8 show damaged letters. List the columns and say so. Converting them is an open decision
-- [ ] **10.6 Rows that break a CHECK rule.** They are carried over without a remark. List them
-- [ ] **10.7 Open every view on both sides and compare its rows,** with a time limit for slow ones. Views are not opened at
-      all today, and they show that code still works
-- [ ] **10.8 Say what will behave differently.** Firebird 4.0 gives `CURRENT_TIMESTAMP` a time zone and calculates with
-      larger numbers, which old client programs may not understand. Find the code this touches, and mention the
-      `DataTypeCompatibility` setting
+- [x] **10.6 Rows that break a CHECK rule.** They are carried over without a remark. List them
+- [x] **10.7 Open every view on both sides and compare its rows,** with a time limit for slow ones: they show that code
+      still works. Only between two files, because a view can run code that changes something
+- [x] **10.8 Say what will behave differently.** Firebird 4.0 gives `CURRENT_TIMESTAMP` a time zone and calculates with
+      larger numbers, which old client programs may not understand. The check lists code that makes text out of the time,
+      which now ends with the zone, and the report mentions the `DataTypeCompatibility` setting
 - [ ] **10.9 Databases split over several files,** without needing their server
 - [ ] **10.10 Damaged databases:** list every table that can and cannot be read, not only the first. Repair stays a
       person's decision

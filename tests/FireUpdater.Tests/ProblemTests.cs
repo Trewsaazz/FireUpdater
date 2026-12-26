@@ -483,6 +483,96 @@ public sealed class ProblemTests : IDisposable
     }
 
     [Fact]
+    public async Task Views_are_opened_and_compared_but_cannot_change_the_result()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create generator g; set generator g to 5; create table t (id integer not null primary key, name varchar(20), n numeric(15,2), d double precision);
+            declare external function strlen cstring(32767) returns integer by value entry_point 'IB_UDF_strlen' module_name 'ib_udf';
+            insert into t values (1, 'one', 10.25, 0.1); insert into t values (2, null, 20.5, 0.2); insert into t values (3, 'three', 1, 0.3);
+            create view same (cnt, total, average, dsum, txt) as select count(*), sum(n), avg(n), sum(d), max(name || 'x') from t;
+            create view length (l) as select strlen(name) from t;
+            create view next_number (n) as select gen_id(g, 1) from rdb$database;
+            create view what_time (t) as select current_timestamp from rdb$database;
+            create view tables (name) as select rdb$relation_name from rdb$relations;
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var views = result.Differences.Where(difference => difference.What.StartsWith("View ")).ToDictionary(difference => difference.What[5..]);
+        // The replacement gives NULL for NULL, which is said beforehand, and here is where it shows.
+        Assert.Equal(["LENGTH", "NEXT_NUMBER"], views.Keys.Order());
+        Assert.Equal(Severity.Warning, views["LENGTH"].Severity);
+        Assert.Equal(Severity.Note, views["NEXT_NUMBER"].Severity);
+        Assert.Equal("5", await _folder.Value("5.0", result.Output!.Path, "select gen_id(g, 0) from rdb$database"));
+        Assert.False(HeaderPage.Read(result.Output.Path).ReadOnly);
+    }
+
+    [Fact]
+    public async Task A_view_that_takes_for_ever_does_not_hold_up_the_upgrade()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer); create table fast (id integer);
+            set term ^; execute block as declare i integer = 0; begin while (i < 20000) do begin insert into t values (:i); i = i + 1; end end^ set term ;^
+            create view slow (n) as select count(*) from t a, t b, t c;
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains(result.Differences, difference => difference is { What: "View SLOW", Severity: Severity.Note } && difference.Detail.Contains("too long"));
+    }
+
+    [Theory]
+    [InlineData(3), InlineData(1)]
+    public async Task Rows_that_break_a_rule_are_listed_and_kept(int dialect)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create domain flag as char(1); create domain positive as integer;
+            create table t (id integer not null primary key, price integer, is_value flag, amount positive);
+            insert into t values (1, 5, 'T', 1); insert into t values (2, -5, 'x', 1); insert into t values (3, null, 'F', -1); insert into t values (4, -6, null, null);
+            commit;
+            alter table t add constraint ck_price check (price > 0 /* not free */);
+            alter table t add constraint ck_ok check (price < 1000 or price in (select id from t));
+            alter domain flag add constraint check (value in ('T', 'F', 'VALUE') -- the value
+            ); alter domain positive add constraint check (value > 0);
+            """, create: "", dialect: dialect);
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var broken = result.Problems.Where(problem => problem.Title.StartsWith("T has rows that break the rule")).ToList();
+        Assert.Equal(3, broken.Count);
+        Assert.Equal(["ID = 2", "ID = 4"], broken.Single(problem => problem.Title.Contains("price > 0")).Items);
+        Assert.Equal(["ID = 2"], broken.Single(problem => problem.Title.Contains("of IS_VALUE")).Items);
+        Assert.Equal(["ID = 3"], broken.Single(problem => problem.Title.Contains("of AMOUNT")).Items);
+    }
+
+    [Fact]
+    public async Task Accents_without_a_character_set_and_time_as_text_are_mentioned()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer, plain varchar(20) character set none, ascii varchar(20) character set none, raw varchar(20) character set octets, changed timestamp);
+            insert into t values (1, 'España', 'Spain', 'España', null); insert into t values (2, 'France', 'France', 'France', null);
+            set term ^;
+            create trigger t_bi for t before insert as begin new.changed = current_timestamp; end^
+            create procedure p returns (x varchar(24)) as begin x = cast(current_timestamp as varchar(24)); suspend; end^
+            create procedure q returns (x varchar(80)) as begin x = 'at ' || current_timestamp(0); suspend; end^
+            set term ;^
+            """, create: "");
+
+        var problems = (await _folder.Check(_folder.Options(source))).Problems;
+
+        Assert.Equal(["T.PLAIN: 1 row"], problems.Single(problem => problem.Title.Contains("without saying in which character set")).Items);
+        Assert.Equal(["procedure P", "procedure Q"], problems.Single(problem => problem.Title.Contains("out of the current time")).Items);
+        Assert.DoesNotContain((await _folder.Check(_folder.Options(source, "3.0"))).Problems, problem => problem.Title.Contains("current time"));
+    }
+
+    [Fact]
     public async Task External_tables_are_reported()
     {
         var source = _folder.File("source.fdb");

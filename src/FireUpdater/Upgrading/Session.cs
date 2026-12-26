@@ -27,11 +27,14 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
 
     private const int RepairableOds = 11;
 
+    /// <summary>Only between two files. On a server, a view that runs code could change something.</summary>
+    public bool ReadViews { get; init; }
+
     /// <summary>The same source, read with other answers.</summary>
     public Session With(UpgradeOptions changed) => new(changed, work, view)
     {
         SourceRequest = SourceRequest, SourceEngine = SourceEngine, Owner = Owner, SourcePageSize = SourcePageSize,
-        CanRepair = CanRepair, Header = Header,
+        CanRepair = CanRepair, Header = Header, ReadViews = ReadViews,
     };
 
     /// <summary>
@@ -142,7 +145,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         try
         {
             var repaired = await ReadSource(cancel, request => request);
-            (source.Tables, source.Computed) = (repaired.Tables, repaired.Computed);
+            (source.Tables, source.Computed, source.Views) = (repaired.Tables, repaired.Computed, repaired.Views);
             // The code was read with its old names in it. What the repair made of them is what the result must have.
             if (source.RepairedNames > 0)
                 foreach (var (key, row) in source.Objects)
@@ -159,7 +162,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
 
     public Task<Fingerprint> ReadSource(CancellationToken cancel, Func<WorkerRequest, WorkerRequest> change) =>
         Source<Fingerprint>(WorkerTask.Fingerprint, cancel, request =>
-            change(request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, OnlyWrongText = CanRepair, Threads = Readers }));
+            change(request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, OnlyWrongText = CanRepair, Threads = Readers, Views = ReadViews }));
 
     /// <param name="local">A file in the temporary folder, which needs no login.</param>
     public WorkerRequest Target(string database, bool local) => new(WorkerTask.Fingerprint, options.Target.Version, database,

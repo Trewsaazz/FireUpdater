@@ -19,6 +19,9 @@ internal sealed class Fingerprint
     /// <summary>Computed columns: calculated by the engine, not stored, so they are compared apart.</summary>
     public List<TableFingerprint> Computed { get; set; } = [];
 
+    /// <summary>What each view shows. Stored nowhere either, and only read when asked for.</summary>
+    public List<TableFingerprint> Views { get; set; } = [];
+
     public SortedDictionary<string, string> Generators { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>The counters behind identity columns, by "TABLE.COLUMN".</summary>
@@ -83,7 +86,10 @@ internal sealed class TableFingerprint
     /// <summary>The same for columns in an old Asian character set.</summary>
     public Dictionary<string, long> BrokenAsianText { get; set; } = [];
 
-    /// <summary>For the three above: the primary keys of the first rows, by column.</summary>
+    /// <summary>Columns that hold more than ASCII, but do not say in which character set.</summary>
+    public Dictionary<string, long> UndeclaredText { get; set; } = [];
+
+    /// <summary>For the first three above: the primary keys of the first rows, by column.</summary>
     public Dictionary<string, List<string>> WrongRows { get; set; } = [];
 
     /// <summary>With a character set to repair text in tables: values that were wrong, and that were right already.</summary>

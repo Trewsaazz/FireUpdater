@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using FireUpdater.Firebird;
 
 namespace FireUpdater.Workers;
@@ -8,11 +9,11 @@ namespace FireUpdater.Workers;
 /// form and never does this, so code that uses a word reserved since then keeps running but cannot be edited.
 /// Every attempt is rolled back.
 /// </summary>
-internal sealed class Compiler(WorkerRequest request, Action<string, long> progress)
+internal sealed partial class Compiler(WorkerRequest request, Action<string, long> progress)
 {
     private const string Probe = "FU$PROBE";
     private readonly List<CompileError> _errors = [];
-    private readonly List<string> _hidden = [];
+    private readonly List<string> _hidden = [], _timeText = [];
     private int _checked;
 
     public CompileResult Run()
@@ -69,14 +70,19 @@ internal sealed class Compiler(WorkerRequest request, Action<string, long> progr
         foreach (var (item, source, statement) in work)
         {
             if (string.IsNullOrWhiteSpace(source)) { _hidden.Add(item); continue; } // the vendor removed the source on purpose
+            if (TimeInText().IsMatch(source)) _timeText.Add(item);
             _checked++;
             progress(item, _checked);
             try { database.Execute(statement(source)); }
             catch (FirebirdException error) { _errors.Add(new CompileError(item, error.Message)); }
             database.Rollback();
         }
-        return new CompileResult(_errors, _hidden);
+        return new CompileResult(_errors, _hidden, _timeText);
     }
+
+    /// <summary>The time joined to text or cast to text. Assigned to a column or a variable it stays what it was.</summary>
+    [GeneratedRegex(@"\|\|\s*CURRENT_TIME(STAMP)?\b|\bCURRENT_TIME(STAMP)?\s*(\(\s*\d\s*\)\s*)?\|\||\bCAST\s*\(\s*CURRENT_TIME(STAMP)?\s*(\(\s*\d\s*\)\s*)?AS\s+(VAR)?CHAR", RegexOptions.IgnoreCase)]
+    private static partial Regex TimeInText();
 
     private static List<string?[]> Read(Database database, string sql)
     {
