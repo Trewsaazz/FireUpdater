@@ -7,8 +7,9 @@ It runs on 64-bit Windows. Firebird does not have to be installed.
 
 ## The quick way
 
-Double-click `fireupdater.exe`, or drag a database file onto it. It asks for the version, shows what it found, and
-asks before it starts.
+Double-click `fireupdater.exe`, or drag a database file onto it. It asks for the version and where the new database
+goes, shows what it found, and asks before it starts. It can also upgrade a folder or a database on a server, move the
+users of an old server, and find out why a program cannot sign in.
 
 The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fdb`. A report goes with it.
 
@@ -85,7 +86,8 @@ damaged index in the old database let them in. Correct the rows in the original 
 **"Transactions were prepared, but never finished."** A change over two databases at once was cut off halfway. The
 message says how to keep or undo it with the old Firebird's `gfix`.
 
-**A damaged table.** Repair is a decision for a person, because it can lose rows. Start with Firebird's own
+**"The database file is damaged",** or tables have rows that cannot be read. The message names every such table. Repair is
+a decision for a person, because it can lose rows. Look for an older backup first, or start with Firebird's own
 `gfix -validate` on a copy.
 
 **"Not identical."** The result is kept as `sales.fb50.not-identical.fdb` so that it can be examined. Do not use it.

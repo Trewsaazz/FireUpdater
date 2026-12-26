@@ -47,8 +47,12 @@ internal static class WorkerProcess
         }
         await process.WaitForExitAsync(CancellationToken.None);
         cancel.ThrowIfCancellationRequested();
+        if (failure is { Advice: not null }) throw new UserException(failure.Error!, failure.Advice);
         if (failure is not null)
-            throw failure.Advice is not null ? new UserException(failure.Error!, failure.Advice) : new FirebirdException(failure.Error!, failure.Code);
+        {
+            var error = new FirebirdException(failure.Error!, failure.Code);
+            throw error.IsDamage ? new UserException($"The database file is damaged: {error.Message}", FirebirdException.DamageAdvice) : error;
+        }
         if (!done) throw new UserException($"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).", ErrorLog.Write($"{request.Task}\n{await errors}"));
         return result!;
     }
@@ -78,17 +82,20 @@ internal static class WorkerProcess
             var result = WorkerTasks.Run(request, (step, rows) => Send(new WorkerMessage(step, rows)));
             Send(new WorkerMessage(Result: JsonSerializer.SerializeToElement(result)));
         }
-        catch (UserException error)
+        catch (Exception caught) when (Cause(caught) is UserException error)
         {
             Send(new WorkerMessage(Error: error.Message, Advice: error.Advice ?? ""));
         }
-        catch (FirebirdException error)
+        catch (Exception caught) when (Cause(caught) is FirebirdException error)
         {
             Send(new WorkerMessage(Error: error.Message, Code: error.Code));
         }
         // Every connection is closed by now. The 2.5 engine would still take three seconds to shut itself down.
         Process.GetCurrentProcess().Kill();
     }
+
+    /// <summary>Work on several connections at once wraps the error of one of them.</summary>
+    private static Exception? Cause(Exception error) => error is AggregateException ? error.InnerException : error;
 }
 
 internal static class FirebirdEnvironment

@@ -27,7 +27,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var result = new UpgradeResult { Source = _options.Source, Target = _options.Target.Version };
-        var output = _options.Output ?? DefaultOutput();
+        var output = _options.Output ?? DefaultOutput(_options);
         if (!checkOnly) RequireNewOutput(output);
         _options = _options with { Output = output };
 
@@ -75,10 +75,10 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
     }
 
-    private Location DefaultOutput()
+    public static Location DefaultOutput(UpgradeOptions options)
     {
-        var name = Path.GetFileNameWithoutExtension(_options.Source.DisplayName) + $".fb{_options.Target.Version.Replace(".", "")}.fdb";
-        return new Location(null, _options.Source.IsServer ? Path.GetFullPath(name) : Path.Combine(Path.GetDirectoryName(_options.Source.Path)!, name));
+        var name = Path.GetFileNameWithoutExtension(options.Source.DisplayName) + $".fb{options.Target.Version.Replace(".", "")}.fdb";
+        return new Location(null, options.Source.IsServer ? Path.GetFullPath(name) : Path.Combine(Path.GetDirectoryName(options.Source.Path)!, name));
     }
 
     private static void RequireNewOutput(Location output)
@@ -273,8 +273,8 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         result.Differences = result.Differences.Select(difference =>
         {
             var name = names.Find(name => difference.What == $"Table {name}");
-            if (name is null || !after.TryGetValue(name, out var now)) return difference;
-            var columns = before[name].ColumnHashes!.Where(column => now.ColumnHashes!.GetValueOrDefault(column.Key) != column.Value).Select(column => column.Key).ToList();
+            if (name is null || !before.TryGetValue(name, out var then) || !after.TryGetValue(name, out var now)) return difference;
+            var columns = then.ColumnHashes!.Where(column => now.ColumnHashes!.GetValueOrDefault(column.Key) != column.Value).Select(column => column.Key).ToList();
             return columns.Count == 0 ? difference : difference with { Detail = $"{difference.Detail}, in {string.Join(", ", columns)}" };
         }).ToList();
     }

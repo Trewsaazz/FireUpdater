@@ -1,0 +1,20 @@
+name: Weekly
+
+# Fails when Firebird has released a kit that FireUpdater does not have yet. GitHub then sends a mail.
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kits:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare with Firebird's releases
+        shell: pwsh
+        run: ./eng/check-kits.ps1

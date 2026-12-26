@@ -20,7 +20,11 @@ internal sealed class TestFolder : IDisposable, IProgressView
 
     public string File(string name) => System.IO.Path.Combine(Path, name);
 
-    public static string Hash(string file) => Convert.ToHexString(SHA256.HashData(System.IO.File.ReadAllBytes(file)));
+    public static string Hash(string file)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); // also while another program has it open
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
 
     public UpgradeOptions Options(string source, string target = "5.0") => new(Location.Parse(source), Engine.ForTarget(target));
 

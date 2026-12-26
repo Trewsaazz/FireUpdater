@@ -12,6 +12,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(ProblemKind.Blocks, LimboTitle(source.Limbo), source.Limbo.Select(id => $"transaction {id}").ToList(), LimboAdvice);
             return _problems;
         }
+        // The engine cannot read a table whose own name is wrong, and that is no damage.
+        if (source.UnreadableTables.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
+            Add(ProblemKind.Blocks, UnreadableTitle(source), Unreadable(source), "All other tables can be read. If the login has no permission for these, use the owner or SYSDBA. Otherwise the file is damaged. " + FirebirdException.DamageAdvice);
         CheckNames();
         CheckData();
         CheckNulls();
@@ -22,6 +25,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 "The table is upgraded, but its file is not part of the database. Copy the file to the new server and allow its folder in firebird.conf (ExternalFileAccess).");
         if (source.Dialect == 1)
             Add(ProblemKind.Attention, "This is a dialect 1 database", [], "It stays dialect 1, and everything in it keeps its meaning. New programs normally expect dialect 3.");
+        // What follows reads the tables again, or takes long, and nothing can be upgraded before this is settled.
+        if (source.UnreadableTables.Count > 0) return _problems;
         // The trial needs names it can store, and the keys need names the engine can read.
         if (_problems.Any(problem => problem.Question?.AboutNames == true) || source.TooLongNames.Count > 0) return _problems;
         await CheckCode(cancel);
@@ -31,6 +36,10 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         await CheckRules(cancel);
         return _problems;
     }
+
+    public static string UnreadableTitle(Fingerprint database) => $"{Words.Count(database.UnreadableTables.Count, "table has", "tables have")} rows that cannot be read";
+
+    public static List<string> Unreadable(Fingerprint database) => database.UnreadableTables.Select(table => $"{table.Key}: {table.Value}").ToList();
 
     public static string LimboTitle(List<long> transactions) => $"{Words.Count(transactions.Count, "transaction was", "transactions were")} prepared, but never finished";
 

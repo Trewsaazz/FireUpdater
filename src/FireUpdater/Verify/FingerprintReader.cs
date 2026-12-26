@@ -142,7 +142,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 }
                 var stored = table.Fields.Where(field => !field.Computed).ToList();
                 var computed = table.Fields.Where(field => field.Computed).ToList();
-                if (stored.Count > 0) Store(_result.Tables, ReadTable(hasher, table, stored));
+                if (stored.Count > 0 && !TryReadTable(database, hasher, table, stored)) continue;
                 if (computed.Count > 0) Store(_result.Computed, ReadComputed(hasher, table, computed));
             }
         }
@@ -190,12 +190,22 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         catch (FirebirdException error) { return new TableFingerprint { Name = table.Name, Error = error.Message }; }
     }
 
-    private TableFingerprint ReadTable(RowHasher hasher, Table table, List<Field> fields)
+    /// <summary>One damaged table does not stop the others from being read, so that all of them can be told at once.</summary>
+    private bool TryReadTable(Database database, RowHasher hasher, Table table, List<Field> fields)
     {
-        try { return ReadRows(hasher, table, fields); }
+        try
+        {
+            var read = ReadRows(hasher, table, fields);
+            lock (_result) _result.Tables.Add(read);
+            return true;
+        }
         catch (FirebirdException error)
         {
-            throw new FirebirdException($"Table {table.Name} cannot be read.{Environment.NewLine}{error.Message}", error.Code);
+            // A lost connection is no damage, and says nothing about the next table.
+            try { database.Scalar("select 1 from rdb$database"); }
+            catch (FirebirdException) { throw new FirebirdException($"Table {table.Name} cannot be read.{Environment.NewLine}{error.Message}", error.Code); }
+            lock (_result) _result.UnreadableTables[table.Name] = error.Message.ReplaceLineEndings(" ");
+            return false;
         }
     }
 

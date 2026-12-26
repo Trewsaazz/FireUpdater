@@ -10,6 +10,19 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     public int Code => code;
 
     /// <summary>
+    /// The engine has many words for a damaged file. A page without sense can look encrypted, though files that are were
+    /// refused by their header, and a character set that every database has can be missing. The numbers are those of iberror.h.
+    /// </summary>
+    public bool IsDamage => code is 335544325 or 335544333 or 335544335 or 335544346 or 335544403 or 335544405 or 335544649 or 335544650 or 335545039 or 335545043 or 335545270;
+
+    /// <summary>The same in what gbak prints, which is always English.</summary>
+    public static bool TellsDamage(string message) =>
+        message.Contains("appears corrupt", StringComparison.Ordinal) || message.Contains("appears encrypted", StringComparison.Ordinal) || message.Contains("consistency check", StringComparison.Ordinal);
+
+    public const string DamageAdvice = "Only a person can decide what to do about a damaged file, because a repair can lose rows: go back to an older backup, or repair a copy with the old Firebird's gfix -validate -full and gfix -mend, "
+        + "and compare what is left.";
+
+    /// <summary>
     /// A virus scanner, or the engine of a process that has just ended, can hold a file for a moment. Matches
     /// Firebird's own words only, because Windows adds its part in the user's language.
     /// </summary>

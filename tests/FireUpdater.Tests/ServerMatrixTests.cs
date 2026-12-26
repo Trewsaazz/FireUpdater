@@ -41,7 +41,7 @@ public sealed class ServerMatrixTests : IDisposable
                     Assert.True(result.Verified, UpgradeTests.Describe(result));
                     Assert.Equal(output, result.Output);
                 }
-                catch (Exception error) when (error is not OperationCanceledException) { lock (failures) failures.Add($"{pair.From} to {pair.To}, {pair.Way}: {error.Message}"); }
+                catch (Exception error) when (error is not OperationCanceledException) { lock (failures) failures.Add($"{pair.From} to {pair.To}, {pair.Way}: {error.Message} {(error as UserException)?.Advice}"); }
             });
             Assert.True(failures.Count == 0, string.Join("\n\n", failures));
         }

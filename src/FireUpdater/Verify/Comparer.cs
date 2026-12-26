@@ -24,6 +24,7 @@ internal static class Comparer
         void Add(Severity severity, string what, string detail) => differences.Add(new Difference(severity, what, detail));
 
         if (source.Dialect != target.Dialect) Add(Severity.Error, "SQL dialect", $"{source.Dialect} became {target.Dialect}");
+        foreach (var (table, reason) in source.UnreadableTables.Concat(target.UnreadableTables)) Add(Severity.Error, $"Table {table}", $"cannot be read: {reason}");
         CompareTables("Table", source.Tables, target.Tables, Severity.Error, Add);
         CompareTables("Computed columns of", source.Computed, target.Computed, Severity.Warning, Add);
         if (source.Views.Count > 0 && target.Views.Count > 0) CompareTables("View", source.Views, target.Views, Severity.Warning, Add);

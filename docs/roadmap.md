@@ -332,7 +332,7 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 - [ ] **9.4** Kill the program, a worker or `gbak` at every step (done), and fill the disk at every step (open)
 - [ ] **9.5** Databases of 10 GB every week, and one of 100 GB or more before each release
 - [ ] **9.6** Windows 10, 11 and Server 2016 to 2025, in several languages, beside other Firebird installations
-- [ ] **9.7** The guided screen from start to end. Today only the cleaning of a dropped path is tested
+- [x] **9.7** The guided screen from start to end, in a real console (`PseudoTerminal`)
 
 **Done when** every box in the test plan is ticked, or says why it cannot be tested.
 
@@ -356,8 +356,8 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
       larger numbers, which old client programs may not understand. The check lists code that makes text out of the time,
       which now ends with the zone, and the report mentions the `DataTypeCompatibility` setting
 - [ ] **10.9 Databases split over several files,** without needing their server
-- [ ] **10.10 Damaged databases:** list every table that can and cannot be read, not only the first. Repair stays a
-      person's decision
+- [x] **10.10 Damaged databases:** list every table that cannot be read, not only the first, and explain the engine's
+      many words for damage. Repair stays a person's decision
 
 **Done when** each has a fixture that upgrades and verifies, or stops with a message that says what to do.
 
@@ -379,7 +379,7 @@ computer without starting over.
 
 ### Phase 12: Seamless (L)
 
-- [ ] **12.1** The guided screen can do what the command line can: choose where the result and the temporary files go,
+- [x] **12.1** The guided screen can do what the command line can: choose where the result and the temporary files go,
       create the result on a server, and move users
 - [x] **12.2** A folder run asks its questions first, all together, and then runs alone. It ends with one report for the
       whole folder
@@ -400,8 +400,10 @@ help.
 
 - [x] **13.1 A licence:** MIT, so that everyone may use, change and share it
 - [ ] **13.2** Signing and winget (open in Phase 7), so that Windows does not warn
-- [ ] **13.3** A release made by CI from a tag, with SHA-256 hashes and release notes
-- [ ] **13.4** A weekly job that reports a new Firebird release, so that a kit is never out of date for long
+- [ ] **13.3** A release made by CI from a tag, with SHA-256 hashes and release notes. The job is written, and makes a draft
+      that a person publishes. It has not run yet
+- [ ] **13.4** A weekly job that reports a new Firebird release, so that a kit is never out of date for long.
+      `eng/check-kits.ps1` does it; the job has not run yet
 - [ ] **13.5** `fireupdater support` makes a file for a bug report: versions, steps and messages, and never rows,
       passwords or names without asking
 - [ ] **13.6** A public list of what has been upgraded and verified: versions, sizes, and where it did not work

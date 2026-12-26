@@ -75,6 +75,25 @@ public sealed class InterruptionTests : IDisposable
         Assert.Equal(["fb21-employee.fdb"], _folder.Contents);
     }
 
+    /// <summary>Some checks use several connections at once, where .NET wraps the error of one in another.</summary>
+    [Fact]
+    public async Task A_connection_that_is_refused_later_is_told_with_its_reason()
+    {
+        await _folder.Sql("2.5", _folder.File("a.fdb"), """
+            create table t (id integer not null primary key);
+            create generator connections;
+            create exception full_up 'no more connections';
+            set term ^;
+            create trigger only_one on connect as begin if (gen_id(connections, 1) > 1) then exception full_up; end^
+            set term ;^
+            """, create: "");
+        // Not the owner, for whom connections skip such triggers.
+        var request = new WorkerRequest(WorkerTask.BrokenKeys, "2.5", _folder.File("a.fdb"), "JOE") { Threads = 2 };
+
+        var error = await Assert.ThrowsAsync<FirebirdException>(() => WorkerProcess.Run<List<BrokenKey>>(request, _folder.Path, null, TestFolder.Cancel));
+        Assert.Contains("no more connections", error.Message);
+    }
+
     [Fact]
     public void A_folder_in_use_or_of_somebody_else_is_never_removed()
     {

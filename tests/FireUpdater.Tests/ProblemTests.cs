@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace FireUpdater.Tests;
 
 /// <summary>Old databases that a plain gbak upgrade fails on, or silently leaves half working.</summary>
@@ -581,23 +583,34 @@ public sealed class ProblemTests : IDisposable
         var result = await _folder.Upgrade(_folder.Options(source));
 
         Assert.True(result.Verified, UpgradeTests.Describe(result));
-        Assert.Contains(result.Problems, problem => problem.Items.Contains("LOG"));
+        Assert.Contains(result.Problems, problem => problem.Items.Contains(@"LOG: C:\LOG.TXT", StringComparer.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public async Task A_damaged_page_stops_the_upgrade_and_names_the_table()
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    public async Task Every_damaged_table_is_named_and_stops_the_upgrade(string version)
     {
         var source = _folder.File("source.fdb");
-        await _folder.Sql("2.5", source, "create table damaged (id integer, name varchar(200)); insert into damaged values (1, 'FINDTHISROW');", create: "page_size 4096");
+        await _folder.Sql(version, source, """
+            create table broken_rows (id integer, name varchar(200)); create table broken_blob (id integer, note blob); create table healthy (id integer);
+            commit;
+            insert into broken_rows values (1, 'FINDTHISROW');
+            insert into broken_blob values (1, 'FINDTHISBLOB' || rpad('', 6000, 'x'));
+            insert into healthy values (1);
+            """, create: "page_size 4096");
         var bytes = await File.ReadAllBytesAsync(source, TestFolder.Cancel);
-        var page = bytes.AsSpan().LastIndexOf("FINDTHISROW"u8) / 4096 * 4096;
-        bytes.AsSpan(page, 4096).Fill(0xEE);
+        foreach (var text in new[] { "FINDTHISROW", "FINDTHISBLOB" })
+            bytes.AsSpan(bytes.AsSpan().LastIndexOf(Encoding.ASCII.GetBytes(text)) / 4096 * 4096, 4096).Fill(0xEE);
         await File.WriteAllBytesAsync(source, bytes, TestFolder.Cancel);
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => _folder.Upgrade(_folder.Options(source)));
+        var result = await _folder.Upgrade(_folder.Options(source));
 
-        Assert.Contains("DAMAGED", error.Message);
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal(["BROKEN_BLOB", "BROKEN_ROWS"], problem.Items.Select(item => item.Split(':')[0]));
+        Assert.Null(result.Output);
         Assert.Equal(["source.fdb"], _folder.Contents.Select(name => name.ToLowerInvariant()));
+        var error = await Assert.ThrowsAsync<UserException>(() => Verifier.Run(Location.Parse(source), Location.Parse(source), _folder.Options(source), _folder, TestFolder.Cancel));
+        Assert.Contains("2 tables", error.Message);
     }
 
     internal static void Patch(string file, ReadOnlySpan<byte> find, string latin1)

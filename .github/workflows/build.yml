@@ -46,3 +46,28 @@ jobs:
           name: FireUpdater-win-x64
           path: artifacts/*.zip
           if-no-files-found: error
+
+  # A tag such as v1.1.0 makes a draft release of what was built and tested above. A person publishes it.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: FireUpdater-win-x64
+
+      - name: Draft the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $zip = "FireUpdater-$($env:TAG.Substring(1))-win-x64.zip"
+          if (-not (Test-Path $zip)) { throw "$zip was not built. The tag and the Version in FireUpdater.csproj have to be the same." }
+          "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())  $zip" | Set-Content "$zip.sha256" -Encoding ascii
+          gh release create $env:TAG $zip "$zip.sha256" --draft --verify-tag --title "FireUpdater $($env:TAG.Substring(1))" --generate-notes
+          exit $LASTEXITCODE

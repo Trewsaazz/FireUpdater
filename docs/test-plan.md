@@ -124,12 +124,12 @@ from 2.0 are refused, as they should be.
 
 - [x] NULL in a NOT NULL column, with the rows named
 - [x] Duplicates in a unique index are never called identical
-- [x] A damaged data page stops the run and names the table
+- [x] Damaged data and blob pages stop the run, and every such table is named (10.10)
 - [x] Dialect 1, read-only, and left in shutdown
 - [x] Refused with a reason: shadow files, locked for nbackup, encrypted, split over files, older than 2.0
 - [x] Duplicate keys and broken foreign keys, with the rows named by `check` (8.6)
-- [ ] Rows that break a check or the rule of a domain (10.6)
-- [ ] Each type of page damaged: header, pointer, index, blob, transactions, generators
+- [x] Rows that break a check or the rule of a domain (10.6)
+- [x] Each type of page damaged, at random: pointer, data, index, blob, transactions, generators. The header is below
 - [ ] A file cut short, with zeros at the end, or with random bytes changed. It never hangs, crashes or says "identical"
 - [ ] A header with impossible values. The header is read by our own code, so try thousands of random ones
 - [x] A transaction in limbo (8.20)
@@ -161,7 +161,8 @@ be found.
 
 - [x] A generator in `tests/` that makes any structure, data and code from one number, so that a failure can be repeated
       (`RandomDatabase`). For 2.0, 2.5, 3.0 and 4.0, with names and text in random character sets
-- [ ] The same with random damage
+- [x] Random pages of sample databases damaged: a run stops with advice, or everything is there. 330 pages tried once, 6
+      for each version with every run
 - [ ] Compared with plain `gbak` on clean databases: both results must be the same
 - [ ] 200 new ones every night: the job is written and has not run yet. One that fails is made as small as possible and becomes a fixture
 
@@ -232,8 +233,9 @@ be found.
 - [ ] A folder with 1,000 databases
 - [x] A folder asks everything first, and saying no creates nothing (12.2); databases are found by content (12.8)
 - [x] JSON for other programs: every line can be read, with questions, errors and folders (12.3)
-- [ ] The guided screen from start to end, for a file, a folder and a server, with each answer and each wrong answer
-- [ ] Windows of 40, 80 and 200 columns, without Unicode, without colour, and with a screen reader
+- [x] The guided screen from start to end, for a file, a folder and a server, with wrong answers, "no" and Ctrl+C (9.7)
+- [x] Windows of 40, 80 and 200 columns (9.7)
+- [ ] Without Unicode, without colour, and with a screen reader
 - [ ] Every command and option in the user guide is run as it is written there
 - [ ] Every message of the program appears in a test, and says what happened, where, and what to do
 - [ ] The JSON report keeps its form between versions, because scripts read it

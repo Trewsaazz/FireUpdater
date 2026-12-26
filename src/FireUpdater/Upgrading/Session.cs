@@ -160,14 +160,15 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         try
         {
             var repaired = await ReadSource(cancel, request => request);
-            (source.Tables, source.Computed, source.Views) = (repaired.Tables, repaired.Computed, repaired.Views);
+            (source.Tables, source.Computed, source.Views, source.UnreadableTables) = (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables);
+            source.RowsAreMissing = !isRepairable && repaired.UnreadableTables.Count > 0;
             // The code was read with its old names in it. What the repair made of them is what the result must have.
             if (source.RepairedNames > 0)
                 foreach (var (key, row) in source.Objects)
                     if (repaired.Objects.TryGetValue(key, out var after))
                         foreach (var column in source.CodeColumns.Where(row.ContainsKey))
                             if (after.TryGetValue(column, out var code)) row[column] = code;
-            var damage = !isRepairable ? [] : Comparer.Compare(source, repaired, []).Where(difference => difference.Severity == Severity.Error).ToList();
+            var damage = !isRepairable || repaired.UnreadableTables.Count > 0 ? [] : Comparer.Compare(source, repaired, []).Where(difference => difference.Severity == Severity.Error).ToList();
             if (damage.Count > 0)
                 throw new UserException("The names in this database could not be corrected without changing something else.", string.Join(Environment.NewLine, damage.Take(20).Select(difference => $"{difference.What}: {difference.Detail}")));
         }
@@ -241,7 +242,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
                 follow(line);
             }),
             work.Folder, (from, to) => LegacyFunctions.CallBuiltIns(from, to, adapted), cancel, beforeRetry: () => { if (!isServer) File.Delete(work.File(database)); });
-        if (written is { ExitCode: not 0 }) throw new UserException("Firebird could not back up the database.", string.Join(Environment.NewLine, written.Problems.Take(20)));
+        if (written is { ExitCode: not 0 })
+            throw new UserException("Firebird could not back up the database.", string.Join(Environment.NewLine, [.. written.Problems.Take(20), .. written.Problems.Any(FirebirdException.TellsDamage) ? [FirebirdException.DamageAdvice] : Array.Empty<string>()]));
         // 2 means that the data is in, but an index could not be built.
         return new ConvertResult(restored.ExitCode is 0 or 2, restored.ExitCode == 2, restored.Problems.Take(50).ToList());
     }
