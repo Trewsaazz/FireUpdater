@@ -4,7 +4,7 @@ namespace FireUpdater.Upgrading;
 internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressView view)
 {
     /// <summary>More readers than this gain nothing on ordinary disks.</summary>
-    private static readonly int Readers = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
+    public static readonly int Readers = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
 
     public WorkArea Work => work;
 

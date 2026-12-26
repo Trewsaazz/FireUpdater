@@ -1,27 +1,114 @@
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+
 namespace FireUpdater.Upgrading;
 
 /// <summary>A private folder for temporary files, removed at the end whatever happens.</summary>
-internal sealed class WorkArea : IDisposable
+internal sealed partial class WorkArea : IDisposable
 {
-    public WorkArea(string parent)
+    /// <param name="forFirebird">False for a folder in which no Firebird program works.</param>
+    public WorkArea(string parent, bool forFirebird = true)
     {
         if (!Directory.Exists(parent)) throw new UserException($"There is no folder {parent}.");
-        AnsiPath.Encode(parent);
-        try { Folder = Directory.CreateDirectory(Path.Combine(parent, $"fireupdater-{Guid.NewGuid():N}"[..20])).FullName; }
+        if (forFirebird && !IsUsable(parent))
+            throw new UserException($"Firebird cannot work in {parent}.", "Use --work with a folder on a disk of this computer, with a short name and plain letters.");
+        var folder = new DirectoryInfo(Path.Combine(parent, $"fireupdater-{Guid.NewGuid():N}"[..20]));
+        try
+        {
+            if (parent == Shared) folder.Create(OnlyThisUser());
+            else folder.Create();
+            Folder = folder.FullName;
+        }
         catch (UnauthorizedAccessException) { throw new UserException($"There is no permission to write in {parent}.", "Choose another folder with --out or --work."); }
     }
 
     public string Folder { get; }
 
+    /// <summary>Firebird keeps paths in 255 bytes, and the names of the files in the folder have to fit too.</summary>
+    private const int LongestFolder = 200;
+
+    /// <summary>Firebird takes a network path for the name of a server and tries to sign in there.</summary>
+    public static bool IsUsable(string folder) => folder.Length <= LongestFolder && AnsiPath.TryEncode(folder) is not null && !folder.StartsWith(@"\\", StringComparison.Ordinal)
+        && !(Path.GetPathRoot(folder) is { Length: 3 } root && new DriveInfo(root).DriveType == DriveType.Network);
+
+    /// <summary>The user's temporary folder, or the one all users share when their name has letters Firebird cannot use.</summary>
+    public static string Temp => IsUsable(Path.GetTempPath()) ? Path.GetTempPath() : Shared;
+
+    private static readonly string Shared = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+
+    /// <summary>Other users of the computer can read what is in the shared folder, unless told otherwise.</summary>
+    private static DirectorySecurity OnlyThisUser()
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        return security;
+    }
+
+    [LibraryImport("kernel32", EntryPoint = "GetVolumePathNameW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetVolumePathName(string path, [Out] char[] volume, uint size);
+
+    [LibraryImport("kernel32", EntryPoint = "GetDiskFreeSpaceExW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetDiskFreeSpaceEx(string folder, out ulong available, nint total, nint free);
+
+    /// <summary>The disk, network share or mounted folder a path is on.</summary>
+    private static string Volume(string path)
+    {
+        var volume = new char[Math.Max(260, path.Length + 2)];
+        return GetVolumePathName(path, volume, (uint)volume.Length) ? new string(volume, 0, Array.IndexOf(volume, '\0')) : Path.GetPathRoot(path)!;
+    }
+
+    public bool IsOnSameDisk(string folder) => string.Equals(Volume(Folder), Volume(folder), StringComparison.OrdinalIgnoreCase);
+
     public string File(string name) => Path.Combine(Folder, name);
 
     /// <summary>Stops before anything is written when the disk cannot hold the temporary files and the result.</summary>
-    public void RequireSpace(long bytes)
+    public void RequireSpace(long bytes) => RequireSpace(Folder, bytes, "--work");
+
+    /// <param name="option">Chooses another disk.</param>
+    public static void RequireSpace(string folder, long bytes, string option)
     {
-        var drive = new DriveInfo(Path.GetPathRoot(Folder)!);
-        if (drive.AvailableFreeSpace < bytes)
-            throw new UserException($"Not enough free space on {drive.Name}: this needs about {Words.Size(bytes)}, and {Words.Size(drive.AvailableFreeSpace)} is free.",
-                "Free some space, or use --work with a folder on another disk.");
+        // Asks for the folder, not the disk: it may be a network share, or have a quota.
+        if (GetDiskFreeSpaceEx(folder, out var free, 0, 0) && free < (ulong)bytes)
+            throw new UserException($"Not enough free space on {Volume(folder)}: this needs about {Words.Size(bytes)}, and {Words.Size((long)free)} is free.",
+                $"Free some space, or use {option} with a folder on another disk.");
+    }
+
+    /// <summary>
+    /// Gives a finished file its final name. That name must never belong to half a file, also when the power fails, so a
+    /// file from elsewhere is copied there under a temporary name and compared first. From the same disk it could be moved,
+    /// but it would keep the permissions of the folder it came from.
+    /// </summary>
+    public async Task Publish(string file, string final, CancellationToken cancel)
+    {
+        if (string.Equals(Path.GetDirectoryName(Folder), Path.GetDirectoryName(final), StringComparison.OrdinalIgnoreCase))
+        {
+            using (var written = new FileStream(file, FileMode.Open, FileAccess.ReadWrite)) written.Flush(flushToDisk: true);
+            System.IO.File.Move(file, final);
+            return;
+        }
+        // Room for the copy.
+        foreach (var other in Directory.EnumerateFiles(Folder).Where(other => !string.Equals(other, file, StringComparison.OrdinalIgnoreCase))) System.IO.File.Delete(other);
+        using var beside = new WorkArea(Path.GetDirectoryName(final)!, forFirebird: false);
+        var copy = beside.File("result");
+        await using (var from = System.IO.File.OpenRead(file))
+        await using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
+        {
+            await from.CopyToAsync(to, 4 << 20, cancel);
+            to.Flush(flushToDisk: true);
+        }
+        if (await Hash(file) != await Hash(copy)) throw new UserException($"The copy in {Path.GetDirectoryName(final)} is not the same as the file it was made from.", "The disk or the network may be damaged. Choose another folder with --out.");
+        System.IO.File.Move(copy, final);
+
+        async Task<string> Hash(string path)
+        {
+            await using var stream = System.IO.File.OpenRead(path);
+            return Convert.ToHexString(await SHA256.HashDataAsync(stream, cancel));
+        }
     }
 
     /// <summary>Copies a database in, marked read-only so that no engine writes to it. The original is only read.</summary>

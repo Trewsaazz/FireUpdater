@@ -37,7 +37,11 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         var raw = At(18);
         var major = raw & 0x7FFF;
         if (pageSize is not (1024 or 2048 or 4096 or 8192 or 16384 or 32768)) throw NotADatabase(path);
-        if ((raw & 0x8000) == 0 || major < 11)
+        // Firebird marks its files since 2.0, where InterBase went its own way.
+        if ((raw & 0x8000) == 0 && major >= 11)
+            throw new UserException($"{Path.GetFileName(path)} is an InterBase database (on-disk structure {major}), not a Firebird one.",
+                "No Firebird can open it. Its data has to be copied with a program that connects to both.");
+        if (major < 11)
             throw new UserException($"{Path.GetFileName(path)} is older than Firebird 2.0 (on-disk structure {major}).",
                 "Upgrade it to Firebird 2.5 first: back it up with its own gbak and restore with 2.5.");
         if (major > 13)

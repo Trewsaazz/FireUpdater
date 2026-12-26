@@ -114,6 +114,31 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains(why == "newer or older" ? "older than Firebird 2.0" : why, error.Message);
     }
 
+    [Theory]
+    [InlineData(12), InlineData(15), InlineData(18)]
+    public void An_InterBase_file_is_called_by_its_name(int structure)
+    {
+        var file = _folder.Fixture("fb20-clean");
+        var bytes = File.ReadAllBytes(file);
+        (bytes[18], bytes[19]) = ((byte)structure, 0);
+        File.WriteAllBytes(file, bytes);
+
+        Assert.Contains("InterBase", Assert.Throws<UserException>(() => HeaderPage.Read(file)).Message);
+    }
+
+    [Fact]
+    public async Task Without_a_report_the_screen_shows_everything()
+    {
+        await _folder.Sql("2.5", _folder.File("s.fdb"), string.Concat(Enumerable.Range(1, 12).Select(i => $"create table ext{i} external file 'C:\\x{i}.txt' (a char(5));\n")), create: "");
+
+        var (code, output) = await Run("check", "s.fdb");
+
+        Assert.Equal(ExitCodes.Done, code);
+        Assert.Contains("EXT12", output);
+        Assert.All(Enumerable.Range(1, 12), i => Assert.Contains($"EXT{i}", output));
+        Assert.DoesNotContain("listed in the report", output);
+    }
+
     [Fact]
     public async Task An_encrypted_or_split_database_is_refused()
     {
@@ -144,11 +169,11 @@ public sealed class ProgramTests : IDisposable
     [Fact]
     public void Names_in_a_report_cannot_run_as_code()
     {
-        var result = new UpgradeResult { Source = new Location(null, @"C:\x.fdb"), Target = "5.0" };
+        var result = new UpgradeResult { Source = new Location(null, @"C:\x.fdb"), Target = "5.0", Output = new Location(null, _folder.File("r.fdb")) };
         result.Problems.Add(new Problem(ProblemKind.Attention, "<script>alert(1)</script>", ["<img src=x onerror=alert(2)>"], "a & b"));
         result.TableRows.Add(new TableRows("<b>T</b>", 1, true));
 
-        var page = File.ReadAllText(Report.Write(result, _folder.File("r")));
+        var page = File.ReadAllText(Report.Write(result));
 
         Assert.DoesNotContain("<script", page);
         Assert.DoesNotContain("<img", page);
@@ -162,6 +187,8 @@ public sealed class ProgramTests : IDisposable
     [InlineData("srv:alias", "srv", "alias")]
     [InlineData("inet://srv:3051/C:/x.fdb", "srv/3051", "C:/x.fdb")]
     [InlineData("[::1]/3051:alias", "[::1]/3051", "alias")]
+    [InlineData(@"\\?\C:\data\x.fdb", null, @"C:\data\x.fdb")]
+    [InlineData(@"\\?\UNC\srv\share\x.fdb", null, @"\\srv\share\x.fdb")]
     public void Locations_are_understood(string text, string? host, string path) => Assert.Equal(new Location(host, path), Location.Parse(text));
 
     [Theory]

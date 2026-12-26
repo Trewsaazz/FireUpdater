@@ -10,12 +10,23 @@ internal static class Report
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() }, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>Writes NAME.report.html and NAME.report.json, and returns the first.</summary>
-    public static string Write(UpgradeResult result, string withoutExtension)
+    /// <summary>Writes NAME.report.html and NAME.report.json next to the result, and returns the first.</summary>
+    public static string Write(UpgradeResult result)
     {
-        var page = withoutExtension + ".report.html";
+        var name = result.Output is { IsServer: false } file ? Path.ChangeExtension(file.Path, null) : Path.GetFullPath(Path.GetFileNameWithoutExtension(result.Output!.DisplayName));
+        try { return Write(result, name); }
+        // The upgrade itself is done by now, so its report is worth another try.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Write(result, Path.Combine(Path.GetTempPath(), Path.GetFileName(name))); }
+    }
+
+    private static string Write(UpgradeResult result, string name)
+    {
+        // The report of an earlier upgrade is not ours to replace.
+        var free = name;
+        for (var number = 2; File.Exists(free + ".report.html") || File.Exists(free + ".report.json"); number++) free = $"{name}-{number}";
+        var page = free + ".report.html";
         File.WriteAllText(page, Html(result), new UTF8Encoding(false));
-        File.WriteAllText(withoutExtension + ".report.json", JsonSerializer.Serialize(new
+        File.WriteAllText(free + ".report.json", JsonSerializer.Serialize(new
         {
             source = result.Source.ToString(), sourceVersion = result.SourceVersion, target = result.Target, output = result.Output?.ToString(), verified = result.Verified,
             started = result.Started, seconds = Math.Round(result.Duration.TotalSeconds, 1), tables = result.Tables, rows = result.Rows,

@@ -73,14 +73,15 @@ from 2.0 are refused, as they should be.
 - [x] A name that is too long once corrected
 - [ ] Each of the 42 character sets the program offers, with every byte it has, as names and as data
 - [ ] Every Firebird character set as a column, with each of its collations
-- [ ] Malformed text in SJIS_0208, EUCJ_0208, KSC_5601, BIG_5 and GB_2312 (8.9)
+- [x] Malformed text in SJIS_0208, EUCJ_0208, KSC_5601, BIG_5 and GB_2312: every pair of bytes, against the engine (8.9)
 - [ ] Text in two old character sets in one database, one table, and one column (10.4)
 - [ ] Accented text in columns of character set NONE (10.5)
 - [ ] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
 - [ ] Malformed text in arrays, defaults, exception messages and the source of views
 - [ ] Letters of four bytes, combined letters, and text from right to left
-- [ ] A repair of a million values, with a limit on memory (8.16)
+- [x] A repair of 20,000 values, while they are read (8.16)
+- [ ] A repair of a million values, with a limit on memory
 
 ## 4. Structure
 
@@ -94,7 +95,7 @@ from 2.0 are refused, as they should be.
 - [ ] Keys that refer to their own table or to each other, procedures that call each other, views on views and procedures
 - [ ] Every kind of permission, for every kind of object and holder. One on a system table is covered (8.4)
 - [x] What 4.0 added: publication, SQL SECURITY, rights of the system for roles, default roles, identity ALWAYS
-- [ ] Mappings, blob filters and external routines (8.19)
+- [x] A mapping, a blob filter and an external function (8.19)
 - [x] Names with spaces, quotes, dots and `|`, in lower case, that differ only in case, and of more than 31 letters
 - [ ] Names with line ends, and with letters of every script
 - [x] A table whose name begins with `RDB$` (8.3), and code without source (8.2)
@@ -124,13 +125,15 @@ from 2.0 are refused, as they should be.
 - [x] A damaged data page stops the run and names the table
 - [x] Dialect 1, read-only, and left in shutdown
 - [x] Refused with a reason: shadow files, locked for nbackup, encrypted, split over files, older than 2.0
-- [ ] Duplicate keys and broken foreign keys, with the rows named by `check` (8.6)
+- [x] Duplicate keys and broken foreign keys, with the rows named by `check` (8.6)
 - [ ] Rows that break a check or the rule of a domain (10.6)
 - [ ] Each type of page damaged: header, pointer, index, blob, transactions, generators
 - [ ] A file cut short, with zeros at the end, or with random bytes changed. It never hangs, crashes or says "identical"
 - [ ] A header with impossible values. The header is read by our own code, so try thousands of random ones
-- [ ] Transactions in limbo (8.20), and a database whose server crashed in the middle of work
-- [ ] InterBase 6 to 2020 and Firebird 1.x: refused by the right name (8.21), later upgraded (10.2)
+- [x] A transaction in limbo (8.20)
+- [ ] A database whose server crashed in the middle of work
+- [x] InterBase refused by its name (8.21)
+- [ ] InterBase 6 and Firebird 1.x upgraded (10.2)
 - [x] A database that has a shadow, whose file is there or gone, also when names are repaired
 - [ ] A shadow that is in use
 - [ ] A backup file with the name of a database, and the other way round
@@ -173,15 +176,18 @@ be found.
 
 - [x] A file in use is refused, and one that a virus scanner holds for a moment is waited for
 - [x] Names with accents, spaces, quotes and `&`; an existing result is never replaced; pages of 1 to 16 KB
-- [ ] Names in other scripts and with emoji, also for the folder, the work folder and the result
-- [ ] Paths of 200 to 300 characters (8.12), network folders and mapped drives (8.11), `\\?\` paths
+- [x] Names in other scripts, also for the folder and the result; paths of 230 and 300 characters (8.12); a network
+      folder (8.11); `\\?\` paths
+- [ ] Mapped drives, and names with emoji
 - [ ] The source on a read-only disk or without permission, and a result where writing is not allowed
-- [ ] `--work` on another disk (8.8), on a disk mounted as a folder, and with a disk quota
+- [x] `--work` on another disk (8.8)
+- [ ] `--work` on a disk mounted as a folder, and with a disk quota
 - [ ] Links, OneDrive files that are not downloaded, and compressed or encrypted folders
 - [ ] FAT32, exFAT and ReFS, and an external disk
 - [ ] Two runs at once: on the same source, to the same result, in the same folder
 - [ ] Beside running Firebird 2.5, 3.0, 4.0 and 5.0 servers, and with `FIREBIRD` and `ISC_*` variables set
-- [ ] An antivirus that removes `gbak.exe` (8.15), and Windows' protection of folders against ransomware
+- [x] An antivirus that removed `gbak.exe` or the engine (8.15)
+- [ ] Windows' protection of folders against ransomware
 
 ## 11. Servers
 
@@ -190,7 +196,8 @@ be found.
 - [x] Wrong password and wrong version are explained; a user who does not own the database can compare it
 - [ ] From 2.1, 3.0 and 4.0, and to 3.0 and 4.0
 - [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
-- [ ] Every combination of login method and encryption, and passwords with letters from other scripts (8.17)
+- [x] A password with letters outside Western Europe (8.17)
+- [ ] Every combination of login method and encryption
 - [ ] Without SYSDBA: as owner, with RDB$ADMIN, and with too few rights
 - [ ] By alias, IPv6, name and another port. Behind a firewall, and with a server that does not answer
 - [ ] A connection that breaks in each step, and one that is slow
@@ -212,7 +219,8 @@ be found.
 - [x] Exit codes, the report as page and JSON, no colour codes in files, no question in a script
 - [x] A folder goes on after a refused database, and skips what is done
 - [x] Names in a report cannot run as code
-- [ ] A folder with an unreadable file, results of other versions, leftovers (8.13, 8.14), and 1,000 databases
+- [x] A folder with an unreadable file, results of other versions, leftovers (8.13, 8.14)
+- [ ] A folder with 1,000 databases
 - [ ] The guided screen from start to end, for a file, a folder and a server, with each answer and each wrong answer
 - [ ] Windows of 40, 80 and 200 columns, without Unicode, without colour, and with a screen reader
 - [ ] Every command and option in the user guide is run as it is written there

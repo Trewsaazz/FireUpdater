@@ -34,8 +34,8 @@ internal sealed unsafe class Database : IDisposable
         _sqlEncoding = charset == "NONE" ? Encoding.Latin1 : Encoding.UTF8;
         var dpb = new List<byte> { 1 };
         void Add(byte tag, byte[] value) { dpb.Add(tag); dpb.Add((byte)value.Length); dpb.AddRange(value); }
-        Add(28, Encoding.Latin1.GetBytes(string.IsNullOrEmpty(user) ? "SYSDBA" : user));
-        if (!string.IsNullOrEmpty(password)) Add(29, Encoding.Latin1.GetBytes(password));
+        Add(28, AnsiPath.EncodeLogin(string.IsNullOrEmpty(user) ? "SYSDBA" : user));
+        if (!string.IsNullOrEmpty(password)) Add(29, AnsiPath.EncodeLogin(password));
         Add(48, Encoding.ASCII.GetBytes(charset));
         // Skip database triggers: one that logs every connection would write to a source on a server, and fail on a
         // read-only copy. Only the owner and SYSDBA may; others connect as any program does.
@@ -77,12 +77,13 @@ internal sealed unsafe class Database : IDisposable
 
     private void Begin()
     {
-        // version3, then: read|write, concurrency (a stable snapshot), nowait
-        byte* parameters = stackalloc byte[] { 3, (byte)(_writable ? 9 : 8), 2, 7 };
+        // version3, then: read|write, concurrency (a stable snapshot), nowait, no_auto_undo. Without the last, the engine
+        // remembers every change of a transaction in memory.
+        byte* parameters = stackalloc byte[] { 3, (byte)(_writable ? 9 : 8), 2, 7, 20 };
         fixed (uint* handle = &_handle)
         fixed (uint* transaction = &_transaction)
         {
-            var block = new Isc.TransactionBlock { Database = handle, Length = 4, Parameters = parameters };
+            var block = new Isc.TransactionBlock { Database = handle, Length = 5, Parameters = parameters };
             var status = stackalloc nint[Isc.StatusLength];
             Check(status, Isc.isc_start_multiple(status, transaction, 1, &block));
         }
@@ -151,7 +152,28 @@ internal sealed unsafe class Database : IDisposable
         return bytes.Length < 2 ? "" : Encoding.ASCII.GetString(bytes, 2, Math.Min(bytes[1], bytes.Length - 2));
     }
 
+    /// <summary>Transactions over two databases that were prepared and never finished. At most the first hundred or so.</summary>
+    public List<long> LimboTransactions()
+    {
+        const byte limbo = 16; // isc_info_limbo, once for each transaction
+        var found = new List<long>();
+        var bytes = InfoBuffer(limbo);
+        for (var at = 0; at + 3 <= bytes.Length && bytes[at] == limbo;)
+        {
+            var length = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(at + 1));
+            found.Add(length >= 8 ? BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(at + 3)) : BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 3)));
+            at += 3 + length;
+        }
+        return found;
+    }
+
     private byte[] InfoBytes(byte item)
+    {
+        var buffer = InfoBuffer(item);
+        return buffer[0] != item ? [] : buffer[3..(3 + BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(1)))];
+    }
+
+    private byte[] InfoBuffer(byte item)
     {
         var buffer = stackalloc byte[1024];
         fixed (uint* handle = &_handle)
@@ -159,8 +181,7 @@ internal sealed unsafe class Database : IDisposable
             var status = stackalloc nint[Isc.StatusLength];
             Check(status, Isc.isc_database_info(status, handle, 1, &item, 1024, buffer));
         }
-        if (buffer[0] != item) return [];
-        return new ReadOnlySpan<byte>(buffer + 3, *(ushort*)(buffer + 1)).ToArray();
+        return new ReadOnlySpan<byte>(buffer, 1024).ToArray();
     }
 
     /// <summary>Feeds a blob's content to <paramref name="sink"/> in pieces and returns its length.</summary>
@@ -238,7 +259,7 @@ internal sealed unsafe class Database : IDisposable
     public static string ServerVersion(string host, string user, string password)
     {
         var spb = new List<byte> { 2, 2 };
-        void Add(byte tag, string value) { var bytes = Encoding.Latin1.GetBytes(value); spb.Add(tag); spb.Add((byte)bytes.Length); spb.AddRange(bytes); }
+        void Add(byte tag, string value) { var bytes = AnsiPath.EncodeLogin(value); spb.Add(tag); spb.Add((byte)bytes.Length); spb.AddRange(bytes); }
         Add(28, user);
         Add(29, password);
         var name = Encoding.Latin1.GetBytes($"{host}:service_mgr");
@@ -423,13 +444,22 @@ internal sealed unsafe class Database : IDisposable
             return Columns[column].Type switch
             {
                 SqlType.Text or SqlType.Varying => TextRepair.Lenient(bytes).TrimEnd(' ', '\0'),
-                SqlType.Short => BinaryPrimitives.ReadInt16LittleEndian(bytes).ToString(),
-                SqlType.Long => BinaryPrimitives.ReadInt32LittleEndian(bytes).ToString(),
-                SqlType.Int64 => BinaryPrimitives.ReadInt64LittleEndian(bytes).ToString(),
+                SqlType.Short => Scaled(BinaryPrimitives.ReadInt16LittleEndian(bytes), Columns[column].Scale),
+                SqlType.Long => Scaled(BinaryPrimitives.ReadInt32LittleEndian(bytes), Columns[column].Scale),
+                SqlType.Int64 => Scaled(BinaryPrimitives.ReadInt64LittleEndian(bytes), Columns[column].Scale),
+                SqlType.Double => BinaryPrimitives.ReadDoubleLittleEndian(bytes).ToString("R"),
+                SqlType.Date => Day(bytes),
+                SqlType.Timestamp => $"{Day(bytes)} {TimeSpan.FromTicks(BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) * (TimeSpan.TicksPerMillisecond / 10)):hh\\:mm\\:ss\\.ffff}",
                 SqlType.Boolean => bytes[0] != 0 ? "true" : "false",
                 _ => Convert.ToHexString(bytes),
             };
         }
+
+        private static string Scaled(long value, short scale) => scale == 0 ? value.ToString() : (value / (decimal)Math.Pow(10, -scale)).ToString($"F{-scale}");
+
+        /// <summary>Firebird counts days from 17 November 1858.</summary>
+        private static string Day(ReadOnlySpan<byte> bytes) =>
+            BinaryPrimitives.ReadInt32LittleEndian(bytes) is > -678576 and < 2973484 and var days ? new DateTime(1858, 11, 17).AddDays(days).ToString("yyyy-MM-dd") : "a date outside the years 1 to 9999";
 
         /// <summary>A name's stored bytes, one character per byte, to use in SQL on a NONE connection.</summary>
         public string RawName(int column) => Encoding.Latin1.GetString(Bytes(column)).TrimEnd(' ', '\0');

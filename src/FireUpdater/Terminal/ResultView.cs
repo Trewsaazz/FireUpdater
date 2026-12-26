@@ -7,7 +7,8 @@ internal static class ResultView
 {
     private const int ItemsShown = 8;
 
-    public static void ShowProblems(IAnsiConsole console, IEnumerable<Problem> problems)
+    /// <param name="inReport">Whether a report will have the whole list. Without one, everything is shown.</param>
+    public static void ShowProblems(IAnsiConsole console, IEnumerable<Problem> problems, bool inReport)
     {
         foreach (var problem in problems.OrderBy(problem => problem.Kind))
         {
@@ -20,8 +21,9 @@ internal static class ResultView
             };
             console.WriteLine();
             console.MarkupLine($"  [{colour}]{label}[/]  [bold]{Markup.Escape(problem.Title)}[/]");
-            foreach (var item in problem.Items.Take(ItemsShown)) Indented(console, item, 6);
-            if (problem.Items.Count > ItemsShown) Indented(console, $"and {problem.Items.Count - ItemsShown:N0} more, listed in the report", 6);
+            var shown = inReport ? ItemsShown : problem.Items.Count;
+            foreach (var item in problem.Items.Take(shown)) Indented(console, item, 6);
+            if (problem.Items.Count > shown) Indented(console, $"and {problem.Items.Count - ItemsShown:N0} more, listed in the report", 6);
             Indented(console, problem.Advice, 4);
         }
         console.WriteLine();

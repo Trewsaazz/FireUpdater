@@ -7,29 +7,30 @@ internal static class GuidedScreen
 {
     private const string AFile = "A database file", AServer = "A database on a server", AFolder = "A whole folder", Leave = "Nothing, close";
 
-    public static async Task<int> Run(string? dropped, CancellationToken cancel)
+    /// <param name="dropped">Files and folders that were dropped on the program.</param>
+    public static async Task<int> Run(string[] dropped, CancellationToken cancel)
     {
         var console = AnsiConsole.Console;
         Banner.Show(console);
         var view = new ConsoleView(console);
-        var kind = dropped is null ? Choose("What do you want to upgrade?", [AFile, AServer, AFolder, Leave]) : Directory.Exists(dropped) ? AFolder : AFile;
+        var kind = dropped.Length == 0 ? Choose("What do you want to upgrade?", [AFile, AServer, AFolder, Leave]) : dropped.Length > 1 || Directory.Exists(dropped[0]) ? AFolder : AFile;
         if (kind == Leave) return ExitCodes.Done;
 
         try
         {
             if (kind == AFolder)
             {
-                var folder = dropped ?? AskFor("Drag the folder here, or type its path:", path => Directory.Exists(Clean(path)) ? null : "There is no such folder.");
+                var folders = dropped.Length > 0 ? dropped : [AskFor("Drag the folder here, or type its path:", path => Directory.Exists(Clean(path)) ? null : "There is no such folder.")];
                 var version = ChooseVersion(Engine.Targets);
-                return await FolderRun.Run(Clean(folder), null, new UpgradeOptions(new Location(null, Clean(folder)), version), checkOnly: false, view, cancel);
+                return await FolderRun.Run([.. folders.Select(Clean)], null, new UpgradeOptions(new Location(null, Clean(folders[0])), version), checkOnly: false, view, cancel);
             }
-            var options = kind == AServer ? AskForServer() : AskForFile(dropped);
+            var options = kind == AServer ? AskForServer() : AskForFile(dropped.FirstOrDefault());
             var upgrader = new Upgrader(options, view)
             {
                 Ask = AskForCharset,
                 Confirm = result =>
                 {
-                    ResultView.ShowProblems(console, result.Problems);
+                    ResultView.ShowProblems(console, result.Problems, inReport: true);
                     return Choose($"Upgrade to {options.Target} now?", ["Yes", "No, stop here"]) == "Yes";
                 },
             };

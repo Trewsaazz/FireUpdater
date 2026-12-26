@@ -1,6 +1,6 @@
 namespace FireUpdater.Workers;
 
-internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, RepairNames, RepairText }
+internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, RepairNames, RepairText, BrokenKeys }
 
 /// <summary>What a worker process is asked to do. Sent over its standard input, so passwords stay off command lines.</summary>
 internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Database, string? User = null, string? Password = null)
@@ -30,6 +30,10 @@ internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Data
 internal sealed record WorkerMessage(string? Step = null, long Rows = 0, System.Text.Json.JsonElement? Result = null, string? Error = null, int Code = 0, string? Advice = null);
 
 internal sealed record Identity(string EngineVersion, int Connections, List<string> OtherUsers);
+
+/// <param name="Parent">The table a foreign key points to, or null for a key that must be unique.</param>
+/// <param name="Values">The first values that break it, with the number of rows.</param>
+internal sealed record BrokenKey(string Table, List<string> Columns, string? Parent, List<string> Values);
 
 internal sealed record CompileResult(List<CompileError> Errors, List<string> Hidden);
 

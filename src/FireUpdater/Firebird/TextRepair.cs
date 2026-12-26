@@ -40,6 +40,34 @@ internal static class TextRepair
 
     public static bool IsValidUtf8(ReadOnlySpan<byte> bytes) => System.Text.Unicode.Utf8.IsValid(bytes);
 
+    /// <summary>
+    /// False for text that Firebird 4.0 and later refuse in a column of an old Asian character set. The versions before
+    /// took almost anything there. Always true for other character sets.
+    /// </summary>
+    /// <param name="charset">Firebird's number for the character set.</param>
+    public static bool IsValidAsian(int charset, ReadOnlySpan<byte> bytes)
+    {
+        const int sjis = 5, eucj = 6, ksc = 44, big5 = 56, gb2312 = 57;
+        if (charset is not (sjis or eucj or ksc or big5 or gb2312)) return true;
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            var first = bytes[i];
+            if (first < 0x80 || (charset == sjis && first is >= 0xA0 and <= 0xDF)) continue;
+            if (++i == bytes.Length) return false;
+            var second = bytes[i];
+            var isLetter = charset switch
+            {
+                sjis => first <= 0xEF && second is >= 0x40 and <= 0xFC,
+                eucj => second >= 0x80,
+                ksc => second >= 0x41,
+                big5 => first is >= 0xA1 and <= 0xFE && second is >= 0x40 and <= 0xFE,
+                _ => first is >= 0xA1 and <= 0xFE && second is >= 0xA1 and <= 0xFE,
+            };
+            if (!isLetter) return false;
+        }
+        return true;
+    }
+
     /// <summary>UTF-8 when it is valid, else the Windows code page. For messages, never for comparing data.</summary>
     public static string Lenient(ReadOnlySpan<byte> bytes) =>
         IsValidUtf8(bytes) ? StrictUtf8.GetString(bytes) : Encoding.GetEncoding(1252).GetString(bytes);

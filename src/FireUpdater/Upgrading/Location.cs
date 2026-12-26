@@ -15,6 +15,10 @@ internal sealed partial record Location(string? Host, string Path)
     public static Location Parse(string text)
     {
         text = text.Trim().Trim('"');
+        if (text == "") throw new UserException("No database was given.", "Give a file, a folder, or SERVER:PATH.");
+        // The long form of a Windows path, which .NET no longer needs and Firebird does not know.
+        if (text.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) text = @"\\" + text[8..];
+        else if (text.StartsWith(@"\\?\", StringComparison.Ordinal)) text = text[4..];
         if (Url().Match(text) is { Success: true } url)
             return new Location(url.Groups["host"].Value + (url.Groups["port"].Success ? "/" + url.Groups["port"].Value : ""), url.Groups["path"].Value);
         // One letter before the colon is a drive, more is a server.

@@ -73,7 +73,7 @@ internal sealed class CheckCommand : AsyncCommand<SourceSettings>
         var view = new ConsoleView(AnsiConsole.Console);
         try
         {
-            if (Directory.Exists(settings.Source)) return await FolderRun.Run(settings.Source, null, settings.ToOptions(), checkOnly: true, view, cancel);
+            if (Directory.Exists(settings.Source)) return await FolderRun.Run([settings.Source], null, settings.ToOptions(), checkOnly: true, view, cancel);
             return Runner.Show(await new Upgrader(settings.ToOptions(), view).Check(cancel));
         }
         catch { view.Interrupt(); throw; }
@@ -88,7 +88,7 @@ internal sealed class UpgradeCommand : AsyncCommand<UpgradeSettings>
         try
         {
             var options = settings.ToOptions();
-            if (Directory.Exists(settings.Source)) return await FolderRun.Run(settings.Source, settings.Out, options, checkOnly: false, view, cancel);
+            if (Directory.Exists(settings.Source)) return await FolderRun.Run([settings.Source], settings.Out, options, checkOnly: false, view, cancel);
             if (settings.Out is not null)
             {
                 var output = Location.Parse(settings.Out);
@@ -189,19 +189,25 @@ internal static class Runner
     /// <summary>Past Spectre.Console, which would break a long path over two lines and make it useless to copy.</summary>
     public static void WritePath(string path) => AnsiConsole.Profile.Out.Writer.WriteLine(path);
 
+    /// <summary>A report that cannot be written does not undo the upgrade, so this never fails.</summary>
+    public static string WriteReport(UpgradeResult result)
+    {
+        try { return Report.Write(result); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return $"could not be written: {error.Message}"; }
+    }
+
     /// <summary>Shows a finished run, writes its report, and returns the exit code.</summary>
     public static int Show(UpgradeResult result, bool showProblems = true)
     {
-        if (showProblems) ResultView.ShowProblems(AnsiConsole.Console, result.Problems);
+        if (showProblems) ResultView.ShowProblems(AnsiConsole.Console, result.Problems, inReport: result.Output is not null);
         ResultView.ShowDifferences(AnsiConsole.Console, result.Differences);
         if (result.Output is { } output)
         {
-            var report = Report.Write(result, output.IsServer ? Path.GetFullPath(Path.GetFileNameWithoutExtension(output.DisplayName)) : Path.ChangeExtension(output.Path, null));
             AnsiConsole.WriteLine();
             AnsiConsole.Markup(result.Verified ? "  [green]Saved[/]         " : "  [red]Not identical[/] ");
             WritePath(output.ToString());
             AnsiConsole.Write("  Report        ");
-            WritePath(report);
+            WritePath(WriteReport(result));
             return result.Verified ? ExitCodes.Done : ExitCodes.NotIdentical;
         }
         AnsiConsole.WriteLine(result.IsBlocked ? "  Nothing was changed or created." : "  This database can be upgraded.");

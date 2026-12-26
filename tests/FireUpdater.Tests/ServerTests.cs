@@ -159,6 +159,18 @@ public sealed class ServerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_password_may_have_letters_outside_Western_Europe()
+    {
+        Assert.SkipUnless(AnsiPath.TryEncode("€ñ") is not null, "This Windows has no such letters in its code page.");
+        using var server = new PrivateServer("Firebird-5.0", "create user JOSE password 'secr€t-ñ' using plugin Srp grant admin role;\ncommit;\n");
+        var options = _folder.Options(_folder.Fixture("fb20-udf")) with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "JOSE", TargetPassword = "secr€t-ñ" };
+
+        var result = await _folder.Upgrade(options);
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+    }
+
+    [Fact]
     public async Task A_wrong_password_and_a_wrong_version_are_explained()
     {
         using var server = new PrivateServer("Firebird-5.0");

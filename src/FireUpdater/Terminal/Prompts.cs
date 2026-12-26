@@ -10,6 +10,8 @@ internal static class Prompts
 
     public static T Ask<T>(IPrompt<T> prompt)
     {
+        if (!AnsiConsole.Profile.Capabilities.Interactive || Console.IsInputRedirected)
+            throw new UserException("There is a question to answer, and no keyboard to answer it with.", "In a script, use the commands: fireupdater --help");
         try { return prompt.ShowAsync(AnsiConsole.Console, Cancel).GetAwaiter().GetResult(); }
         finally
         {

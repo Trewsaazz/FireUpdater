@@ -28,7 +28,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         if (!checkOnly) RequireNewOutput(output);
         _options = _options with { Output = output };
 
-        var folder = _options.WorkFolder ?? (output.IsServer || checkOnly ? Path.GetTempPath() : Path.GetDirectoryName(output.Path)!);
+        var folder = _options.WorkFolder ?? (output.IsServer || checkOnly || !WorkArea.IsUsable(Path.GetDirectoryName(output.Path)!) ? WorkArea.Temp : Path.GetDirectoryName(output.Path)!);
         using var work = new WorkArea(folder);
         var session = new Session(_options, work, view);
         try
@@ -40,7 +40,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             session.Owner = source.Owner is "" ? "SYSDBA" : source.Owner;
             session.SourcePageSize = source.PageSize;
             Describe(result, source);
-            if (_options.Source.IsServer && !checkOnly) work.RequireSpace(source.SizeInBytes * 5 / 2);
+            if (_options.Source.IsServer && !checkOnly) RequireSpace(work, output, source.SizeInBytes, source.SizeInBytes * 5 / 2);
             view.End(source.RowsAreMissing ? "the structure" : $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
 
             (source, session) = await FindProblems(session, work, result, source, header, cancel);
@@ -74,8 +74,18 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
     private static void RequireNewOutput(Location output)
     {
         if (output.IsServer) return; // gbak itself refuses to replace a database
-        if (File.Exists(output.Path)) throw new UserException($"{output.Path} already exists.", "Choose another name with --out, or move that file away. FireUpdater never replaces a file.");
+        // The second is where a result goes that turns out not to be identical.
+        foreach (var file in new[] { output.Path, NotIdentical(output) })
+            if (File.Exists(file)) throw new UserException($"{file} already exists.", "Choose another name with --out, or move that file away. FireUpdater never replaces a file.");
         if (!Directory.Exists(Path.GetDirectoryName(output.Path))) throw new UserException($"There is no folder {Path.GetDirectoryName(output.Path)}.");
+    }
+
+    private static string NotIdentical(Location output) => Path.ChangeExtension(output.Path, ".not-identical.fdb");
+
+    private static void RequireSpace(WorkArea work, Location output, long result, long temporary)
+    {
+        work.RequireSpace(temporary);
+        if (!output.IsServer && Path.GetDirectoryName(output.Path)! is var folder && !work.IsOnSameDisk(folder)) WorkArea.RequireSpace(folder, result * 3 / 2, "--out");
     }
 
     /// <summary>Finds out what the source is and makes it readable without touching it.</summary>
@@ -105,8 +115,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         session.SourceEngine = Engine.ForSource(header.Version);
         await RequireTargetServer(session, cancel);
         var size = new FileInfo(_options.Source.Path).Length;
-        // The copy, its backup, and a result that is a little larger. A check needs only the copy.
-        work.RequireSpace(checkOnly ? size + (64 << 20) : size * 7 / 2);
+        // The copy, its backup, and a result that is a little larger. A check needs the copy, and room to sort its keys.
+        if (checkOnly) work.RequireSpace(size * 3 / 2 + (64 << 20));
+        else RequireSpace(work, _options.Output!, size, size * 7 / 2);
         var copy = await work.Copy(_options.Source.Path, "source.fdb", header, cancel);
         session.SourceRequest = new WorkerRequest(WorkerTask.Identify, session.SourceEngine.Version, copy);
         session.CanRepair = header.OdsMajor == Session.RepairableOds;
@@ -204,10 +215,10 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
         if (header is { ReadOnly: true }) await Tool.Run(_options.Target, "gfix", ["-mode", "read_only", database], work.Folder, null, null, null, cancel);
         // A result that did not pass is kept for a look, under a name nobody will mistake for the upgraded database.
-        var final = result.Verified ? output.Path : Path.ChangeExtension(output.Path, ".not-identical.fdb");
+        var final = result.Verified ? output.Path : NotIdentical(output);
         cancel.ThrowIfCancellationRequested();
         if (File.Exists(final)) throw new UserException($"{final} already exists.", "Move that file away and run this again.");
-        File.Move(database, final);
+        await work.Publish(database, final, cancel);
         result.Output = new Location(null, final);
     }
 

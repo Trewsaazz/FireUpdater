@@ -275,45 +275,46 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 
 **It fails after hours of work, when it could have known in the first minutes.**
 
-- [ ] **8.6 Duplicate keys and broken foreign keys.** `check` says "no problems", and the upgrade ends as "not
-      identical". Find them in the check and list the rows. *Seen for duplicates*
-- [ ] **8.7 An old `.not-identical.fdb` file.** The next run does everything again and only then stops because that file
+- [x] **8.6 Duplicate keys and broken foreign keys.** `check` says "no problems", and the upgrade ends as "not
+      identical". Find them in the check and list the rows. *Seen for duplicates.*
+      Unique indexes on an expression are still only noticed after the restore
+- [x] **8.7 An old `.not-identical.fdb` file.** The next run does everything again and only then stops because that file
       exists. Look for it at the start. *Seen*
-- [ ] **8.8 `--work` on another disk.** Free space on the disk of the result is never checked. Moving the result there
+- [x] **8.8 `--work` on another disk.** Free space on the disk of the result is never checked. Moving the result there
       is a copy under its final name, so a power cut leaves half a file that looks finished, against safety rule 4. Copy
       under a temporary name, compare, then rename. *Read*
-- [ ] **8.9 Malformed text in Asian character sets.** Bad SJIS_0208 text passes the check and stops the restore. Check
+- [x] **8.9 Malformed text in Asian character sets.** Bad SJIS_0208 text passes the check and stops the restore. Check
       EUCJ_0208, KSC_5601, BIG_5 and GB_2312 too. *Seen for SJIS_0208*
-- [ ] **8.10 A report that cannot be written.** The upgrade worked, but the program says it failed and returns 1, which
-      the user guide explains as "nothing was left behind". *Read*
+- [x] **8.10 A report that cannot be written.** The upgrade worked, but the program says it failed and returns 1, which
+      the user guide explains as "nothing was left behind". The report now goes to the temporary folder then. *Read*
 
 **It stops or crashes on ordinary things.**
 
-- [ ] **8.11 Network folders.** A result or `--work` on `\\server\share` ends in a crash. Firebird itself takes such a
+- [x] **8.11 Network folders.** A result or `--work` on `\\server\share` ends in a crash. Firebird itself takes such a
       path for the name of a server and tries to sign in there, so work on a local disk and copy the result over. *Seen*
-- [ ] **8.12 Long folder names.** At 239 characters it stops with "Cannot transliterate character". Use a short work
+- [x] **8.12 Long folder names.** At 239 characters it stops with "Cannot transliterate character". Use a short work
       folder without asking. *Seen*
-- [ ] **8.13 One unreadable file ends a folder run.** The databases after it are not tried and there is no summary. *Seen*
-- [ ] **8.14 A folder run takes its own files for new work:** results for another version (`sales.fb40.fdb` with
+- [x] **8.13 One unreadable file ends a folder run.** The databases after it are not tried and there is no summary. *Seen*
+- [x] **8.14 A folder run takes its own files for new work:** results for another version (`sales.fb40.fdb` with
       `--to 5.0`) and what a crashed run left in `fireupdater-...` folders. *Seen*
-- [ ] **8.15 Unexpected errors show a stack trace.** Say what happened in plain words and write the rest to a log
+- [x] **8.15 Unexpected errors show a stack trace.** Say what happened in plain words and write the rest to a log
       file. *Seen in 8.11*
-- [ ] **8.16 Repairing text in a table holds every corrected value in memory.** Do it in portions. *Read*
-- [ ] **8.17 Passwords with letters outside Western Europe.** With `€` in the password the login is refused. The same
+- [x] **8.16 Repairing text in a table holds every corrected value in memory.** Do it in portions. *Read*
+- [x] **8.17 Passwords with letters outside Western Europe.** With `€` in the password the login is refused. The same
       code handles user names. *Seen for €*
 
 **What it says is wrong or no help.**
 
-- [ ] **8.18 `check` says "and 4 more, listed in the report", but makes no report.** Nor does an upgrade that stops
-      before it starts. Write one for both. *Seen for `check`*
-- [ ] **8.19 External routines (UDR) are not mentioned.** A view that used one was broken in the result, after "no
+- [x] **8.18 `check` says "and 4 more, listed in the report", but makes no report.** Nor does an upgrade that stops
+      before it starts. Both create nothing, so they show the whole list instead. *Seen for `check`*
+- [x] **8.19 External routines (UDR) are not mentioned.** A view that used one was broken in the result, after "no
       problems". Report them like old UDFs, and blob filters too. *Seen for UDR*
-- [ ] **8.20 Transactions in limbo.** The message is only "record from transaction 7 is stuck in limbo". Explain it, and
+- [x] **8.20 Transactions in limbo.** The message is only "record from transaction 7 is stuck in limbo". Explain it, and
       say how to settle them with `gfix`. *Seen*
-- [ ] **8.21 InterBase files.** A file from InterBase XE is called "older than Firebird 2.0", with advice that cannot
+- [x] **8.21 InterBase files.** A file from InterBase XE is called "older than Firebird 2.0", with advice that cannot
       work. Name it as InterBase. *Seen*
-- [ ] **8.22 A report that already exists is overwritten,** against safety rule 5. *Seen*
-- [ ] **8.23 Dropping two files on the program** gives "Unknown command". Upgrade both. *Seen*
+- [x] **8.22 A report that already exists is overwritten,** against safety rule 5. *Seen*
+- [x] **8.23 Dropping two files on the program** gives "Unknown command". Upgrade both. *Seen*
 
 **The engines.**
 

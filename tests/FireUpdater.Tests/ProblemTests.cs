@@ -334,11 +334,144 @@ public sealed class ProblemTests : IDisposable
         Assert.Null(result.Output);
     }
 
+    /// <summary>Changes the KEYVALUE1 that is stored right before a mark, and leaves the index as it was.</summary>
+    private static void PatchKeyBefore(string file, string mark)
+    {
+        var bytes = File.ReadAllBytes(file);
+        var at = bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(mark));
+        var key = bytes.AsSpan(0, at).LastIndexOf("KEYVALUE"u8);
+        Assert.InRange(at - key, 1, 20);
+        bytes[key + 8] = (byte)'2';
+        File.WriteAllBytes(file, bytes);
+    }
+
+    [Theory]
+    [InlineData("2.5", "3.0"), InlineData("2.5", "5.0"), InlineData("4.0", "5.0")]
+    public async Task Rows_that_break_a_key_are_found_before_the_work_starts(string engine, string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, """
+            create table "Padre" (code varchar(12) character set utf8 not null, part numeric(9,2) not null, mark varchar(12), constraint pk primary key (code, part));
+            create table child (id integer not null primary key, code varchar(12) character set utf8, mark varchar(12), part numeric(9,2), foreign key (code, part) references "Padre");
+            create table loose (a integer, b integer, constraint u unique (a, b));
+            insert into "Padre" values ('KEYVALUE1', 1.5, 'FIRSTMARK'); insert into "Padre" values ('KEYVALUE2', 1.5, 'SECONDMARK');
+            insert into child values (1, 'KEYVALUE1', 'GOODCHILD', 1.5); insert into child values (2, 'KEYVALUE3', 'NOPARTCHILD', null); insert into child values (3, null, 'NOCODECHILD', 9);
+            insert into loose values (null, null); insert into loose values (null, null); insert into loose values (1, null); insert into loose values (2, null);
+            """, create: "");
+        Assert.DoesNotContain((await _folder.Check(_folder.Options(source, target))).Problems, problem => problem.Kind == ProblemKind.Blocks);
+
+        // Both rows of the first table have the same key now, and the row of the second points to nothing.
+        PatchKeyBefore(source, "FIRSTMARK");
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.Null(result.Output);
+        var problems = result.Problems.Where(problem => problem.Kind == ProblemKind.Blocks).ToList();
+        Assert.Equal(2, problems.Count);
+        Assert.Contains(problems, problem => problem.Title.Contains("Padre has several rows with the same CODE, PART") && problem.Items.Single() == "CODE = KEYVALUE2, PART = 1.50: 2 rows");
+        Assert.Contains(problems, problem => problem.Title.Contains("CHILD has rows whose CODE, PART does not exist in Padre") && problem.Items.Single() == "CODE = KEYVALUE1, PART = 1.50: 1 row");
+    }
+
+    [Fact]
+    public async Task Transactions_in_limbo_are_explained()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer, tx integer); commit; insert into t values (1, current_transaction); commit; insert into t values (2, current_transaction);", create: "page_size 4096");
+        var transaction = int.Parse(await _folder.Value("2.5", source, "select tx from t where id = 2"));
+        var bytes = await File.ReadAllBytesAsync(source, TestFolder.Cancel);
+        // In the header, the oldest transactions that are not finished; on the page of transactions (type 3), two bits each.
+        BitConverter.TryWriteBytes(bytes.AsSpan(28), transaction - 1);
+        BitConverter.TryWriteBytes(bytes.AsSpan(32), transaction + 1);
+        var states = Enumerable.Range(0, bytes.Length / 4096).First(page => bytes[page * 4096] == 3) * 4096 + 20;
+        ref var state = ref bytes[states + transaction / 4];
+        state = (byte)(state & ~(3 << transaction % 4 * 2) | 1 << transaction % 4 * 2);
+        await File.WriteAllBytesAsync(source, bytes, TestFolder.Cancel);
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        var problem = Assert.Single(result.Problems);
+        Assert.Equal((ProblemKind.Blocks, $"transaction {transaction}"), (problem.Kind, problem.Items.Single()));
+        Assert.Contains("gfix -list", problem.Advice);
+        var verify = await Assert.ThrowsAsync<UserException>(() => Verifier.Run(Location.Parse(source), Location.Parse(source), _folder.Options(source), _folder, TestFolder.Cancel));
+        Assert.Contains("never finished", verify.Message);
+    }
+
+    [Theory]
+    [InlineData("5.0"), InlineData("3.0")]
+    public async Task Malformed_Asian_text_is_found_before_the_restore(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, a varchar(20) character set sjis_0208); insert into t values (1, 'fine'); insert into t values (2, 'WXYZWXYZ');", create: "");
+        Patch(source, "WXYZWXYZ"u8, "WX\u00FFZWX\u00FFZ");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        var problem = Assert.Single(result.Problems, problem => problem.Items.Contains("T.A: ID = 2"));
+        Assert.Equal(target == "3.0" ? ProblemKind.Attention : ProblemKind.Blocks, problem.Kind);
+        Assert.Equal(target == "3.0", result.Verified); // 3.0 still takes it
+    }
+
+    /// <summary>The rule was written down from what the engine does, so ask the engine about every pair of bytes.</summary>
+    [Theory]
+    [InlineData("SJIS_0208", 5), InlineData("EUCJ_0208", 6), InlineData("KSC_5601", 44), InlineData("BIG_5", 56), InlineData("GB_2312", 57)]
+    public async Task The_rule_for_Asian_text_is_the_one_of_the_engine(string charset, int number)
+    {
+        var database = _folder.File("empty.fdb");
+        await _folder.Sql("5.0", database, "", create: "");
+        string Query(int from) => $"""
+            execute block returns (r varchar(255)) as declare i integer = {from}; declare j integer; declare b varchar(2) character set octets; declare t varchar(8) character set {charset}; begin
+            while (i < {from + 64}) do begin r = ''; j = 1; while (j < 256) do begin b = ascii_char(i) || ascii_char(j);
+            begin t = cast(b as varchar(8) character set octets); r = r || '1'; when any do r = r || '0'; end j = j + 1; end suspend; i = i + 1; end end
+            """;
+
+        var answers = await _folder.Values("5.0", database, [$"select rdb$character_set_id from rdb$character_sets where rdb$character_set_name = '{charset}'", Query(128), Query(192)]);
+
+        Assert.Equal(number.ToString(), answers[0]);
+        for (var first = 128; first < 256; first++)
+            Assert.Equal(answers[first - 127], string.Concat(Enumerable.Range(1, 255).Select(second => TextRepair.IsValidAsian(number, [(byte)first, (byte)second]) ? '1' : '0')));
+        Assert.False(TextRepair.IsValidAsian(number, [(byte)'a', 0x81]));
+    }
+
+    [Fact]
+    public async Task Routines_outside_the_database_are_reported()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("4.0", source, """
+            create function f_ext (a integer, b integer) returns double precision external name 'udf_compat!UC_div' engine udr;
+            create function f_own (a integer, b integer) returns double precision external name 'udf_compat!UC_div' engine udr;
+            create view v as select f_ext(7, 2) x from rdb$database;
+            declare filter my_filter input_type -1 output_type -2 entry_point 'pack' module_name 'packer';
+            """, create: "");
+        Patch(source, "udf_compat!UC_div"u8, "acmevendor!UC_div");
+
+        var problem = Assert.Single((await _folder.Check(_folder.Options(source))).Problems, problem => problem.Title.Contains("outside the database"));
+
+        Assert.Contains("function F_EXT (UDR: acmevendor!UC_div)", problem.Items);
+        Assert.Contains("blob filter MY_FILTER (packer)", problem.Items);
+    }
+
+    [Fact]
+    public async Task Many_wrong_texts_are_corrected_while_they_are_read()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer not null primary key, name varchar(20) character set utf8, wide varchar(200)); create index ix on t (name);
+            set term ^; execute block as declare i integer = 0; begin while (i < 20000) do begin i = i + 1; insert into t values (:i, 'ESPANAXY', rpad('', mod(:i, 200), 'x')); end end^ set term ;^
+            """, create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains(result.Repairs, repair => repair.StartsWith("20,000 texts"));
+        Assert.Equal("20000", await _folder.Value("5.0", result.Output!.Path, "select count(*) from t where name = _utf8 x'45535041C391415859'"));
+    }
+
     [Fact]
     public async Task Rows_that_break_a_unique_key_are_never_reported_as_identical()
     {
         var source = _folder.File("source.fdb");
-        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t (code); insert into t values (1, 'CODEX-ONE'); insert into t values (2, 'CODEX-TWO');", create: "");
+        // An index on an expression is not looked at beforehand.
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t computed by (upper(code)); insert into t values (1, 'CODEX-ONE'); insert into t values (2, 'CODEX-TWO');", create: "");
         Patch(source, "CODEX-TWO"u8, "CODEX-ONE");
 
         var result = await _folder.Upgrade(_folder.Options(source));

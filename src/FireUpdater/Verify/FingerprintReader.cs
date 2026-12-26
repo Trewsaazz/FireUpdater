@@ -25,6 +25,13 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         _result.SizeInBytes = _result.PageSize * database.Info(21);
         _result.ForcedWrites = database.Info(52) != 0;
         _result.SweepInterval = database.Info(31);
+        _result.Limbo = database.LimboTransactions();
+        if (_result.Limbo.Count > 0)
+        {
+            // Nobody can read what such a transaction wrote, in tables or in the structure.
+            _result.RowsAreMissing = true;
+            return _result;
+        }
         _result.Shadows = int.Parse(database.Scalar("select count(distinct rdb$shadow_number) from rdb$files where rdb$shadow_number > 0")!);
         _result.Charset = database.Scalar("select rdb$character_set_name from rdb$database") ?? "NONE";
         _result.Owner = database.Scalar("select rdb$owner_name from rdb$relations where rdb$relation_name = 'RDB$DATABASE'") ?? "";
@@ -41,12 +48,14 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
     /// <param name="Raw">The name's stored bytes as Latin-1 characters, which is how it goes back into SQL.</param>
     private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray);
 
-    private sealed record Table(string Raw, string Name, List<Field> Fields);
+    private sealed record Table(string Raw, string Name, List<Field> Fields, List<string> PrimaryKey);
 
-    private string Display(string raw)
+    private string Display(string raw) => Display(raw, _nameEncoding, request.OnlyWrongText);
+
+    internal static string Display(string raw, Encoding? encoding, bool onlyWrong)
     {
         var bytes = Encoding.Latin1.GetBytes(raw);
-        return _nameEncoding is not null && !(request.OnlyWrongText && TextRepair.IsValidUtf8(bytes)) ? _nameEncoding.GetString(bytes) : TextRepair.Lenient(bytes);
+        return encoding is not null && !(onlyWrong && TextRepair.IsValidUtf8(bytes)) ? encoding.GetString(bytes) : TextRepair.Lenient(bytes);
     }
 
     private List<Table> ReadTables(Database database)
@@ -75,10 +84,16 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
                 continue;
             }
             if (rows.Number(9) is 4 or 5) continue; // a global temporary table never has rows for a new connection
-            if (!tables.TryGetValue(raw, out var table)) tables[raw] = table = new Table(raw, Display(raw), []);
+            if (!tables.TryGetValue(raw, out var table)) tables[raw] = table = new Table(raw, Display(raw), [], []);
             var isText = rows.Number(5) is 14 or 37 || (rows.Number(5) == 261 && rows.Number(6) == 1);
             table.Fields.Add(new Field(rows.RawName(1), Display(rows.RawName(1)), rows.Number(2) == 1, rows.Number(3) == 1, (int)rows.Number(4), isText, rows.Number(7) > 0));
         }
+        using var keys = database.Query("""
+            select c.rdb$relation_name, s.rdb$field_name from rdb$relation_constraints c join rdb$index_segments s on s.rdb$index_name = c.rdb$index_name
+            where c.rdb$constraint_type = 'PRIMARY KEY' order by c.rdb$relation_name, s.rdb$field_position
+            """);
+        while (keys.Read())
+            if (tables.TryGetValue(keys.RawName(0), out var table)) table.PrimaryKey.Add(keys.RawName(1));
         // Sorted by the readable name, so that repaired names give the same column order on both sides.
         foreach (var table in tables.Values) table.Fields.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         return tables.Values.ToList();
@@ -154,6 +169,9 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         private readonly ArrayBufferWriter<byte> _row = new(4096);
         private readonly byte[] _segment = new byte[65535];
 
+        /// <summary>The primary key of the row being read, for messages.</summary>
+        private Func<string> _rowName = () => "";
+
         public TableFingerprint Read(Table table, List<Field> fields, bool perColumn, Action<int> progress)
         {
             var result = new TableFingerprint { Name = table.Name };
@@ -161,8 +179,10 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
             var columnSums = perColumn ? new RowSum[fields.Count] : null;
             var arrays = fields.Select(field => field.IsArray ? database.DescribeArray(table.Raw, field.Raw) : null).ToArray();
             var pending = 0;
+            var key = table.PrimaryKey.Select(raw => fields.FindIndex(field => field.Raw == raw)).Where(i => i >= 0).ToArray();
 
             using var rows = database.Query($"select {string.Join(", ", fields.Select(field => Sql.Quote(field.Raw)))} from {Sql.Quote(table.Raw)}");
+            _rowName = () => string.Join(", ", key.Select(i => $"{fields[i].Name} = {rows.Text(i)}"));
             while (rows.Read())
             {
                 _row.ResetWrittenCount();
@@ -172,7 +192,7 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
                     if (rows.IsNull(i))
                     {
                         Write([0]);
-                        if (fields[i].NotNull && !fields[i].Computed) Count(result.ForbiddenNulls, fields[i].Name);
+                        if (fields[i].NotNull && !fields[i].Computed) CountRow(result, result.ForbiddenNulls, fields[i].Name);
                     }
                     else
                     {
@@ -238,13 +258,23 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
                 }
                 else if (!valid)
                 {
-                    Count(result.MalformedText, field.Name);
+                    CountRow(result, result.MalformedText, field.Name);
                     if (result.Samples.Count < 20)
                         result.Samples.Add(new MalformedText($"{result.Name}.{field.Name}", bytes[..Math.Min(bytes.Length, 200)].ToArray(), onlyWrong || field.Charset == UnicodeFss));
                 }
             }
+            else if (!TextRepair.IsValidAsian(field.Charset, bytes)) CountRow(result, result.BrokenAsianText, field.Name);
             WriteLength(bytes.Length);
             Write(bytes);
+        }
+
+        /// <summary>Counts a row that the new Firebird may refuse, and names the first ones.</summary>
+        private void CountRow(TableFingerprint result, Dictionary<string, long> counts, string column)
+        {
+            Count(counts, column);
+            if (counts[column] > 20 || _rowName() is not { Length: > 0 } name) return;
+            if (!result.WrongRows.TryGetValue(column, out var names)) result.WrongRows[column] = names = [];
+            names.Add(name);
         }
 
         private static void Count(Dictionary<string, long> counts, string key) => counts[key] = counts.GetValueOrDefault(key) + 1;

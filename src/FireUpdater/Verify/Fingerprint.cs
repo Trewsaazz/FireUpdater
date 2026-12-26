@@ -44,7 +44,10 @@ internal sealed class Fingerprint
     /// <summary>Names that no longer fit in the system tables once they are corrected.</summary>
     public SortedSet<string> TooLongNames { get; set; } = new(StringComparer.Ordinal);
 
-    /// <summary>True when the rows could not be read before the malformed names are corrected.</summary>
+    /// <summary>Transactions that were prepared and never finished. Nothing else was read when there are any.</summary>
+    public List<long> Limbo { get; set; } = [];
+
+    /// <summary>True when the rows could not be read, because of malformed names or transactions in limbo.</summary>
     public bool RowsAreMissing { get; set; }
 
     /// <summary>How many names, comments and pieces of code were read in the given character set because they were wrong.</summary>
@@ -58,7 +61,6 @@ internal sealed class Fingerprint
 
     /// <summary>Functions from external libraries.</summary>
     public List<ExternalFunction> Functions { get; set; } = [];
-
 }
 
 internal sealed class TableFingerprint
@@ -77,6 +79,12 @@ internal sealed class TableFingerprint
 
     /// <summary>UTF-8 columns that hold something else, with the number of rows.</summary>
     public Dictionary<string, long> MalformedText { get; set; } = [];
+
+    /// <summary>The same for columns in an old Asian character set.</summary>
+    public Dictionary<string, long> BrokenAsianText { get; set; } = [];
+
+    /// <summary>For the three above: the primary keys of the first rows, by column.</summary>
+    public Dictionary<string, List<string>> WrongRows { get; set; } = [];
 
     /// <summary>With a character set to repair text in tables: values that were wrong, and that were right already.</summary>
     public Dictionary<string, long> RepairedText { get; set; } = [];

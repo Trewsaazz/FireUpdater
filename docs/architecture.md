@@ -27,17 +27,20 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 `Upgrading/Upgrader.cs` runs them; `Session` holds the source, the target and the temporary folder.
 
 1. **Copy.** The header page is read without an engine (`HeaderPage`), and unsafe files are refused. The working copy is
-   marked read-only. A source on a server is not copied.
+   marked read-only. A source on a server is not copied. `WorkArea` works next to the result, or in the user's temporary
+   folder when Firebird cannot work there: on a network share, under a very long path, or with letters outside the code
+   page of this Windows.
 2. **Read.** `FingerprintReader` hashes every row (SHA-256) and adds the hashes up per table, so row order does not
    matter. `ObjectReader` reads all structure from the system tables. Text in a wrong character set is then corrected in
    the working copy (see below), and the fingerprint has the corrected text to compare with.
 3. **Check.** `Checker` looks for known problems, restores an empty copy in the new version and compiles all stored code
-   there (`Compiler`).
+   there (`Compiler`). `KeyCheck` then looks for rows that break a unique or foreign key, without using the indexes: a
+   damaged index is how such rows come to exist.
 4. **Back up** with the source's `gbak`, and **restore** with the target's, under the old owner's name.
 5. **Repair.** For 4.0 and later, the functions of ib_udf and fbudf are replaced (see below). Indexes that needed them
    are built.
 6. **Verify.** The result is read the same way and `Comparer` compares. What is not known to be harmless is an error.
-   Only then does the file get its final name.
+   Only then does the file get its final name. On another disk it is copied under a temporary name first, and compared.
 
 What is compared: every row, generators and the counters of identity columns, and every column that a system table has in
 both versions, compiled code included. A restore copies compiled code byte for byte, and `LegacyFunctions` turns its own

@@ -7,19 +7,33 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     public async Task<List<Problem>> Run(CancellationToken cancel)
     {
+        if (source.Limbo.Count > 0)
+        {
+            Add(ProblemKind.Blocks, LimboTitle(source.Limbo), source.Limbo.Select(id => $"transaction {id}").ToList(), LimboAdvice);
+            return _problems;
+        }
         CheckNames();
         CheckData();
-        await CheckNulls(cancel);
+        CheckNulls();
         CheckFunctions();
+        CheckRoutines();
         if (source.ExternalTables.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(source.ExternalTables.Count, "table keeps its", "tables keep their")} rows in a separate file", source.ExternalTables,
                 "The table is upgraded, but its file is not part of the database. Copy the file to the new server and allow its folder in firebird.conf (ExternalFileAccess).");
         if (source.Dialect == 1)
             Add(ProblemKind.Attention, "This is a dialect 1 database", [], "It stays dialect 1, and everything in it keeps its meaning. New programs normally expect dialect 3.");
-        // The trial below needs names it can store.
-        if (!_problems.Any(problem => problem.Question?.AboutNames == true) && source.TooLongNames.Count == 0) await CheckCode(cancel);
+        // The trial needs names it can store, and the keys need names the engine can read.
+        if (_problems.Any(problem => problem.Question?.AboutNames == true) || source.TooLongNames.Count > 0) return _problems;
+        await CheckCode(cancel);
+        // This reads the tables again: not while an answer is still to come, which would do it twice.
+        if (!_problems.Any(problem => problem.Question is not null)) await CheckKeys(cancel);
         return _problems;
     }
+
+    public static string LimboTitle(List<long> transactions) => $"{Words.Count(transactions.Count, "transaction was", "transactions were")} prepared, but never finished";
+
+    public const string LimboAdvice = "They changed two databases at once, and the connection broke before the last step. Nobody can read what they wrote until someone decides. "
+        + "With the old Firebird, list them with gfix -list DATABASE, then keep a change with gfix -commit NUMBER DATABASE or undo it with gfix -rollback NUMBER DATABASE.";
 
     private void Add(ProblemKind kind, string title, List<string> items, string advice) => _problems.Add(new Problem(kind, title, items, advice));
 
@@ -53,8 +67,14 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                         "On a server the repair converts the whole column and would spoil the right ones. Copy the database file from the server and upgrade the file: there FireUpdater repairs only the wrong ones.");
         var broken = samples.Where(sample => !sample.CanBeRepaired).ToList();
         if (broken.Count > 0)
-            Add(ProblemKind.Blocks, "Some UTF8 columns hold text that is not UTF-8", Columns(broken),
+            Add(ProblemKind.Blocks, "Some UTF8 columns hold text that is not UTF-8",
+                source.Tables.SelectMany(table => table.MalformedText.Where(column => broken.Any(sample => sample.Where == $"{table.Name}.{column.Key}")).SelectMany(column => WithName(table, column))).ToList(),
                 "A newer Firebird refuses these rows. " + (options.Source.IsServer ? "Copy the database file from the server and upgrade the file: there FireUpdater can repair them." : "Correct them in the original, then run this again."));
+
+        var asian = source.Tables.SelectMany(table => table.BrokenAsianText.SelectMany(column => WithName(table, column))).ToList();
+        if (asian.Count > 0)
+            Add(options.Target.IsAtLeast(Engine.V40) ? ProblemKind.Blocks : ProblemKind.Attention, "Some text is not valid in the character set of its column", asian,
+                "Firebird 4.0 and later refuse these rows. Correct them in the original, then run this again.");
 
         List<string> Columns(List<MalformedText> of) => of.Select(sample => sample.Where).Distinct()
             .Select(where => $"{where}: {Words.Count(source.Tables.Sum(table => table.MalformedText.Where(count => $"{table.Name}.{count.Key}" == where).Sum(count => count.Value)), "row")}").ToList();
@@ -68,33 +88,56 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     private string Hint() => TextRepair.ForCharset(source.Charset) is null ? "for example WIN1252 for Western European Windows" : $"most likely {source.Charset}, which the database itself uses";
 
-    private async Task CheckNulls(CancellationToken cancel)
+    private void CheckNulls()
     {
         foreach (var table in source.Tables)
-        {
             foreach (var (column, count) in table.ForbiddenNulls)
-            {
-                var key = PrimaryKey(table.Name);
-                var items = new List<string>();
-                if (key.Count > 0)
-                    foreach (var row in await session.Source<List<string[]>>(WorkerTask.Rows, cancel, request => request with
-                    {
-                        Lines = [$"select first 20 {string.Join(", ", key.Select(Sql.Quote))} from {Sql.Quote(table.Name)} where {Sql.Quote(column)} is null"],
-                    }))
-                        items.Add(string.Join(", ", key.Zip(row, (name, value) => $"{name} = {value}")));
-                if (items.Count < count) items.Add($"{Words.Count(count, "row")} in total");
-                Add(ProblemKind.Blocks, $"{table.Name}.{column} must not be empty, but {Words.Count(count, "row has", "rows have")} no value", items,
+                Add(ProblemKind.Blocks, $"{table.Name}.{column} must not be empty, but {Words.Count(count, "row has", "rows have")} no value", Rows(table, column, count),
                     $"Give these rows a value in the original, then run this again: UPDATE {table.Name} SET {column} = ... WHERE {column} IS NULL");
-            }
+    }
+
+    /// <summary>The first rows by their primary key, and how many there are.</summary>
+    private static List<string> Rows(TableFingerprint table, string column, long count)
+    {
+        var rows = table.WrongRows.GetValueOrDefault(column, []).ToList();
+        if (rows.Count < count) rows.Add($"{Words.Count(count, "row")} in total");
+        return rows;
+    }
+
+    private static IEnumerable<string> WithName(TableFingerprint table, KeyValuePair<string, long> column) =>
+        Rows(table, column.Key, column.Value).Select(row => $"{table.Name}.{column.Key}: {row}");
+
+    private async Task CheckKeys(CancellationToken cancel)
+    {
+        var broken = await session.Source<List<BrokenKey>>(WorkerTask.BrokenKeys, cancel, request => request with { NameCharset = options.NameCharset, OnlyWrongText = session.CanRepair, Threads = Session.Readers });
+        foreach (var key in broken)
+        {
+            var columns = string.Join(", ", key.Columns);
+            if (key.Parent is null)
+                Add(ProblemKind.Blocks, $"{key.Table} has several rows with the same {columns}, which must be unique", key.Values,
+                    "The old Firebird let them in, usually through a damaged index. Correct or remove these rows in the original, then run this again.");
+            else
+                Add(ProblemKind.Blocks, $"{key.Table} has rows whose {columns} does not exist in {key.Parent}", key.Values,
+                    $"A foreign key forbids this. In the original, add what is missing to {key.Parent}, or correct these rows, then run this again.");
         }
     }
 
-    private List<string> PrimaryKey(string table)
+    /// <summary>Code in libraries that is not declared the old way: external routines since 3.0, and blob filters.</summary>
+    private void CheckRoutines()
     {
-        var index = source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_CONSTRAINTS ", StringComparison.Ordinal))
-            .FirstOrDefault(row => row.Value.GetValueOrDefault("RDB$RELATION_NAME") == table && row.Value.GetValueOrDefault("RDB$CONSTRAINT_TYPE") == "PRIMARY KEY").Value?.GetValueOrDefault("RDB$INDEX_NAME");
-        return index is null ? [] : source.Objects.Where(row => row.Key.StartsWith($"RDB$INDEX_SEGMENTS {index}{ObjectReader.Separator}", StringComparison.Ordinal))
-            .OrderBy(row => int.Parse(row.Value.GetValueOrDefault("RDB$FIELD_POSITION", "0"))).Select(row => row.Value["RDB$FIELD_NAME"]).ToList();
+        var items = new List<string>();
+        foreach (var (key, row) in source.Objects)
+        {
+            var space = key.IndexOf(' ');
+            var what = $"{ObjectReader.Describe(key[..space]).ToLowerInvariant()} {key[(space + 1)..].Replace(ObjectReader.Separator, '.')}";
+            var entry = row.GetValueOrDefault("RDB$ENTRYPOINT", "");
+            // Firebird brings the plug-in of its own replacements for ib_udf and fbudf along.
+            if (row.TryGetValue("RDB$ENGINE_NAME", out var engine) && !entry.StartsWith("udf_compat!", StringComparison.Ordinal)) items.Add($"{what} ({engine}: {entry})");
+            else if (key.StartsWith("RDB$FILTERS ", StringComparison.Ordinal)) items.Add($"{what} ({row.GetValueOrDefault("RDB$MODULE_NAME")})");
+        }
+        if (items.Count > 0)
+            Add(ProblemKind.Attention, $"{Words.Count(items.Count, "routine runs", "routines run")} code from outside the database", items,
+                $"What uses them fails until their plug-in or library for {options.Target} is installed on the new server.");
     }
 
     private void CheckFunctions()

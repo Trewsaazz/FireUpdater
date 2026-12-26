@@ -55,28 +55,26 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
 
     private long Repair(Database database, string table, string[] columns, long before)
     {
-        // All of a row in one statement: a check constraint looks at the whole row.
-        var updates = new List<(string Key, List<(string Column, byte[] Text)> Texts)>();
-        using (var rows = database.Query($"select rdb$db_key, {string.Join(", ", columns.Select(Sql.Quote))} from {Sql.Quote(table)}"))
-            while (rows.Read())
-            {
-                var texts = new List<(string, byte[])>();
-                for (var i = 0; i < columns.Length; i++)
-                {
-                    if (rows.IsNull(i + 1)) continue;
-                    var text = rows.Columns[i + 1].Type switch
-                    {
-                        SqlType.Blob => database.ReadBlob(rows.BlobId(i + 1)),
-                        SqlType.Text => rows.Bytes(i + 1).TrimEnd((byte)' ').ToArray(),
-                        _ => rows.Bytes(i + 1).ToArray(),
-                    };
-                    if (!TextRepair.IsValidUtf8(text)) texts.Add((columns[i], Encoding.UTF8.GetBytes(_encoding.GetString(text))));
-                }
-                if (texts.Count > 0) updates.Add((Convert.ToHexString(rows.Bytes(0)), texts));
-            }
-        for (var i = 0; i < updates.Count; i++)
+        long changed = 0;
+        // The rows are changed while they are read. A changed row keeps its place, so none comes twice.
+        using var rows = database.Query($"select rdb$db_key, {string.Join(", ", columns.Select(Sql.Quote))} from {Sql.Quote(table)}");
+        while (rows.Read())
         {
-            var (key, texts) = updates[i];
+            // All of a row in one statement: a check constraint looks at the whole row.
+            var texts = new List<(string Column, byte[] Text)>();
+            for (var i = 0; i < columns.Length; i++)
+            {
+                if (rows.IsNull(i + 1)) continue;
+                var text = rows.Columns[i + 1].Type switch
+                {
+                    SqlType.Blob => database.ReadBlob(rows.BlobId(i + 1)),
+                    SqlType.Text => rows.Bytes(i + 1).TrimEnd((byte)' ').ToArray(),
+                    _ => rows.Bytes(i + 1).ToArray(),
+                };
+                if (!TextRepair.IsValidUtf8(text)) texts.Add((columns[i], Encoding.UTF8.GetBytes(_encoding.GetString(text))));
+            }
+            if (texts.Count == 0) continue;
+            var key = Convert.ToHexString(rows.Bytes(0));
             var length = texts.Sum(text => text.Text.Length);
             bool IsLong(byte[] text) => length > LongestLiteral && text.Length > 100;
             try
@@ -89,8 +87,8 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
                 var samples = texts.Select(text => $"{TextRepair.Lenient(Encoding.Latin1.GetBytes($"{table}.{text.Column}"))}: {TextRepair.Lenient(text.Text.AsSpan(0, Math.Min(text.Text.Length, 80)))}");
                 throw new FirebirdException($"This text could not be corrected. {string.Join(", ", samples)}{Environment.NewLine}{error.Message}", error.Code);
             }
-            if (i % 5000 == 4999) progress("repairing text", before + i + 1);
+            if (++changed % 5000 == 0) progress("repairing text", before + changed);
         }
-        return updates.Count;
+        return changed;
     }
 }

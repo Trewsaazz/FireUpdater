@@ -15,7 +15,8 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 ## Before you start
 
 - **Close the programs that use the database,** or upgrade it through its server (see below).
-- **Have free space** for about three and a half times the size of the database.
+- **Have free space** for about three and a half times the size of the database. With `--work` on another disk, the disk
+  of the result needs one and a half times.
 - **Keep the original** until your programs have worked with the new database for a while.
 
 ## Commands
@@ -57,6 +58,12 @@ fewer cases. When it is not enough, FireUpdater asks you to copy the database fi
 
 **"Must not be empty, but rows have no value."** The database breaks its own rule. The message lists the rows. Give
 them a value in the original and run the upgrade again.
+
+**"Has several rows with the same ..., which must be unique",** or rows that point to something that does not exist. A
+damaged index in the old database let them in. Correct the rows in the original and run the upgrade again.
+
+**"Transactions were prepared, but never finished."** A change over two databases at once was cut off halfway. The
+message says how to keep or undo it with the old Firebird's `gfix`.
 
 **A damaged table.** Repair is a decision for a person, because it can lose rows. Start with Firebird's own
 `gfix -validate` on a copy.

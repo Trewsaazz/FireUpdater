@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using FireUpdater;
+using FireUpdater.Reporting;
 using FireUpdater.Terminal;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -36,8 +37,10 @@ using var shutdown = PosixSignalRegistration.Create(PosixSignal.SIGTERM, EndSoon
 try
 {
     // Without a command, or with a file dropped on the program, a person is at the keyboard.
-    if (args.Length == 0 && !Console.IsInputRedirected && !Console.IsOutputRedirected) return await GuidedScreen.Run(null, cancel.Token);
-    if (args is [var dropped] && (File.Exists(dropped) || Directory.Exists(dropped))) return await GuidedScreen.Run(dropped, cancel.Token);
+    if (args.Length == 0 && !Console.IsInputRedirected && !Console.IsOutputRedirected) return await GuidedScreen.Run([], cancel.Token);
+    if (args is [var dropped] && (File.Exists(dropped) || Directory.Exists(dropped))) return await GuidedScreen.Run([dropped], cancel.Token);
+    // Windows passes full paths. Anything else could be a command with a folder of the same name.
+    if (args.Length > 1 && args.All(path => Path.IsPathFullyQualified(path) && (File.Exists(path) || Directory.Exists(path)))) return await GuidedScreen.Run(args, cancel.Token);
 
     var app = new CommandApp();
     app.Configure(config =>
@@ -65,6 +68,10 @@ catch (UserException error)
 catch (Exception error) when (error is FirebirdException or IOException or UnauthorizedAccessException or CommandAppException)
 {
     return Fail(error.Message, null, ExitCodes.Failed);
+}
+catch (Exception error)
+{
+    return Fail($"Something unexpected went wrong: {error.Message}", ErrorLog.Write(error.ToString()), ExitCodes.Failed);
 }
 finally
 {

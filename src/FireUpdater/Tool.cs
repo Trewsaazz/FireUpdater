@@ -29,6 +29,15 @@ internal static class Tool
         }
     }
 
+    private static Process Start(ProcessStartInfo start, Engine engine, string tool)
+    {
+        try { return Process.Start(start)!; }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            throw new UserException($"{tool}.exe of {engine} cannot be started: {error.Message}", "A virus scanner may have removed it. Unpack FireUpdater again, and make an exception for its folder.");
+        }
+    }
+
     private static async Task<Result> RunOnce(Engine engine, string tool, IReadOnlyList<string> arguments, string folder, string? user, string? password, Action<string>? onLine, CancellationToken cancel)
     {
         var start = new ProcessStartInfo(Path.Combine(engine.Folder, tool + ".exe"), arguments)
@@ -40,7 +49,7 @@ internal static class Tool
         start.Environment["ISC_USER"] = string.IsNullOrEmpty(user) ? "SYSDBA" : user;
         if (!string.IsNullOrEmpty(password)) start.Environment["ISC_PASSWORD"] = password;
 
-        using var process = Process.Start(start)!;
+        using var process = Start(start, engine, tool);
         using var registration = cancel.Register(() => WorkerProcess.Stop(process));
         process.StandardInput.Close();
         var output = new List<string>();

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using FireUpdater.Firebird;
+using FireUpdater.Reporting;
 using FireUpdater.Verify;
 
 namespace FireUpdater.Workers;
@@ -47,7 +48,7 @@ internal static class WorkerProcess
         cancel.ThrowIfCancellationRequested();
         if (failure is not null)
             throw failure.Advice is not null ? new UserException(failure.Error!, failure.Advice) : new FirebirdException(failure.Error!, failure.Code);
-        if (!done) throw new UserException($"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).", (await errors).Trim());
+        if (!done) throw new UserException($"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).", ErrorLog.Write($"{request.Task}\n{await errors}"));
         return result!;
     }
 
