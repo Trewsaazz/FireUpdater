@@ -37,8 +37,11 @@ internal sealed class TestFolder : IDisposable, IProgressView
         Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
     }
 
-    public async Task<string> Value(string engine, string database, string sql) =>
-        (await WorkerProcess.Run<List<string[]>>(new WorkerRequest(WorkerTask.Rows, engine, database) { Lines = [sql] }, Path, null, Cancel))[0][0];
+    public async Task<string> Value(string engine, string database, string sql) => (await Values(engine, database, [sql]))[0];
+
+    /// <summary>One value for each query. All in one process, because starting an engine takes far longer than a query.</summary>
+    public async Task<List<string>> Values(string engine, string database, IEnumerable<string> queries) =>
+        (await WorkerProcess.Run<List<string[]>>(new WorkerRequest(WorkerTask.Rows, engine, database) { Lines = [.. queries] }, Path, null, Cancel)).Select(row => row[0]).ToList();
 
     /// <summary>Everything in the folder, to prove that nothing was left behind.</summary>
     public IEnumerable<string> Contents => Directory.EnumerateFileSystemEntries(Path).Select(entry => System.IO.Path.GetFileName(entry)!).Where(name => name != "script.sql").Order();

@@ -18,7 +18,7 @@ internal sealed class PrivateServer : IDisposable
     /// <param name="users">SQL to run in the security database before the server starts.</param>
     public PrivateServer(string kit, string users = "")
     {
-        var archive = Directory.EnumerateFiles(Path.Combine(Root(), "third_party", "download"), kit + "*.zip").SingleOrDefault(file => !file.Contains("embed", StringComparison.Ordinal));
+        var archive = Directory.EnumerateFiles(Path.Combine(Root(), "third_party", "download"), kit + "*.zip").Where(file => !file.Contains("embed", StringComparison.Ordinal)).Order().LastOrDefault();
         if (archive is null) Assert.Skip($"The kit {kit} is not in third_party/download; eng/make-fixtures.ps1 fetches the 2.0 one.");
         ZipFile.ExtractToDirectory(archive, _folder);
 

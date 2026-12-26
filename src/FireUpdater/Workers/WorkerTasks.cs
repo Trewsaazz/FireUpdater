@@ -53,10 +53,13 @@ internal static class WorkerTasks
     private static List<string[]> Rows(WorkerRequest request)
     {
         using var database = new Database(request.Database, request.User, request.Password);
-        using var rows = database.Query(request.Lines[0]);
         var result = new List<string[]>();
-        while (rows.Read() && result.Count < 100)
-            result.Add(Enumerable.Range(0, rows.Columns.Length).Select(i => rows.Text(i) ?? "NULL").ToArray());
+        foreach (var query in request.Lines)
+        {
+            using var rows = database.Query(query);
+            for (var row = 0; row < 100 && rows.Read(); row++)
+                result.Add(Enumerable.Range(0, rows.Columns.Length).Select(i => rows.Text(i) ?? "NULL").ToArray());
+        }
         return result;
     }
 

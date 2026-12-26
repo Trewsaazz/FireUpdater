@@ -74,6 +74,14 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
     [InlineData("drop procedure p;", "Procedure P")]
     [InlineData("set term ^; alter procedure p returns (x integer) as begin x = 2; suspend; end^ set term ;^", "Procedure P")]
     [InlineData("create table more (id integer);", "MORE")]
+    [InlineData("comment on column t.born is '0';", "Column T.BORN")]
+    [InlineData("create trigger tr for t before insert as begin end;", "Trigger TR")]
+    [InlineData("create exception e 'x';", "Exception E")]
+    [InlineData("create role r;", "Role R")]
+    [InlineData("create domain d as integer;", "Domain D")]
+    [InlineData("create view v as select id from t;", "V")]
+    [InlineData("alter table t add constraint c check (id > 0);", "Constraint C")]
+    [InlineData("alter table t alter id position 2;", "Column T.ID")]
     public async Task One_small_change_is_noticed(string change, string where)
     {
         var differences = await CompareAfter(change);

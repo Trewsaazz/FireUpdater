@@ -14,7 +14,7 @@ engine takes three seconds to shut down.
 | --- | --- |
 | 2.0, 2.1, 2.5 | 2.5.9 embedded |
 | 3.0 | 3.0.14 |
-| 4.0, 5.0 | 5.0.4 |
+| 4.0, 5.0 | 5.0.5 |
 
 Workers use Firebird's C API through `Firebird/Isc.cs`. A connection has character set NONE, so text arrives as the
 bytes that are stored and nothing converts it on the way.
@@ -39,6 +39,11 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 6. **Verify.** The result is read the same way and `Comparer` compares. What is not known to be harmless is an error.
    Only then does the file get its final name.
 
+What is compared: every row, generators and the counters of identity columns, and every column that a system table has in
+both versions, compiled code included. A restore copies compiled code byte for byte, and `LegacyFunctions` turns its own
+changes back before comparing. What belongs to the engine is told by its system flag, not by its name.
+`ComparerTests` changes each of these things one at a time and expects it to be noticed.
+
 ## Text without a character set
 
 Before 2.1 a program could store any bytes as a name, a comment, code or text. `gbak` has options for this, but they
@@ -50,7 +55,7 @@ still lets system tables be written.
   belongs to a constraint, a generator's name or a permission, so those are taken off and put back.
 - `TableTextRepair` corrects rows. Triggers are switched off meanwhile. The indexes of those tables too, because the
   engine works out keys for the old text and fails; the new Firebird builds them.
-- A source on a server, or a copy that has a shadow, is never written to. There `gbak`'s options are used.
+- A source on a server is never written to. There `gbak`'s options are used.
 
 ## Old library functions
 
@@ -68,6 +73,7 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 
 - The source is opened for reading only, and never by an engine.
 - Everything unfinished is in one temporary folder, which is removed however the run ends.
+- `gbak` runs with `-k`, or it would write the shadow of the original again, where the original has it.
 - An existing database is never replaced. On a server, only a database that this run's `gbak` said it created is removed.
 - Database triggers, such as one on connect, do not run. Firebird allows skipping them to the owner and SYSDBA only, so
   they do run when someone else checks or compares a database on a server.

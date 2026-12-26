@@ -75,6 +75,8 @@ The report lists what applies to your database. These come up most:
 - **Functions from other vendors** need a 64-bit version of their library on the new server.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
 - **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.
+- **A shadow,** the live second copy of a database, is not made again. Create it on the new server with `CREATE SHADOW`.
+- **The owner.** A new file keeps the old owner. On a server, the new database belongs to the user of `--to-user`.
 - **Aliases** and **external table files** are outside the database, and have to be moved by hand.
 
 ## Exit codes

@@ -53,9 +53,9 @@ internal static class LegacyFunctions
     /// </remarks>
     public static async Task CallBuiltIns(string backup, IEnumerable<ExternalFunction> functions, CancellationToken cancel)
     {
-        const byte declaredFunction = 100, builtInFunction = 186; // blr_function and blr_sys_function in Firebird's blr.h
+
         // The number of arguments follows the name. It makes a match by chance even less likely.
-        var calls = functions.Select(function => (byte[])[declaredFunction, (byte)function.Name.Length, .. Encoding.ASCII.GetBytes(function.Name), (byte)function.Arguments.Count(argument => argument.Position > 0)]).ToList();
+        var calls = functions.Select(function => (byte[])[DeclaredFunction, (byte)function.Name.Length, .. Encoding.ASCII.GetBytes(function.Name), (byte)function.Arguments.Count(argument => argument.Position > 0)]).ToList();
         if (calls.Count == 0) return;
         var overlap = calls.Max(call => call.Length) - 1;
         await using var file = new FileStream(backup, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
@@ -68,10 +68,27 @@ internal static class LegacyFunctions
                 for (int at = 0, found; (found = buffer.AsSpan(at, length - at).IndexOf(call)) >= 0; at += found + call.Length)
                 {
                     file.Position = start + at + found;
-                    file.WriteByte(builtInFunction);
+                    file.WriteByte(BuiltInFunction);
                 }
         }
     }
+
+    /// <summary>
+    /// Compiled code as it was before <see cref="CallBuiltIns"/>, so that an upgrade that changed only those calls compares
+    /// as equal.
+    /// </summary>
+    public static byte[] WithDeclaredCalls(byte[] code)
+    {
+        for (var at = 0; code.AsSpan(at).IndexOf(BuiltInFunction) is >= 0 and var found; at += found + 1)
+        {
+            var name = code.AsSpan(at + found + 1);
+            if (name.Length > 1 && name.Length > name[0] && BuiltIns.Contains(Encoding.Latin1.GetString(name.Slice(1, name[0])))) code[at + found] = DeclaredFunction;
+        }
+        return code;
+    }
+
+    /// <summary>blr_function and blr_sys_function in Firebird's blr.h.</summary>
+    private const byte DeclaredFunction = 100, BuiltInFunction = 186;
 
     private const string EntryPrefix = "IB_UDF_";
 

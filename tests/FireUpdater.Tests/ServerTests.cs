@@ -43,11 +43,38 @@ public sealed class ServerTests : IDisposable
         Assert.False(busy.Verified);
     }
 
-    private async Task ChangeOn(PrivateServer server, string name)
+    private Task ChangeOn(PrivateServer server, string name) => RunOn(server, name, "create table added_meanwhile (id integer);");
+
+    private async Task RunOn(PrivateServer server, string name, string sql)
     {
-        await File.WriteAllTextAsync(_folder.File("change.sql"), "create table added_meanwhile (id integer);\ncommit;\n", TestFolder.Cancel);
+        await File.WriteAllTextAsync(_folder.File("change.sql"), sql + "\ncommit;\n", TestFolder.Cancel);
         var result = await Tool.Run(new Engine("2.5"), "isql", ["-q", "-bail", "-i", "change.sql", $"{server.Host}:{server.PathOf(name)}"], _folder.Path, "SYSDBA", PrivateServer.Password, null, TestFolder.Cancel);
         Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
+    }
+
+    /// <summary>gbak would write the shadow again where the original has it, and give the database to the login.</summary>
+    [Fact]
+    public async Task The_shadow_is_left_alone_and_a_new_owner_is_said()
+    {
+        using var old = new PrivateServer("Firebird-2.5.9");
+        using var server = new PrivateServer("Firebird-5.0");
+        await _folder.Sql("2.5", _folder.File("source.fdb"), "create table t (id integer); commit; insert into t values (1);", user: "MARIA", create: "");
+        File.Copy(_folder.File("source.fdb"), old.PathOf("sales.fdb"));
+        await RunOn(old, "sales.fdb", $"create shadow 1 '{old.PathOf("sales.shd")}';");
+        var options = From(old, "sales.fdb");
+
+        var local = await _folder.Upgrade(options with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+        Assert.True(local.Verified, UpgradeTests.Describe(local));
+        Assert.Contains(local.Differences, difference => difference.What == "Shadow");
+        Assert.DoesNotContain(local.Differences, difference => difference.What == "Owner");
+
+        var remote = await _folder.Upgrade(options with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password });
+        Assert.True(remote.Verified, UpgradeTests.Describe(remote));
+        Assert.Contains(remote.Differences, difference => difference.What == "Owner" && difference.Detail.Contains("was MARIA, is SYSDBA"));
+
+        // The old server still keeps its shadow.
+        await RunOn(old, "sales.fdb", "insert into t values (2);");
+        Assert.True(File.Exists(old.PathOf("sales.shd")));
     }
 
     [Fact]

@@ -9,6 +9,10 @@ internal sealed class Fingerprint
     public string Charset { get; set; } = "NONE";
     public string Owner { get; set; } = "";
     public bool ForcedWrites { get; set; }
+    public long SweepInterval { get; set; }
+
+    /// <summary>Second copies that the engine kept up to date. A restore does not make them again.</summary>
+    public int Shadows { get; set; }
 
     public List<TableFingerprint> Tables { get; set; } = [];
 
@@ -17,11 +21,23 @@ internal sealed class Fingerprint
 
     public SortedDictionary<string, string> Generators { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>The counters behind identity columns, by "TABLE.COLUMN".</summary>
+    public SortedDictionary<string, string> Identities { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>What people were allowed on system tables, without what every database allows. No restore keeps it.</summary>
+    public SortedSet<string> SystemPermissions { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>System table rows: "TABLE key" to column to value. Long values are hashed.</summary>
     public SortedDictionary<string, SortedDictionary<string, string>> Objects { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>The system table columns that exist here, because versions differ and only common ones compare.</summary>
     public SortedSet<string> ObjectColumns { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Those among them that hold numbers, where versions differ in whether they write 0 or nothing.</summary>
+    public SortedSet<string> NumberColumns { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Those among them that hold compiled code.</summary>
+    public SortedSet<string> CodeColumns { get; set; } = new(StringComparer.Ordinal);
 
     public List<MalformedText> MalformedNames { get; set; } = [];
 
@@ -42,6 +58,7 @@ internal sealed class Fingerprint
 
     /// <summary>Functions from external libraries.</summary>
     public List<ExternalFunction> Functions { get; set; } = [];
+
 }
 
 internal sealed class TableFingerprint

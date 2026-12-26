@@ -26,9 +26,24 @@ internal static class Comparer
         if (source.Dialect != target.Dialect) Add(Severity.Error, "SQL dialect", $"{source.Dialect} became {target.Dialect}");
         CompareTables(source.Tables, target.Tables, Severity.Error, Add);
         CompareTables(source.Computed, target.Computed, Severity.Warning, Add);
-        CompareGenerators(source, target, Add);
+        CompareNumbers("Generator", source.Generators, target.Generators, Add);
+        CompareNumbers("Counter of identity column", source.Identities, target.Identities, Add);
         CompareObjects(source, target, replacedFunctions, Add);
+        CompareSettings(source, target, Add);
         return differences;
+    }
+
+    /// <summary>What is around the data. Nothing here is lost data, but the user should not find out by surprise.</summary>
+    private static void CompareSettings(Fingerprint source, Fingerprint target, Action<Severity, string, string> add)
+    {
+        if (source.Owner != target.Owner && source.Owner != "")
+            add(Severity.Warning, "Owner", $"was {source.Owner}, is {target.Owner}. A database on a server belongs to the login that creates it: use --to-user {source.Owner} to keep the owner");
+        if (source.PageSize != target.PageSize) add(Severity.Note, "Page size", $"was {source.PageSize / 1024} KB, is {target.PageSize / 1024} KB. Smaller pages limit how long an index key can be");
+        if (source.ForcedWrites != target.ForcedWrites) add(Severity.Warning, "Forced writes", $"were {(source.ForcedWrites ? "on" : "off")}, are {(target.ForcedWrites ? "on" : "off")}");
+        if (source.SweepInterval != target.SweepInterval) add(Severity.Warning, "Sweep interval", $"was {source.SweepInterval}, is {target.SweepInterval}");
+        if (source.Shadows > target.Shadows) add(Severity.Warning, "Shadow", "was not made again. Create it on the new server with CREATE SHADOW, if it is still wanted");
+        var lost = source.SystemPermissions.Except(target.SystemPermissions).ToList();
+        if (lost.Count > 0) add(Severity.Warning, "Permissions on system tables", $"are not kept by a restore: {string.Join("; ", lost)}. Everyone may read system tables from Firebird 3.0 on, and nobody may change them");
     }
 
     private static void CompareTables(List<TableFingerprint> source, List<TableFingerprint> target, Severity severity, Action<Severity, string, string> add)
@@ -46,12 +61,12 @@ internal static class Comparer
         foreach (var name in remaining.Keys) add(severity, $"{kind} {name}", "was not in the source");
     }
 
-    private static void CompareGenerators(Fingerprint source, Fingerprint target, Action<Severity, string, string> add)
+    private static void CompareNumbers(string kind, SortedDictionary<string, string> source, SortedDictionary<string, string> target, Action<Severity, string, string> add)
     {
-        foreach (var (name, value) in source.Generators)
+        foreach (var (name, value) in source)
         {
-            if (!target.Generators.TryGetValue(name, out var now)) add(Severity.Error, $"Generator {name}", "is missing");
-            else if (now != value) add(Severity.Error, $"Generator {name}", $"is at {now} instead of {value}");
+            if (!target.TryGetValue(name, out var now)) add(Severity.Error, $"{kind} {name}", "is missing");
+            else if (now != value) add(Severity.Error, $"{kind} {name}", $"is at {now} instead of {value}");
         }
     }
 
@@ -63,19 +78,26 @@ internal static class Comparer
         {
             var (table, name) = Split(key);
             if (IsReplacedFunction(table, name)) continue;
-            var what = $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}".TrimEnd();
+            var what = $"{ObjectReader.Describe(table)} {name.Replace(ObjectReader.Separator, '.')}".TrimEnd();
             if (!target.Objects.TryGetValue(key, out var after))
             {
                 if (table == "RDB$USER_PRIVILEGES" && IsForDroppedFunction(before)) continue;
-                add(Severity.Error, what, "is missing");
+                if (IsOnSystemTable(before)) add(Severity.Warning, what, "was on a system table, which newer versions do not allow");
+                else add(Severity.Error, what, "is missing");
                 continue;
             }
             foreach (var column in before.Keys.Union(after.Keys))
             {
                 if (!source.ObjectColumns.Contains($"{table}.{column}") || !target.ObjectColumns.Contains($"{table}.{column}")) continue;
-                var old = Plain(before.GetValueOrDefault(column));
-                var now = Plain(after.GetValueOrDefault(column));
-                if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
+                var isNumber = source.NumberColumns.Contains($"{table}.{column}");
+                var old = Plain(before.GetValueOrDefault(column), isNumber);
+                var now = Plain(after.GetValueOrDefault(column), isNumber);
+                if (old != now && source.CodeColumns.Contains(column))
+                {
+                    if (before.ContainsKey(SourceOf(column))) add(Severity.Warning, what, "was compiled differently, although its source is the same. That is right when it was compiled again since");
+                    else add(Severity.Error, what, "has other compiled code, and there is no source to compare");
+                }
+                else if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
                     add(Severity.Note, what, "sorts by the Unicode version of the new Firebird, which can order rare characters differently");
                 else if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
@@ -90,7 +112,7 @@ internal static class Comparer
             // The built-in versions of old functions come with their own parameter types and one helper function.
             else if (replacedFunctions.Count > 0 && (table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" || (table == "RDB$FIELDS" && name.StartsWith("RDB$", StringComparison.Ordinal)))) { }
             else if (replacedFunctions.Count > 0 && table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME") == "BOOLEANISLEAPYEAR") { }
-            else add(Severity.Error, $"{ObjectReader.Describe(table)} {name.Replace('|', '.')}", "was not in the source");
+            else add(Severity.Error, $"{ObjectReader.Describe(table)} {name.Replace(ObjectReader.Separator, '.')}", "was not in the source");
         }
         if (newPermissions > 0) add(Severity.Note, "Permissions", $"were added in {newPermissions:N0} places that needed none before Firebird 3.0");
 
@@ -103,6 +125,14 @@ internal static class Comparer
             _ => false,
         };
 
+        static string SourceOf(string codeColumn) => codeColumn == "RDB$DEFAULT_VALUE" ? "RDB$DEFAULT_SOURCE" : codeColumn.Replace("_BLR", "_SOURCE", StringComparison.Ordinal);
+
+        bool IsOnSystemTable(SortedDictionary<string, string> row)
+        {
+            var index = row.GetValueOrDefault("RDB$INDEX_NAME") is { } name && source.Objects.TryGetValue($"RDB$INDICES {name}", out var found) ? found : row;
+            return index.GetValueOrDefault("RDB$RELATION_NAME") is { } relation && relation.Contains('$', StringComparison.Ordinal) && !source.Objects.ContainsKey($"RDB$RELATIONS {relation}");
+        }
+
         // The built-in function that took its place needs no permission.
         bool IsForDroppedFunction(SortedDictionary<string, string> permission) =>
             permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15" && permission.GetValueOrDefault("RDB$RELATION_NAME") is { } function
@@ -110,15 +140,15 @@ internal static class Comparer
 
         static (string Table, string Name) Split(string key) => (key[..key.IndexOf(' ')], key[(key.IndexOf(' ') + 1)..]);
 
-        bool IsReplacedFunction(string table, string name) => table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" && replacedFunctions.Contains(name.Split('|')[0]);
+        bool IsReplacedFunction(string table, string name) => table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" && replacedFunctions.Contains(name.Split(ObjectReader.Separator)[0]);
     }
 
-    /// <summary>Versions differ in whether they leave a flag or text empty or write 0 or nothing in it.</summary>
-    private static string Plain(string? value) => value is null or "" ? "0" : value;
+    /// <summary>Versions differ in whether they leave a flag empty or write 0, and a text empty or write nothing in it.</summary>
+    private static string Plain(string? value, bool isNumber) => value is null or "" ? isNumber ? "0" : "" : value;
 
     /// <summary>A collation's attributes without the versions that the engine notes there itself.</summary>
     private static string WithoutVersions(string attributes) =>
-        Plain(string.Join(';', attributes.Split(';').Where(part => !part.StartsWith("COLL-VERSION=", StringComparison.Ordinal) && !part.StartsWith("ICU-VERSION=", StringComparison.Ordinal))));
+        string.Join(';', attributes.Split(';').Where(part => !part.StartsWith("COLL-VERSION=", StringComparison.Ordinal) && !part.StartsWith("ICU-VERSION=", StringComparison.Ordinal)));
 
-    private static string Show(string value) => value is "0" ? "empty" : $"\"{(value.Length > 120 ? value[..120] + "…" : value)}\"";
+    private static string Show(string value) => value is "0" or "" ? "empty" : $"\"{(value.Length > 120 ? value[..120] + "…" : value)}\"";
 }

@@ -12,7 +12,8 @@ internal sealed class Compiler(WorkerRequest request, Action<string, long> progr
 {
     private const string Probe = "FU$PROBE";
     private readonly List<CompileError> _errors = [];
-    private int _checked, _hidden;
+    private readonly List<string> _hidden = [];
+    private int _checked;
 
     public CompileResult Run()
     {
@@ -67,14 +68,14 @@ internal sealed class Compiler(WorkerRequest request, Action<string, long> progr
 
         foreach (var (item, source, statement) in work)
         {
-            if (string.IsNullOrWhiteSpace(source)) { _hidden++; continue; } // the vendor removed the source on purpose
+            if (string.IsNullOrWhiteSpace(source)) { _hidden.Add(item); continue; } // the vendor removed the source on purpose
             _checked++;
             progress(item, _checked);
             try { database.Execute(statement(source)); }
             catch (FirebirdException error) { _errors.Add(new CompileError(item, error.Message)); }
             database.Rollback();
         }
-        return new CompileResult(_errors, _checked, _hidden);
+        return new CompileResult(_errors, _hidden);
     }
 
     private static List<string?[]> Read(Database database, string sql)

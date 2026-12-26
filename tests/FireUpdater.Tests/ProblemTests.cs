@@ -5,6 +5,23 @@ public sealed class ProblemTests : IDisposable
 {
     private readonly TestFolder _folder = new();
 
+    /// <summary>The names are corrected in a copy, which still says where the shadow of the original is.</summary>
+    [Theory]
+    [InlineData(true), InlineData(false)]
+    public async Task A_repair_leaves_the_shadow_of_the_original_alone(bool shadowIsThere)
+    {
+        var (source, shadow) = (_folder.Fixture("fb20-accents"), _folder.File("source.shd"));
+        await _folder.Sql("2.5", source, $"create shadow 1 '{shadow}';");
+        if (!shadowIsThere) File.Delete(shadow);
+        var before = (TestFolder.Hash(source), shadowIsThere ? TestFolder.Hash(shadow) : "");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { NameCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(shadowIsThere, File.Exists(shadow));
+        Assert.Equal(before, (TestFolder.Hash(source), shadowIsThere ? TestFolder.Hash(shadow) : ""));
+    }
+
     public void Dispose() => _folder.Dispose();
 
     [Fact]
@@ -231,14 +248,11 @@ public sealed class ProblemTests : IDisposable
         // Computed columns are part of the comparison, so stored code was checked with real values too.
         Assert.DoesNotContain(result.Differences, difference => difference.Severity != Severity.Note);
         Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Attention);
-        // One by one, so that a failure names the function.
-        foreach (var call in calls)
-        {
-            // The connection has no character set, so the bytes have to be those of WIN1252.
-            var query = $"select {call.Replace("'\u00D1'", "cast(x'D1' as char(1) character set win1252)").Replace("'ABC\u00D1X'", "'ABC' || cast(x'D1' as char(1) character set win1252) || 'X'")} from rdb$database";
-            var (before, after) = (await _folder.Value("2.5", source, query), await _folder.Value(target, result.Output!.Path, query));
-            Assert.True(before == after, $"{call} was {before} and is now {after}");
-        }
+        // The connection has no character set, so the bytes have to be those of WIN1252.
+        var queries = calls.Select(call => $"select {call.Replace("'\u00D1'", "cast(x'D1' as char(1) character set win1252)").Replace("'ABC\u00D1X'", "'ABC' || cast(x'D1' as char(1) character set win1252) || 'X'")} from rdb$database").ToList();
+        var (before, after) = (await _folder.Values("2.5", source, queries), await _folder.Values(target, result.Output!.Path, queries));
+        Assert.Equal(calls.Length, before.Count);
+        foreach (var (call, was, now) in calls.Zip(before, after)) Assert.True(was == now, $"{call} was {was} and is now {now}");
         Assert.Equal(await _folder.Value("2.5", source, "select a from v"), await _folder.Value(target, result.Output!.Path, "select a from v"));
 
         // A backup and restore by the owner must keep working, because that is what they will do every night.

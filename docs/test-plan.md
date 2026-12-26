@@ -62,7 +62,8 @@ from 2.0 are refused, as they should be.
 - [ ] Tables with no rows, one row, and rows that are all the same
 - [ ] Tables changed while they held rows: columns added, dropped and given another type, up to 255 times
 - [ ] A column added as NOT NULL with a default, which 2.x and 3.0 treat differently
-- [ ] Generators at both ends of their range, and the counters of identity columns (8.1)
+- [x] The counters of identity columns (8.1)
+- [ ] Generators at both ends of their range
 
 ## 3. Text
 
@@ -91,12 +92,13 @@ from 2.0 are refused, as they should be.
 - [ ] Every kind of trigger: each event and moment, positions, on connect, disconnect and transactions, and on changes of
       structure
 - [ ] Keys that refer to their own table or to each other, procedures that call each other, views on views and procedures
-- [ ] Every kind of permission, for every kind of object and holder, also on system tables (8.4)
-- [ ] What 4.0 added: publication, SQL SECURITY, rights of the system for roles, default roles, identity ALWAYS
+- [ ] Every kind of permission, for every kind of object and holder. One on a system table is covered (8.4)
+- [x] What 4.0 added: publication, SQL SECURITY, rights of the system for roles, default roles, identity ALWAYS
 - [ ] Mappings, blob filters and external routines (8.19)
-- [ ] Names with spaces, quotes, dots, `|` and line ends, in lower case, that differ only in case, and of 63 letters
-- [ ] Names that begin with `RDB$`, `MON$` or `SEC$` (8.3)
-- [ ] Code without source (8.2), and code of 1 MB
+- [x] Names with spaces, quotes, dots and `|`, in lower case, that differ only in case, and of more than 31 letters
+- [ ] Names with line ends, and with letters of every script
+- [x] A table whose name begins with `RDB$` (8.3), and code without source (8.2)
+- [ ] Code of 1 MB
 - [ ] Settings of the database: sweep, page buffers, forced writes, linger
 - [ ] 10,000 tables, 50,000 columns and 5,000 procedures
 
@@ -129,7 +131,8 @@ from 2.0 are refused, as they should be.
 - [ ] A header with impossible values. The header is read by our own code, so try thousands of random ones
 - [ ] Transactions in limbo (8.20), and a database whose server crashed in the middle of work
 - [ ] InterBase 6 to 2020 and Firebird 1.x: refused by the right name (8.21), later upgraded (10.2)
-- [ ] A database that has a shadow, whose file is there, is gone, or is in use
+- [x] A database that has a shadow, whose file is there or gone, also when names are repaired
+- [ ] A shadow that is in use
 - [ ] A backup file with the name of a database, and the other way round
 
 ## 7. The comparison itself
@@ -137,13 +140,13 @@ from 2.0 are refused, as they should be.
 "Identical" is only worth something when every difference is noticed. So change one thing in a result, and expect it to
 be found.
 
-- [x] 20 changes to values, rows, a generator, permissions, an index, comments, columns, procedures and tables
-- [ ] One test that goes through **every column of every system table** that is compared, changes it, and expects an
+- [x] 28 changes to values, rows, a generator, permissions, an index, comments, columns, procedures and tables
+- [x] One test that goes through **every column of every system table** that is compared, changes it, and expects an
       error. Written as a loop, so that a new Firebird column is included without work
 - [ ] One changed bit in every type of section 2, in the first, a middle and the last row
 - [ ] Two values swapped between rows, two rows swapped between tables, one row twice and another missing
 - [ ] Each difference that `Comparer` lets pass, next to a real one that looks like it
-- [ ] What it misses today: 8.1 to 8.4, and a comment that is only `0`, which counts as no comment
+- [x] A comment that is only `0`
 - [ ] Mistakes put into our own code by a tool (Stryker.NET), in `Verify/`, `HeaderPage` and the repairs. Each one that no
       test notices is a missing test
 

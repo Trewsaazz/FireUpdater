@@ -14,9 +14,12 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
     /// <param name="Internal">Columns whose values are the engine's own business: numbering, caches, statistics.</param>
     private sealed record SystemTable(string Name, string[] Key, string[] Internal);
 
-    private sealed record SystemColumn(string Name, int Charset);
+    /// <summary>Between the names in a key. A name can hold any character a person can type.</summary>
+    public const char Separator = '\u001F';
 
-    private const int Octets = 1, UnicodeFss = 3, Utf8 = 4;
+    private sealed record SystemColumn(string Name, int Charset, bool IsCode = false);
+
+    private const int Octets = 1, UnicodeFss = 3, Utf8 = 4, Blob = 261, TextBlob = 1, CodeBlob = 2;
 
     private static readonly SystemTable[] Tables =
     [
@@ -57,6 +60,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             if (columns.TryGetValue(table.Name, out var available)) ReadTable(table, available);
         RemoveSystemRows();
         ReadGenerators();
+        if (columns["RDB$RELATION_FIELDS"].Any(column => column.Name == "RDB$GENERATOR_NAME")) ReadIdentities();
         ReadExternalFunctions(columns["RDB$FUNCTIONS"]);
     }
 
@@ -70,12 +74,14 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             """);
         while (rows.Read())
         {
-            // Blobs that are not text are compiled code (BLR) and debug data, which the restore may rewrite.
-            if (rows.Number(3) == 261 && rows.Number(2) != 1) continue;
+            // The other blobs are the engine's own: debug data, permissions as a list, formats.
+            var isCode = rows.Number(3) == Blob && rows.Number(2) == CodeBlob;
+            if (rows.Number(3) == Blob && rows.Number(2) != TextBlob && !isCode) continue;
             var table = rows.Text(0)!;
             if (!columns.TryGetValue(table, out var list)) columns[table] = list = [];
             // The character set of a text blob is not always filled in, but these hold names and code like the rest.
-            list.Add(new SystemColumn(rows.Text(1)!, rows.Number(3) == 261 ? UnicodeFss : (int)rows.Number(4)));
+            list.Add(new SystemColumn(rows.Text(1)!, rows.Number(3) == Blob ? UnicodeFss : (int)rows.Number(4), isCode));
+            if (isCode) result.CodeColumns.Add(rows.Text(1)!);
         }
         return columns;
     }
@@ -85,6 +91,8 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
         var columns = available.Where(column => !table.Internal.Contains(column.Name)).OrderBy(column => column.Name, StringComparer.Ordinal).ToArray();
         foreach (var column in columns) result.ObjectColumns.Add($"{table.Name}.{column.Name}");
         using var rows = database.Query($"select {string.Join(", ", columns.Select(column => column.Name))} from {table.Name}");
+        for (var i = 0; i < columns.Length; i++)
+            if (rows.Columns[i].Type is not (SqlType.Blob or SqlType.Text or SqlType.Varying)) result.NumberColumns.Add($"{table.Name}.{columns[i].Name}");
         while (rows.Read())
         {
             var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -94,6 +102,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
                 if (rows.IsNull(i)) continue;
                 values[columns[i].Name] = rows.Columns[i].Type switch
                 {
+                    SqlType.Blob when columns[i].IsCode => Hash(LegacyFunctions.WithDeclaredCalls(database.ReadBlob(rows.BlobId(i)))),
                     SqlType.Blob => Decode(database.ReadBlob(rows.BlobId(i)), columns[i], raw),
                     SqlType.Text or SqlType.Varying => Decode(rows.Bytes(i), columns[i], raw).TrimEnd(' ', '\0'),
                     _ => rows.Text(i)!,
@@ -103,9 +112,9 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
                 if (onlyWrong && encoding is not null && rows.Columns[i].Type != SqlType.Blob && columns[i].Charset == UnicodeFss && Encoding.UTF8.GetByteCount(values[columns[i].Name]) > rows.Columns[i].Length / 3)
                     result.TooLongNames.Add(values[columns[i].Name]);
             }
-            var key = string.Join('|', table.Key.Select(column => values.GetValueOrDefault(column, ""))).TrimStart('|');
+            var key = string.Join(Separator, table.Key.Select(column => values.GetValueOrDefault(column, ""))).TrimStart(Separator);
             foreach (var (column, bytes) in raw)
-                result.MalformedNames.Add(new MalformedText($"{$"{Describe(table.Name)} {key.Replace('|', '.')}".TrimEnd()}, {column[4..].ToLowerInvariant().Replace('_', ' ')}", bytes));
+                result.MalformedNames.Add(new MalformedText($"{$"{Describe(table.Name)} {key.Replace(Separator, '.')}".TrimEnd()}, {column[4..].ToLowerInvariant().Replace('_', ' ')}", bytes));
             foreach (var (column, value) in values.ToList())
                 if (value.Length > 400) values[column] = $"{value.Length} characters, sha256 {Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)))}";
             // Permissions can repeat with another grantor.
@@ -114,6 +123,8 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             result.Objects[unique] = values;
         }
     }
+
+    private static string Hash(byte[] code) => $"{code.Length} bytes, sha256 {Convert.ToHexStringLower(SHA256.HashData(code))}";
 
     private string Decode(ReadOnlySpan<byte> bytes, SystemColumn column, List<(string, byte[])> malformed)
     {
@@ -135,8 +146,13 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
     /// <summary>Drops what every new database has, and rows that only describe such things.</summary>
     private void RemoveSystemRows()
     {
-        static bool IsSystemName(string name) =>
-            name.StartsWith("RDB$", StringComparison.Ordinal) || name.StartsWith("MON$", StringComparison.Ordinal) || name.StartsWith("SEC$", StringComparison.Ordinal);
+        // Go by the flag: nothing stops a user from calling a table RDB$SOMETHING.
+        HashSet<string> Named(bool byUser, params string[] tables) => result.Objects.Where(row => tables.Contains(row.Key[..row.Key.IndexOf(' ')]) && row.Value.GetValueOrDefault("RDB$SYSTEM_FLAG", "0") == "0" == byUser)
+            .Select(row => row.Key[(row.Key.IndexOf(' ') + 1)..].Split(Separator)[^1]).ToHashSet(StringComparer.Ordinal);
+        var systemTables = Named(false, "RDB$RELATIONS");
+        var systemFunctions = Named(false, "RDB$FUNCTIONS");
+        var systemTriggers = result.Objects.Where(row => row.Key.StartsWith("RDB$TRIGGERS ", StringComparison.Ordinal) && row.Value.GetValueOrDefault("RDB$SYSTEM_FLAG") == "1").Select(row => row.Key["RDB$TRIGGERS ".Length..]).ToHashSet(StringComparer.Ordinal);
+        var usersOwn = Named(true, "RDB$RELATIONS", "RDB$PROCEDURES", "RDB$FUNCTIONS", "RDB$PACKAGES", "RDB$EXCEPTIONS", "RDB$GENERATORS", "RDB$ROLES");
 
         bool IsUserObject(string table, SortedDictionary<string, string> row)
         {
@@ -145,16 +161,23 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             if (table != "RDB$TRIGGERS" && Get("RDB$SYSTEM_FLAG") is not ("" or "0")) return false;
             return table switch
             {
-                "RDB$TRIGGERS" => Get("RDB$SYSTEM_FLAG") != "1" && !IsSystemName(Get("RDB$RELATION_NAME")),
-                "RDB$TRIGGER_MESSAGES" => !Get("RDB$TRIGGER_NAME").StartsWith("RDB$TRIGGER_", StringComparison.Ordinal),
-                "RDB$RELATION_FIELDS" or "RDB$INDICES" or "RDB$RELATION_CONSTRAINTS" => !IsSystemName(Get("RDB$RELATION_NAME")),
-                "RDB$INDEX_SEGMENTS" => result.Objects.TryGetValue($"RDB$INDICES {Get("RDB$INDEX_NAME")}", out var index) && !IsSystemName(index.GetValueOrDefault("RDB$RELATION_NAME", "")),
-                "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" => !IsSystemName(Get("RDB$FUNCTION_NAME")),
-                "RDB$USER_PRIVILEGES" => Get("RDB$RELATION_NAME") != "" && !IsSystemName(Get("RDB$RELATION_NAME")) && !Get("RDB$RELATION_NAME").StartsWith("SQL$", StringComparison.Ordinal),
-                "RDB$VIEW_RELATIONS" => !IsSystemName(Get("RDB$VIEW_NAME")),
+                "RDB$TRIGGERS" => Get("RDB$SYSTEM_FLAG") != "1",
+                "RDB$TRIGGER_MESSAGES" => !systemTriggers.Contains(Get("RDB$TRIGGER_NAME")),
+                "RDB$RELATION_FIELDS" or "RDB$RELATION_CONSTRAINTS" => !systemTables.Contains(Get("RDB$RELATION_NAME")),
+                "RDB$INDEX_SEGMENTS" => result.Objects.TryGetValue($"RDB$INDICES {Get("RDB$INDEX_NAME")}", out var index) && index.GetValueOrDefault("RDB$SYSTEM_FLAG", "0") == "0",
+                "RDB$USER_PRIVILEGES" => Get("RDB$RELATION_NAME") != "" && !IsOnSystemObject(Get("RDB$RELATION_NAME")) && !Get("RDB$RELATION_NAME").StartsWith("SQL$", StringComparison.Ordinal),
+                "RDB$FUNCTION_ARGUMENTS" => Get("RDB$PACKAGE_NAME") != "" || !systemFunctions.Contains(Get("RDB$FUNCTION_NAME")),
+                "RDB$VIEW_RELATIONS" => !systemTables.Contains(Get("RDB$VIEW_NAME")),
                 _ => true,
             };
         }
+
+        // Domains and character sets have no mark of their own in this list, so the rest goes by the engine's prefixes.
+        bool IsOnSystemObject(string name) => !usersOwn.Contains(name) && (name.StartsWith("RDB$", StringComparison.Ordinal) || name.StartsWith("MON$", StringComparison.Ordinal) || name.StartsWith("SEC$", StringComparison.Ordinal));
+
+        foreach (var row in result.Objects.Where(row => row.Key.StartsWith("RDB$USER_PRIVILEGES ", StringComparison.Ordinal)).Select(row => row.Value))
+            if (systemTables.Contains(row.GetValueOrDefault("RDB$RELATION_NAME", "")) && row.GetValueOrDefault("RDB$USER", "") is not ("PUBLIC" or "SYSDBA") and var user && user != result.Owner)
+                result.SystemPermissions.Add($"{user}: {DescribePrivilege(row.GetValueOrDefault("RDB$PRIVILEGE", ""))} on {row["RDB$RELATION_NAME"]}");
 
         foreach (var key in result.Objects.Where(row => !IsUserObject(row.Key[..row.Key.IndexOf(' ')], row.Value)).Select(row => row.Key).ToList())
             result.Objects.Remove(key);
@@ -167,6 +190,18 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             while (rows.Read()) names.Add(rows.RawName(0));
         foreach (var name in names)
             result.Generators[Display(name)] = database.Scalar($"select gen_id({Sql.Quote(name)}, 0) from rdb$database") ?? "";
+    }
+
+    private static string DescribePrivilege(string letter) => letter switch { "S" => "SELECT", "I" => "INSERT", "U" => "UPDATE", "D" => "DELETE", "R" => "REFERENCES", _ => letter };
+
+    /// <summary>An identity column has a generator of its own, which is marked as the engine's.</summary>
+    private void ReadIdentities()
+    {
+        var columns = new List<(string Table, string Column, string Generator)>();
+        using (var rows = database.Query("select rdb$relation_name, rdb$field_name, rdb$generator_name from rdb$relation_fields where rdb$generator_name is not null"))
+            while (rows.Read()) columns.Add((rows.RawName(0), rows.RawName(1), rows.RawName(2)));
+        foreach (var (table, column, generator) in columns)
+            result.Identities[$"{Display(table)}.{Display(column)}"] = database.Scalar($"select gen_id({Sql.Quote(generator)}, 0) from rdb$database") ?? "";
     }
 
     private string Display(string raw) => Decode(Encoding.Latin1.GetBytes(raw), new SystemColumn("", UnicodeFss), []);
@@ -203,7 +238,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
 
     private string ComputedColumn(string domain) =>
         result.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_FIELDS ", StringComparison.Ordinal) && row.Value.GetValueOrDefault("RDB$FIELD_SOURCE") == domain)
-            .Select(row => row.Key["RDB$RELATION_FIELDS ".Length..].Replace('|', '.')).FirstOrDefault(domain);
+            .Select(row => row.Key["RDB$RELATION_FIELDS ".Length..].Replace(Separator, '.')).FirstOrDefault(domain);
 
     /// <summary>"RDB$RELATION_FIELDS" as a person would say it.</summary>
     public static string Describe(string table) => table switch

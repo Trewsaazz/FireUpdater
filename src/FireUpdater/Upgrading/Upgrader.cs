@@ -109,7 +109,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         work.RequireSpace(checkOnly ? size + (64 << 20) : size * 7 / 2);
         var copy = await work.Copy(_options.Source.Path, "source.fdb", header, cancel);
         session.SourceRequest = new WorkerRequest(WorkerTask.Identify, session.SourceEngine.Version, copy);
-        await session.FindOutWhatCanBeRepaired(header, cancel);
+        session.CanRepair = header.OdsMajor == Session.RepairableOds;
         view.End($"Firebird {header.Version}, {Words.Size(size)}");
         return header;
     }

@@ -131,7 +131,7 @@ shipped with the tool, because database servers are often offline.
 | --- | --- | --- |
 | Firebird 2.0, 2.1, 2.5 | ODS 11.0, 11.1, 11.2 | 2.5.9 |
 | Firebird 3.0 | ODS 12.x | 3.0.14 |
-| Firebird 4.0, 5.0 | ODS 13.0, 13.1 | 5.0.4 |
+| Firebird 4.0, 5.0 | ODS 13.0, 13.1 | 5.0.5 |
 
 Targets for 1.0 are 3.0, 4.0 and 5.0 (decided 2026-12-23). The 4.0.7 kit is there only to create 4.0 targets. Upgrades only, no downgrades.
 Files older than ODS 11.0 (InterBase, Firebird 1.x) are refused with a clear message.
@@ -260,16 +260,18 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 
 **It says "identical" when something is different.** These come first, because they break the one promise.
 
-- [ ] **8.1 Counters of identity columns are not compared.** With the counter of a result set back to 1, `verify` still
+- [x] **8.1 Counters of identity columns are not compared.** With the counter of a result set back to 1, `verify` still
       said "Identical", and the next insert failed on a duplicate key. Sources from 3.0 and 4.0. *Seen*
-- [ ] **8.2 Compiled code without its source is not compared.** Two procedures with different code and the source
-      removed were "Identical". Two of our own repairs edit compiled code, so a slip there would go unnoticed. Compare
-      it, or list each piece as not compared. *Seen*
-- [ ] **8.3 Users' objects named `RDB$`, `MON$` or `SEC$` are skipped.** A missing index and a different default on a
+- [x] **8.2 Compiled code without its source is not compared.** Two procedures with different code and the source
+      removed were "Identical". Two of our own repairs edit compiled code, so a slip there would go unnoticed. Now it is
+      compared, and `check` lists code without source. *Seen*
+- [x] **8.3 Users' objects named `RDB$`, `MON$` or `SEC$` are skipped.** A missing index and a different default on a
       table `RDB$MINE` were not noticed. Go by the system flag, not by the name. *Seen*
-- [ ] **8.4 Permissions on system tables disappear without a word.** Report them. *Seen*
-- [ ] **8.5 Changes the report does not mention:** a shadow that is not recreated, a result on a server that belongs to
-      whoever logged in instead of the old owner (*seen*), and small pages that became 8 KB (*read*).
+- [x] **8.4 Permissions on system tables disappear without a word.** Report them. *Seen*
+- [x] **8.5 Changes the report does not mention:** a shadow that is not recreated, a result on a server that belongs to
+      whoever logged in instead of the old owner, and small pages that became 8 KB. Only a source on a server tells that
+      it has a shadow: in a copied file the engine hides it. A server on the same computer with a shadow could not be
+      upgraded at all, because `gbak` wanted to write the shadow again. *Seen*
 
 **It fails after hours of work, when it could have known in the first minutes.**
 
@@ -315,7 +317,7 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 
 **The engines.**
 
-- [ ] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25. FireUpdater still has 5.0.4.
+- [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 
@@ -323,7 +325,7 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 
 The full list, with what is covered today, is in [test-plan.md](test-plan.md). The parts that matter most:
 
-- [ ] **9.1** Test the comparison itself: change every kind of thing in a result, one at a time, and see it noticed
+- [x] **9.1** Test the comparison itself: change every kind of thing in a result, one at a time, and see it noticed
 - [ ] **9.2** Put the generator of random databases in the repository, and run new ones every night. The 72 in the README
       were made with one that is not in it
 - [ ] **9.3** Every source version, target version and server type against each other

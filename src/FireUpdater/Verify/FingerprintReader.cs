@@ -24,6 +24,8 @@ internal sealed class FingerprintReader(WorkerRequest request, Action<string, lo
         _result.PageSize = (int)database.Info(14);
         _result.SizeInBytes = _result.PageSize * database.Info(21);
         _result.ForcedWrites = database.Info(52) != 0;
+        _result.SweepInterval = database.Info(31);
+        _result.Shadows = int.Parse(database.Scalar("select count(distinct rdb$shadow_number) from rdb$files where rdb$shadow_number > 0")!);
         _result.Charset = database.Scalar("select rdb$character_set_name from rdb$database") ?? "NONE";
         _result.Owner = database.Scalar("select rdb$owner_name from rdb$relations where rdb$relation_name = 'RDB$DATABASE'") ?? "";
 

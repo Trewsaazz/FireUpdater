@@ -22,7 +22,7 @@ internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Data
     public bool StructureOnly { get; init; }
     public List<string>? OnlyTables { get; init; }
 
-    /// <summary>Statements for Execute, one query for Rows, names for ReservedNames, a table and its columns separated by tabs for RepairText.</summary>
+    /// <summary>Statements for Execute, queries for Rows, names for ReservedNames, a table and its columns separated by tabs for RepairText.</summary>
     public List<string> Lines { get; init; } = [];
 }
 
@@ -31,7 +31,7 @@ internal sealed record WorkerMessage(string? Step = null, long Rows = 0, System.
 
 internal sealed record Identity(string EngineVersion, int Connections, List<string> OtherUsers);
 
-internal sealed record CompileResult(List<CompileError> Errors, int Checked, int Hidden);
+internal sealed record CompileResult(List<CompileError> Errors, List<string> Hidden);
 
 internal sealed record CompileError(string Item, string Message);
 

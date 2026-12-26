@@ -16,20 +16,14 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     /// <summary>Whoever restores a database becomes its owner, so the restore runs under the old owner's name.</summary>
     public string Owner { get; set; } = "SYSDBA";
 
-    /// <summary>True when the source is a working copy in which text can be corrected, before gbak sees it.</summary>
-    public bool CanRepair { get; private set; }
-
-    private const int RepairableOds = 11;
-
     /// <summary>
-    /// Only the 2.5 engine lets its system tables be written. A shadow is a second file that the engine keeps equal, so
-    /// writing to the copy would write to the original's shadow.
+    /// True when the source is a working copy in which text can be corrected, before gbak sees it. Only the 2.5 engine lets
+    /// its system tables be written. A shadow of the original is safe: the engine gives it up when the file it opens is
+    /// not the one the shadow was made for.
     /// </summary>
-    public async Task FindOutWhatCanBeRepaired(HeaderPage header, CancellationToken cancel)
-    {
-        CanRepair = header.OdsMajor == RepairableOds &&
-            (await Source<List<string[]>>(WorkerTask.Rows, cancel, request => request with { Lines = ["select count(*) from rdb$files"] }))[0][0] == "0";
-    }
+    public bool CanRepair { get; set; }
+
+    public const int RepairableOds = 11;
 
     /// <summary>The same source, read with other answers.</summary>
     public Session With(UpgradeOptions changed) => new(changed, work, view)
@@ -73,6 +67,12 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
         {
             var repaired = await ReadSource(cancel, request => request);
             (source.Tables, source.Computed) = (repaired.Tables, repaired.Computed);
+            // The code was read with its old names in it. What the repair made of them is what the result must have.
+            if (source.RepairedNames > 0)
+                foreach (var (key, row) in source.Objects)
+                    if (repaired.Objects.TryGetValue(key, out var after))
+                        foreach (var column in source.CodeColumns.Where(row.ContainsKey))
+                            if (after.TryGetValue(column, out var code)) row[column] = code;
             var damage = !isRepairable ? [] : Comparer.Compare(source, repaired, []).Where(difference => difference.Severity == Severity.Error).ToList();
             if (damage.Count > 0)
                 throw new UserException("The names in this database could not be corrected without changing something else.", string.Join(Environment.NewLine, damage.Take(20).Select(difference => $"{difference.What}: {difference.Detail}")));
@@ -130,8 +130,9 @@ internal sealed class Session(UpgradeOptions options, WorkArea work, IProgressVi
     public async Task<RestoreResult> Restore(string file, string database, bool structureOnly, CancellationToken cancel)
     {
         var isServer = !structureOnly && options.Output is { IsServer: true };
-        // -mode: the working copy is marked read-only, and that must not carry over.
-        List<string> arguments = ["-c", "-v", "-mode", "read_write"];
+        // -mode: the working copy is marked read-only, and that must not carry over. -k: no shadow, which gbak would
+        // write where the source has its own.
+        List<string> arguments = ["-c", "-v", "-k", "-mode", "read_write"];
         // Small pages limit how long an index key can be, and 8 KB is the default since Firebird 3.0.
         if (structureOnly || SourcePageSize < 8192) arguments.AddRange(["-p", "8192"]);
         if (structureOnly) arguments.Add("-m");

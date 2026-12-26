@@ -24,5 +24,6 @@ if ((Get-FileHash $kit -Algorithm SHA256).Hash -ne 'D799E930B1D658BBEB048933EC4E
 
 dotnet build (Join-Path $root 'FireUpdater.slnx') -c $Configuration
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& (Join-Path $root "tests/FireUpdater.Tests/bin/$Configuration/net10.0/win-x64/FireUpdater.Tests.exe") @TestArguments
+# Each test has its own folder and its own engines, so they can all run side by side.
+& (Join-Path $root "tests/FireUpdater.Tests/bin/$Configuration/net10.0/win-x64/FireUpdater.Tests.exe") --parallel all @TestArguments
 exit $LASTEXITCODE

@@ -93,7 +93,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
     {
         var index = source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_CONSTRAINTS ", StringComparison.Ordinal))
             .FirstOrDefault(row => row.Value.GetValueOrDefault("RDB$RELATION_NAME") == table && row.Value.GetValueOrDefault("RDB$CONSTRAINT_TYPE") == "PRIMARY KEY").Value?.GetValueOrDefault("RDB$INDEX_NAME");
-        return index is null ? [] : source.Objects.Where(row => row.Key.StartsWith($"RDB$INDEX_SEGMENTS {index}|", StringComparison.Ordinal))
+        return index is null ? [] : source.Objects.Where(row => row.Key.StartsWith($"RDB$INDEX_SEGMENTS {index}{ObjectReader.Separator}", StringComparison.Ordinal))
             .OrderBy(row => int.Parse(row.Value.GetValueOrDefault("RDB$FIELD_POSITION", "0"))).Select(row => row.Value["RDB$FIELD_NAME"]).ToList();
     }
 
@@ -130,8 +130,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var restore = await session.Restore("trial.fbk", session.Work.File("trial.fdb"), structureOnly: true, cancel);
         if (!restore.Created)
         {
-            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", restore.Messages, options.NameCharset is not null && !session.CanRepair
-                ? "Copy the database file from the server and upgrade the file: FireUpdater can repair more there. If it is a file already, drop its shadow in a copy first."
+            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", restore.Messages, options.NameCharset is not null && options.Source.IsServer
+                ? "Copy the database file from the server and upgrade the file: FireUpdater can repair more there."
                 : "Fix what the messages name in the original, then run this again.");
             return;
         }
@@ -149,6 +149,10 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(ProblemKind.Attention, $"{Words.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",
                 errors.Select(error => $"{error.Item}: {error.Message.ReplaceLineEndings(" ")}").ToList(),
                 $"{options.Target} no longer accepts how they are written, often because a name became a reserved word. Put the name in double quotes, or change it, the next time you edit them.");
+
+        if (compiled.Hidden.Count > 0)
+            Add(ProblemKind.Attention, $"{Words.Count(compiled.Hidden.Count, "piece of code has", "pieces of code have")} no source", compiled.Hidden,
+                "Their maker removed it. They keep running as they are, but nobody can edit them, and FireUpdater cannot tell whether the new version would still accept them.");
 
         var names = PlainNames();
         var before = await session.Source<List<string>>(WorkerTask.ReservedNames, cancel, request => request with { Lines = names });
@@ -169,7 +173,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         let table = row.Key[..space]
         where NamedTables.Contains(table)
         let path = row.Key[(space + 1)..]
-        select (path.Split('|')[^1], $"{ObjectReader.Describe(table).ToLowerInvariant()} {path.Replace('|', '.')}");
+        select (path.Split(ObjectReader.Separator)[^1], $"{ObjectReader.Describe(table).ToLowerInvariant()} {path.Replace(ObjectReader.Separator, '.')}");
 
     /// <summary>Names that could be written without quotes; the others were always quoted.</summary>
     private List<string> PlainNames() => Names().Select(item => item.Name).Distinct()

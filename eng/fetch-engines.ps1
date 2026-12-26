@@ -61,8 +61,8 @@ $kits = @(
     @{
         Version = '5.0'; Engine = 'Engine13'
         Parts = @(@{
-                Url = "$github/v5.0.4/Firebird-5.0.4.1812-0-windows-x64.zip"
-                Sha256 = '01E844FCE4D5F53272A76205DBC3A1BA4B782AB8E8EADCD808CDBCCD9CE13B72'
+                Url = "$github/v5.0.5/Firebird-5.0.5.2084-0-windows-x64.zip"
+                Sha256 = '1CCC6C17906089843982B2073F847B77F76C344523A4ADC2100BF80EDC9C8492'
                 Files = $modern
             })
     }
