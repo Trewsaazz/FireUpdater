@@ -184,12 +184,7 @@ internal sealed class TestCommand : AsyncCommand<TestSettings>
         var view = Runner.View(settings.Json);
         try
         {
-            var database = Location.Parse(settings.Database);
-            var outcome = await ConnectionTest.Run(database, settings.User, Passwords.Get("FIREUPDATER_PASSWORD", settings.User, database.Host!), view, cancel);
-            if (view is JsonView) JsonView.Write(new { result = outcome });
-            else
-                ResultView.ShowProblems(AnsiConsole.Console, outcome.Obstacles.Select(obstacle => new Problem(outcome.SignsIn ? ProblemKind.Attention : ProblemKind.Blocks, obstacle.Title, [], obstacle.Advice)), inReport: false);
-            return outcome.SignsIn ? ExitCodes.Done : ExitCodes.Failed;
+            return await Runner.TestConnection(Location.Parse(settings.Database), settings.User, view, cancel);
         }
         catch { (view as ConsoleView)?.Interrupt(); throw; }
     }
@@ -215,21 +210,8 @@ internal sealed class UsersCommand : AsyncCommand<UsersSettings>
     public override async Task<int> ExecuteAsync(CommandContext context, UsersSettings settings, CancellationToken cancel)
     {
         var view = new ConsoleView(AnsiConsole.Console);
-        var output = Path.GetFullPath(settings.Out);
-        if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
-        var source = Location.Parse(settings.Database);
-        if (source.IsServer && settings.KeepPasswords) throw new UserException("A running server does not give out its passwords.", "Copy its security database (security2.fdb, security3.fdb or security4.fdb) and give that file.");
-        try
-        {
-            var accounts = await UserScript.Read(source, settings.User, source.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", settings.User, source.Host!) : null, view, cancel);
-            await File.WriteAllTextAsync(output, UserScript.Write(accounts, settings.KeepPasswords), cancel);
-        }
+        try { return await Runner.WriteUsers(Location.Parse(settings.Database), settings.User, settings.KeepPasswords, Path.GetFullPath(settings.Out), view, cancel); }
         catch { view.Interrupt(); throw; }
-        AnsiConsole.WriteLine();
-        AnsiConsole.Write("  Script   ");
-        Runner.WritePath(output);
-        AnsiConsole.WriteLine("  It says at the top how to run it on the new server. It contains passwords: keep it private and delete it after use.");
-        return ExitCodes.Done;
     }
 }
 
@@ -261,6 +243,28 @@ internal static class Runner
     {
         try { return Report.Write(result); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return $"could not be written: {error.Message}"; }
+    }
+
+    public static async Task<int> WriteUsers(Location source, string user, bool keepPasswords, string output, IProgressView view, CancellationToken cancel)
+    {
+        if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
+        if (source.IsServer && keepPasswords) throw new UserException("A running server does not give out its passwords.", "Copy its security database (security2.fdb, security3.fdb or security4.fdb) and give that file.");
+        var accounts = await UserScript.Read(source, user, source.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", user, source.Host!) : null, view, cancel);
+        await File.WriteAllTextAsync(output, UserScript.Write(accounts, keepPasswords), cancel);
+        AnsiConsole.WriteLine();
+        AnsiConsole.Write("  Script   ");
+        WritePath(output);
+        AnsiConsole.WriteLine("  It says at the top how to run it on the new server. It contains passwords: keep it private and delete it after use.");
+        return ExitCodes.Done;
+    }
+
+    public static async Task<int> TestConnection(Location database, string user, IProgressView view, CancellationToken cancel)
+    {
+        var outcome = await ConnectionTest.Run(database, user, Passwords.Get("FIREUPDATER_PASSWORD", user, database.Host!), view, cancel);
+        if (view is JsonView) JsonView.Write(new { result = outcome });
+        else
+            ResultView.ShowProblems(AnsiConsole.Console, outcome.Obstacles.Select(obstacle => new Problem(outcome.SignsIn ? ProblemKind.Attention : ProblemKind.Blocks, obstacle.Title, [], obstacle.Advice)), inReport: false);
+        return outcome.SignsIn ? ExitCodes.Done : ExitCodes.Failed;
     }
 
     public static IProgressView View(bool json) => json ? new JsonView() : new ConsoleView(AnsiConsole.Console);

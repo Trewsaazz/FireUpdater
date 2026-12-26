@@ -20,7 +20,7 @@ internal sealed class ConsoleView(IAnsiConsole console) : IProgressView
             _step = step;
             _sinceUpdate.Restart();
             _sinceBegin.Restart();
-            if (_live) Rewrite("working", "grey");
+            if (_live) Rewrite("working");
         }
     }
 
@@ -31,7 +31,7 @@ internal sealed class ConsoleView(IAnsiConsole console) : IProgressView
             // Ten updates a second is all an eye can follow; more would slow the work down.
             if (!_live || _step is null || _sinceUpdate.ElapsedMilliseconds < 100) return;
             _sinceUpdate.Restart();
-            Rewrite(done > 0 ? $"{done:P0}{Left(_sinceBegin.Elapsed, done)}  {text}" : text, "grey");
+            Rewrite(done > 0 ? $"{done:P0}{Left(_sinceBegin.Elapsed, done)}  {text}" : text);
         }
     }
 
@@ -43,9 +43,12 @@ internal sealed class ConsoleView(IAnsiConsole console) : IProgressView
     {
         lock (_lock)
         {
-            if (_live) Rewrite(summary, null);
-            else console.Markup($"{new string(' ', Indent)}{_step!.PadRight(StepWidth)}{Markup.Escape(summary)}");
+            if (_live) console.Write(new ControlCode("\r\u001b[2K"));
+            // In a narrow window the result goes on below. Cut off, it could hide that something differs.
+            var fits = Indent + StepWidth + summary.Length < console.Profile.Width;
+            console.Markup($"{new string(' ', Indent)}{_step!.PadRight(StepWidth)}{(fits ? Markup.Escape(summary) : "")}");
             console.WriteLine();
+            if (!fits) console.Write(new Padder(new Text(summary), new Padding(Indent * 2, 0, 0, 0)));
             _step = null;
         }
     }
@@ -60,11 +63,11 @@ internal sealed class ConsoleView(IAnsiConsole console) : IProgressView
         }
     }
 
-    private void Rewrite(string text, string? style)
+    private void Rewrite(string text)
     {
         var room = Math.Max(10, console.Profile.Width - Indent - StepWidth - 1);
         text = Markup.Escape(text.Length > room ? text[..(room - 1)] + "…" : text);
         console.Write(new ControlCode("\r\u001b[2K"));
-        console.Markup($"{new string(' ', Indent)}{_step!.PadRight(StepWidth)}{(style is null ? text : $"[{style}]{text}[/]")}");
+        console.Markup($"{new string(' ', Indent)}{_step!.PadRight(StepWidth)}[grey]{text}[/]");
     }
 }

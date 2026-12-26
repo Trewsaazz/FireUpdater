@@ -82,6 +82,7 @@ catch (Exception error)
 finally
 {
     finished.Set();
+    GuidedScreen.KeepWindow();
 }
 
 int Fail(string message, string? advice, int code)
