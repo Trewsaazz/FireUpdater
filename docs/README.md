@@ -27,3 +27,4 @@ The graph is a snapshot. Confirm callers and tests with a text search before edi
 | [project-layout.md](project-layout.md) | Which folder holds what |
 | [adding-a-feature.md](adding-a-feature.md) | Adding a check, a Firebird version, or a harmless difference |
 | [roadmap.md](roadmap.md) | Why the tool exists, the decisions, what is done and what is open |
+| [test-plan.md](test-plan.md) | Every case the tests must cover, and which ones they cover today |

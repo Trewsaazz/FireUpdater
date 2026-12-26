@@ -1,0 +1,258 @@
+# Test plan
+
+Every case FireUpdater has to handle, for [Phase 9](roadmap.md#phase-9-test-everything-xl) of the roadmap.
+**[x]** means that a test in `tests/` covers it today. **[ ]** means that none does, even when it was tried by hand.
+A number such as 8.1 points to the roadmap.
+
+**Contents:** [What every test checks](#what-every-test-checks) · [Versions](#1-versions) · [Data](#2-data) ·
+[Text](#3-text) · [Structure](#4-structure) · [Old code and functions](#5-old-code-and-functions) ·
+[Broken and unusual databases](#6-broken-and-unusual-databases) · [The comparison itself](#7-the-comparison-itself) ·
+[Random databases](#8-random-databases) · [Interruptions](#9-interruptions) · [Files and disks](#10-files-and-disks) ·
+[Servers](#11-servers) · [Users](#12-users) · [Commands and screen](#13-commands-and-screen) ·
+[Windows](#14-windows) · [Size and speed](#15-size-and-speed) · [Real databases](#16-real-databases) ·
+[When each test runs](#when-each-test-runs)
+
+## What every test checks
+
+A test that upgrades a database checks all of this, in one shared method, so that no test forgets a part:
+
+- [ ] The result is verified, or the run stopped with the expected message
+- [ ] The source has the same SHA-256 as before. Today only some tests check this
+- [ ] Nothing is left behind except the result and its report
+- [ ] `check` said beforehand what would happen. A problem that only shows up later is a failure of the check
+- [ ] The result passes `gfix -validate -full`, and can be backed up and restored again with its own version
+- [ ] A second, independent comparison agrees: both databases exported as text with `isql` and compared. A mistake in our
+      own reader would otherwise be on both sides and stay hidden
+
+## 1. Versions
+
+| From | To 3.0 | To 4.0 | To 5.0 |
+| --- | --- | --- | --- |
+| 2.0 | [x] | [x] | [x] |
+| 2.1 | [x] | [x] | [x] |
+| 2.5 | [x] | [x] | [x] |
+| 3.0 | | [x] | [x] |
+| 4.0 | | | [x] |
+
+These pass with small databases: six from 2.0, two from 2.1, and one with a few tables from each later version. Two more
+from 2.0 are refused, as they should be.
+
+- [ ] The complete structure and data of sections 2 to 5 from **every** source version, each with what that version added
+- [ ] Files made by the first and the last release of each version: 2.0.0, 2.1.0, 2.5.0, 3.0.0, 4.0.0
+- [ ] Files made by 32-bit and by Linux servers
+- [ ] Two steps give the same as one: 2.0 to 3.0 to 5.0 against 2.0 to 5.0
+- [x] A version that is not newer is refused
+- [ ] Every new kit runs the whole plan before it is shipped (8.24)
+
+## 2. Data
+
+- [x] Every type of 2.0: whole numbers, NUMERIC, floating point, dates and times, CHAR and VARCHAR, text and binary blobs
+- [x] BOOLEAN; INT128, DECFLOAT and time zones
+- [x] NULL, empty text and trailing spaces
+- [x] Array columns, in Firebird's own sample database only
+- [ ] For every type: the smallest and largest value, zero, one step on either side of each, and NULL
+- [ ] NUMERIC and DECIMAL in every precision and scale, in dialects 1 and 3
+- [ ] Floating point: -0, infinity, NaN and the smallest numbers, which old libraries could store
+- [ ] Dates outside the years 1 to 9999, 29 February, and every time zone 4.0 and 5.0 know, around clock changes
+- [ ] CHAR and VARCHAR with a zero byte, only spaces, one character, and the full length
+- [ ] Blobs of 0, 1, 32,767, 32,768, 65,535 and 65,536 bytes, of 100 MB, and over 2 GB. Many segments, streams, and
+      subtypes a program made up
+- [ ] Arrays of every type, with several dimensions, negative bounds, and accented text
+- [ ] The widest row Firebird allows, a table with 1,000 columns, and a table with one column
+- [ ] Tables with no rows, one row, and rows that are all the same
+- [ ] Tables changed while they held rows: columns added, dropped and given another type, up to 255 times
+- [ ] A column added as NOT NULL with a default, which 2.x and 3.0 treat differently
+- [ ] Generators at both ends of their range, and the counters of identity columns (8.1)
+
+## 3. Text
+
+- [x] Names, comments and code typed in WIN1252, with some that were right already
+- [x] Wrong text in UTF8 and UNICODE_FSS columns, in keys, indexes and long values, without starting triggers
+- [x] A character set that cannot read the text is refused, and a second answer works
+- [x] A name that is too long once corrected
+- [ ] Each of the 42 character sets the program offers, with every byte it has, as names and as data
+- [ ] Every Firebird character set as a column, with each of its collations
+- [ ] Malformed text in SJIS_0208, EUCJ_0208, KSC_5601, BIG_5 and GB_2312 (8.9)
+- [ ] Text in two old character sets in one database, one table, and one column (10.4)
+- [ ] Accented text in columns of character set NONE (10.5)
+- [ ] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
+- [ ] Text that is valid UTF-8 by chance and was typed in another character set
+- [ ] Malformed text in arrays, defaults, exception messages and the source of views
+- [ ] Letters of four bytes, combined letters, and text from right to left
+- [ ] A repair of a million values, with a limit on memory (8.16)
+
+## 4. Structure
+
+- [x] Domains, tables, keys, checks, indexes, views, triggers, procedures, exceptions, roles, comments, computed columns
+- [x] Foreign keys with every action, descending, calculated and inactive indexes, a view with CHECK OPTION
+- [x] Functions, packages and identity columns; temporary tables; a trigger on connect; a collation of one's own
+- [x] A database with another owner
+- [ ] Tables of several owners, and permissions given on by someone else
+- [ ] Every kind of trigger: each event and moment, positions, on connect, disconnect and transactions, and on changes of
+      structure
+- [ ] Keys that refer to their own table or to each other, procedures that call each other, views on views and procedures
+- [ ] Every kind of permission, for every kind of object and holder, also on system tables (8.4)
+- [ ] What 4.0 added: publication, SQL SECURITY, rights of the system for roles, default roles, identity ALWAYS
+- [ ] Mappings, blob filters and external routines (8.19)
+- [ ] Names with spaces, quotes, dots, `|` and line ends, in lower case, that differ only in case, and of 63 letters
+- [ ] Names that begin with `RDB$`, `MON$` or `SEC$` (8.3)
+- [ ] Code without source (8.2), and code of 1 MB
+- [ ] Settings of the database: sweep, page buffers, forced writes, linger
+- [ ] 10,000 tables, 50,000 columns and 5,000 procedures
+
+## 5. Old code and functions
+
+- [x] Most functions of ib_udf give the same answer as before, for a few values each
+- [x] Functions of ib_udf and fbudf in indexes, views and computed columns
+- [x] A function of another vendor, also when it has the name of a standard one
+- [x] Reserved words in tables, views, triggers, procedures and checks
+- [ ] Every function of ib_udf and fbudf under its usual and another name, with NULL, limits and invalid values, against
+      the old library
+- [ ] The same functions called from every kind of code, including code without source
+- [ ] A text in code or data that looks like a call of such a function stays as it is
+- [ ] Every word that became reserved since 2.0, as each kind of name
+- [ ] Each syntax that a later version refuses, from the release notes of 2.1 to 5.0
+- [ ] Every view and every procedure that returns rows gives the same rows before and after (10.7)
+- [ ] The functions of FreeAdhocUDF and rFunc (10.3)
+
+## 6. Broken and unusual databases
+
+- [x] NULL in a NOT NULL column, with the rows named
+- [x] Duplicates in a unique index are never called identical
+- [x] A damaged data page stops the run and names the table
+- [x] Dialect 1, read-only, and left in shutdown
+- [x] Refused with a reason: shadow files, locked for nbackup, encrypted, split over files, older than 2.0
+- [ ] Duplicate keys and broken foreign keys, with the rows named by `check` (8.6)
+- [ ] Rows that break a check or the rule of a domain (10.6)
+- [ ] Each type of page damaged: header, pointer, index, blob, transactions, generators
+- [ ] A file cut short, with zeros at the end, or with random bytes changed. It never hangs, crashes or says "identical"
+- [ ] A header with impossible values. The header is read by our own code, so try thousands of random ones
+- [ ] Transactions in limbo (8.20), and a database whose server crashed in the middle of work
+- [ ] InterBase 6 to 2020 and Firebird 1.x: refused by the right name (8.21), later upgraded (10.2)
+- [ ] A database that has a shadow, whose file is there, is gone, or is in use
+- [ ] A backup file with the name of a database, and the other way round
+
+## 7. The comparison itself
+
+"Identical" is only worth something when every difference is noticed. So change one thing in a result, and expect it to
+be found.
+
+- [x] 20 changes to values, rows, a generator, permissions, an index, comments, columns, procedures and tables
+- [ ] One test that goes through **every column of every system table** that is compared, changes it, and expects an
+      error. Written as a loop, so that a new Firebird column is included without work
+- [ ] One changed bit in every type of section 2, in the first, a middle and the last row
+- [ ] Two values swapped between rows, two rows swapped between tables, one row twice and another missing
+- [ ] Each difference that `Comparer` lets pass, next to a real one that looks like it
+- [ ] What it misses today: 8.1 to 8.4, and a comment that is only `0`, which counts as no comment
+- [ ] Mistakes put into our own code by a tool (Stryker.NET), in `Verify/`, `HeaderPage` and the repairs. Each one that no
+      test notices is a missing test
+
+## 8. Random databases
+
+- [ ] A generator in `tests/` that makes any structure, data and code from one number, so that a failure can be repeated
+- [ ] For every source version, with names and text in random character sets, and with random damage
+- [ ] Compared with plain `gbak` on clean databases: both results must be the same
+- [ ] 200 new ones every night. One that fails is made as small as possible and becomes a fixture
+
+## 9. Interruptions
+
+- [x] Ctrl+C in each step leaves nothing behind, and the source as it was
+- [x] Ctrl+C removes the unfinished database from a server
+- [ ] Ended by force in each step: the program, a worker, `gbak`. No file may look finished
+- [ ] A power cut, in a virtual machine that is switched off, in each step and while the result gets its name (8.8)
+- [ ] The disk full in each step: work folder, result, report, and %TEMP%
+- [ ] Closing the window, signing out, a restart for Windows updates, sleep and hibernation (11.4)
+- [ ] The disk or the network share disappears
+- [ ] An engine that hangs (11.6), and one that writes nonsense to its output
+- [ ] After each of these the next run works, and the user is told about what was left (12.7)
+
+## 10. Files and disks
+
+- [x] A file in use is refused, and one that a virus scanner holds for a moment is waited for
+- [x] Names with accents, spaces, quotes and `&`; an existing result is never replaced; pages of 1 to 16 KB
+- [ ] Names in other scripts and with emoji, also for the folder, the work folder and the result
+- [ ] Paths of 200 to 300 characters (8.12), network folders and mapped drives (8.11), `\\?\` paths
+- [ ] The source on a read-only disk or without permission, and a result where writing is not allowed
+- [ ] `--work` on another disk (8.8), on a disk mounted as a folder, and with a disk quota
+- [ ] Links, OneDrive files that are not downloaded, and compressed or encrypted folders
+- [ ] FAT32, exFAT and ReFS, and an external disk
+- [ ] Two runs at once: on the same source, to the same result, in the same folder
+- [ ] Beside running Firebird 2.5, 3.0, 4.0 and 5.0 servers, and with `FIREBIRD` and `ISC_*` variables set
+- [ ] An antivirus that removes `gbak.exe` (8.15), and Windows' protection of folders against ransomware
+
+## 11. Servers
+
+- [x] From 2.0 and 2.5 to a file; from 2.0 to 5.0; from a file to 5.0
+- [x] A change during the run is noticed; a database that appears meanwhile survives
+- [x] Wrong password and wrong version are explained; a user who does not own the database can compare it
+- [ ] From 2.1, 3.0 and 4.0, and to 3.0 and 4.0
+- [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
+- [ ] Every combination of login method and encryption, and passwords with letters from other scripts (8.17)
+- [ ] Without SYSDBA: as owner, with RDB$ADMIN, and with too few rights
+- [ ] By alias, IPv6, name and another port. Behind a firewall, and with a server that does not answer
+- [ ] A connection that breaks in each step, and one that is slow
+- [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup
+- [ ] A computed column that raises a generator does not change the source
+- [ ] An encrypted database read through its server
+
+## 12. Users
+
+- [x] From 2.5 and 3.0 to 5.0, with new and with old passwords, an administrator, and names with accents
+- [ ] From 2.0, 2.1 and 4.0, and to 3.0 and 4.0
+- [ ] Inactive users, the same name in both login methods, quotes and other scripts in names, no names filled in
+- [ ] Comments, attributes, mappings and who may create databases (12.4)
+- [ ] Passwords never appear in the command line of a process, a log, a report or a file that stays behind. Search for a
+      known password everywhere after each server test
+
+## 13. Commands and screen
+
+- [x] Exit codes, the report as page and JSON, no colour codes in files, no question in a script
+- [x] A folder goes on after a refused database, and skips what is done
+- [x] Names in a report cannot run as code
+- [ ] A folder with an unreadable file, results of other versions, leftovers (8.13, 8.14), and 1,000 databases
+- [ ] The guided screen from start to end, for a file, a folder and a server, with each answer and each wrong answer
+- [ ] Windows of 40, 80 and 200 columns, without Unicode, without colour, and with a screen reader
+- [ ] Every command and option in the user guide is run as it is written there
+- [ ] Every message of the program appears in a test, and says what happened, where, and what to do
+- [ ] The JSON report keeps its form between versions, because scripts read it
+
+## 14. Windows
+
+- [ ] Windows 10 and 11, Server 2016, 2019, 2022 and 2025, freshly installed, with nothing else on them
+- [ ] Windows on ARM
+- [ ] Windows in Spanish, German, Russian, Japanese and Turkish, and with UTF-8 as its system code page
+- [ ] A user without administrator rights, and a server without a desktop
+- [ ] The zip as it is downloaded: unpacked to a path with spaces, on a USB stick, and with SmartScreen on
+
+## 15. Size and speed
+
+- [ ] 1, 10 and 100 GB, and once 1 TB: time, memory and disk space noted for each release
+- [ ] One table with 1 billion rows, one with 100 million small blobs, and 100 GB in one table
+- [ ] Memory stays under a fixed limit whatever the size. The test fails when it does not
+- [ ] Free space needed is never more than announced, also with many large indexes
+- [ ] A release that is more than 10% slower than the last one fails
+- [ ] A slow hard disk, a computer with 4 GB of memory, and one with 64 processors
+
+## 16. Real databases
+
+Made-up databases only have the problems we already know. The aim is 100 real ones, at least 30 of them from 2.0 or 2.1,
+in different languages and from different programs.
+
+- [ ] Ask owners for permission in writing. Data stays on their computer or on one machine of ours, and is deleted after
+- [ ] Owners who cannot share data can send only the structure (`gbak -b -m`). It has names and code, which cause most
+      problems
+- [ ] For each: the original program is started with the result, and someone uses it for an hour
+- [ ] Every problem found becomes a fixture without any customer data
+- [ ] Firebird's public sample databases of every version
+
+## When each test runs
+
+| When | What | Limit |
+| --- | --- | --- |
+| While working | The tests of the change | 1 minute |
+| Every push | Everything marked [x], and each fast new test | 10 minutes, split over several machines |
+| Every night | All versions, 200 random databases, interruptions, servers on Linux | 3 hours |
+| Every week | 10 GB, all Windows versions, mistakes put into our code | A machine of our own: GitHub's have too little disk |
+| Before a release | Everything, 100 GB, a power cut, and the real databases we may keep | Nothing is released with a failure |
+
+A test that fails now and then is a fault to be found, not a test to be run again.

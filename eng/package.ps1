@@ -19,6 +19,7 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 dotnet publish $project -c Release --self-contained -p:PublishSingleFile=true -p:DebugType=none -p:SatelliteResourceLanguages=en -o $folder
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+Copy-Item (Join-Path $root 'LICENSE') $folder
 Copy-Item (Join-Path $root 'eng/third-party-notices.txt') $folder
 Copy-Item (Join-Path $root 'docs/user-guide.md') $folder
 # Windows' own tar. Compress-Archive in Windows PowerShell writes paths other systems cannot read.

@@ -7,13 +7,17 @@ The original is never changed.
 **Contents:** [Where things stand](#where-things-stand) · [What it looks like](#what-it-looks-like) ·
 [What lossless means](#what-lossless-means) · [Already tested](#already-tested) ·
 [Technical decisions](#technical-decisions) · [Safety rules](#safety-rules) · [Phases](#phases) ·
-[After 1.0](#after-10) · [Difficulty](#difficulty) · [Open decisions](#open-decisions)
+[After 1.0](#after-10) · [Later](#later) · [Difficulty](#difficulty) · [Open decisions](#open-decisions)
 
 ## Where things stand
 
-- Version 1.0 is built: phases 0 to 6, and phase 7 except for the open boxes below.
-- **Next up:** trials on real databases from 2.0 and 2.1. So far only two production databases, both from 3.0, have
-  been upgraded.
+- Version 1.0 is built: phases 0 to 6, and phase 7, except for the open boxes below.
+- A review on 2026-12-26 read all the code and tried what looked wrong on small databases. It found mistakes, also in
+  parts whose boxes are ticked. They are in [Phase 8](#phase-8-fix-what-the-review-found-l).
+- **The goal after 1.0** is that people with an old Firebird database reach for this program first. That takes trust
+  before features, so the order is: fix (8), test everything (9), then grow (10 to 13).
+- **Next up:** Phase 8, starting with 8.1. At the same time, collect real databases from 2.0 and 2.1: so far only two
+  production databases, both from 3.0, have been upgraded.
 
 ## What it looks like
 
@@ -200,8 +204,8 @@ The hardest phase, and the reason to use this tool instead of `gbak`.
 - [x] Old UDFs: replace the standard ones with Firebird's script, list third-party ones with every object
       that uses them
 - [x] Reserved words: compile all stored code on an empty copy of the target and list what no longer compiles
-- [x] Data that breaks its own rules (NULLs in NOT NULL columns, duplicate keys, broken foreign keys): list
-      the exact rows
+- [x] NULLs in NOT NULL columns: list the exact rows
+- [ ] Duplicate keys and broken foreign keys: list the exact rows. Today they are only noticed after the restore (8.6)
 - [x] Damaged databases: detect, explain and stop. Repair stays a manual decision
 - [x] SQL dialect 1: keep the dialect, and warn about what changes
 - [x] A fixture for every problem above
@@ -249,6 +253,158 @@ the run is reported as not verified.
 
 ## After 1.0
 
+**Seen** means it was reproduced on a small database on 2026-12-26. **Read** means it follows from the code and still
+has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` asks.
+
+### Phase 8: Fix what the review found (L)
+
+**It says "identical" when something is different.** These come first, because they break the one promise.
+
+- [ ] **8.1 Counters of identity columns are not compared.** With the counter of a result set back to 1, `verify` still
+      said "Identical", and the next insert failed on a duplicate key. Sources from 3.0 and 4.0. *Seen*
+- [ ] **8.2 Compiled code without its source is not compared.** Two procedures with different code and the source
+      removed were "Identical". Two of our own repairs edit compiled code, so a slip there would go unnoticed. Compare
+      it, or list each piece as not compared. *Seen*
+- [ ] **8.3 Users' objects named `RDB$`, `MON$` or `SEC$` are skipped.** A missing index and a different default on a
+      table `RDB$MINE` were not noticed. Go by the system flag, not by the name. *Seen*
+- [ ] **8.4 Permissions on system tables disappear without a word.** Report them. *Seen*
+- [ ] **8.5 Changes the report does not mention:** a shadow that is not recreated, a result on a server that belongs to
+      whoever logged in instead of the old owner (*seen*), and small pages that became 8 KB (*read*).
+
+**It fails after hours of work, when it could have known in the first minutes.**
+
+- [ ] **8.6 Duplicate keys and broken foreign keys.** `check` says "no problems", and the upgrade ends as "not
+      identical". Find them in the check and list the rows. *Seen for duplicates*
+- [ ] **8.7 An old `.not-identical.fdb` file.** The next run does everything again and only then stops because that file
+      exists. Look for it at the start. *Seen*
+- [ ] **8.8 `--work` on another disk.** Free space on the disk of the result is never checked. Moving the result there
+      is a copy under its final name, so a power cut leaves half a file that looks finished, against safety rule 4. Copy
+      under a temporary name, compare, then rename. *Read*
+- [ ] **8.9 Malformed text in Asian character sets.** Bad SJIS_0208 text passes the check and stops the restore. Check
+      EUCJ_0208, KSC_5601, BIG_5 and GB_2312 too. *Seen for SJIS_0208*
+- [ ] **8.10 A report that cannot be written.** The upgrade worked, but the program says it failed and returns 1, which
+      the user guide explains as "nothing was left behind". *Read*
+
+**It stops or crashes on ordinary things.**
+
+- [ ] **8.11 Network folders.** A result or `--work` on `\\server\share` ends in a crash. Firebird itself takes such a
+      path for the name of a server and tries to sign in there, so work on a local disk and copy the result over. *Seen*
+- [ ] **8.12 Long folder names.** At 239 characters it stops with "Cannot transliterate character". Use a short work
+      folder without asking. *Seen*
+- [ ] **8.13 One unreadable file ends a folder run.** The databases after it are not tried and there is no summary. *Seen*
+- [ ] **8.14 A folder run takes its own files for new work:** results for another version (`sales.fb40.fdb` with
+      `--to 5.0`) and what a crashed run left in `fireupdater-...` folders. *Seen*
+- [ ] **8.15 Unexpected errors show a stack trace.** Say what happened in plain words and write the rest to a log
+      file. *Seen in 8.11*
+- [ ] **8.16 Repairing text in a table holds every corrected value in memory.** Do it in portions. *Read*
+- [ ] **8.17 Passwords with letters outside Western Europe.** With `€` in the password the login is refused. The same
+      code handles user names. *Seen for €*
+
+**What it says is wrong or no help.**
+
+- [ ] **8.18 `check` says "and 4 more, listed in the report", but makes no report.** Nor does an upgrade that stops
+      before it starts. Write one for both. *Seen for `check`*
+- [ ] **8.19 External routines (UDR) are not mentioned.** A view that used one was broken in the result, after "no
+      problems". Report them like old UDFs, and blob filters too. *Seen for UDR*
+- [ ] **8.20 Transactions in limbo.** The message is only "record from transaction 7 is stuck in limbo". Explain it, and
+      say how to settle them with `gfix`. *Seen*
+- [ ] **8.21 InterBase files.** A file from InterBase XE is called "older than Firebird 2.0", with advice that cannot
+      work. Name it as InterBase. *Seen*
+- [ ] **8.22 A report that already exists is overwritten,** against safety rule 5. *Seen*
+- [ ] **8.23 Dropping two files on the program** gives "Unknown command". Upgrade both. *Seen*
+
+**The engines.**
+
+- [ ] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25. FireUpdater still has 5.0.4.
+
+**Done when** every item has a test that failed before the fix and passes after it.
+
+### Phase 9: Test everything (XL)
+
+The full list, with what is covered today, is in [test-plan.md](test-plan.md). The parts that matter most:
+
+- [ ] **9.1** Test the comparison itself: change every kind of thing in a result, one at a time, and see it noticed
+- [ ] **9.2** Put the generator of random databases in the repository, and run new ones every night. The 72 in the README
+      were made with one that is not in it
+- [ ] **9.3** Every source version, target version and server type against each other
+- [ ] **9.4** Kill the program, a worker or `gbak` at every step, and fill the disk at every step
+- [ ] **9.5** Databases of 10 GB every week, and one of 100 GB or more before each release
+- [ ] **9.6** Windows 10, 11 and Server 2016 to 2025, in several languages, beside other Firebird installations
+- [ ] **9.7** The guided screen from start to end. Today only the cleaning of a dropped path is tested
+
+**Done when** every box in the test plan is ticked, or says why it cannot be tested.
+
+### Phase 10: Every old database (XL)
+
+- [ ] **10.1 Backups as a source** (`.fbk`, `.gbk`). Often the backup is all that is left. The old engine restores it
+      first, and the report says that the comparison starts from there
+- [ ] **10.2 Firebird 1.0 and 1.5, and InterBase 6.** Their engine is 32-bit, so it needs a 32-bit worker. Start with a
+      trial: can Firebird 1.5.6 read these files from a worker, and 5.0 restore its backup?
+- [ ] **10.3 Well-known third-party UDF libraries,** such as FreeAdhocUDF and rFunc. Collect which functions real
+      databases use, replace those in SQL, and compare each with the original library
+- [ ] **10.4 More than one old character set.** Text typed in DOS850 and in WIN1252 comes out half right today. Allow a
+      choice per table and column, with samples for each
+- [ ] **10.5 Columns with character set NONE that hold accented text.** They arrive byte for byte, and then programs that
+      connect with UTF8 show damaged letters. List the columns and say so. Converting them is an open decision
+- [ ] **10.6 Rows that break a CHECK rule.** They are carried over without a remark. List them
+- [ ] **10.7 Open every view on both sides and compare its rows,** with a time limit for slow ones. Views are not opened at
+      all today, and they show that code still works
+- [ ] **10.8 Say what will behave differently.** Firebird 4.0 gives `CURRENT_TIMESTAMP` a time zone and calculates with
+      larger numbers, which old client programs may not understand. Find the code this touches, and mention the
+      `DataTypeCompatibility` setting
+- [ ] **10.9 Databases split over several files,** without needing their server
+- [ ] **10.10 Damaged databases:** list every table that can and cannot be read, not only the first. Repair stays a
+      person's decision
+
+**Done when** each has a fixture that upgrades and verifies, or stops with a message that says what to do.
+
+### Phase 11: Large databases (L)
+
+- [ ] **11.1** Show a percentage and the time left. `check` estimates the time, so that a night can be planned
+- [ ] **11.2** Share one very large table between several readers. Today a table is read by one, whatever its size
+- [ ] **11.3** Parallel backup of 4.0 sources, and parallel restore to a 5.0 server, if measuring shows a gain
+- [ ] **11.4** Keep the computer from going to sleep during a run
+- [ ] **11.5** Continue after an interruption from the last finished step
+- [ ] **11.6** Notice an engine that no longer makes progress, and say so
+- [ ] **11.7** Need less free space than three and a half times the database
+
+**Done when** a 100 GB database upgrades with a time estimate that is right within a quarter, and survives a restart of the
+computer without starting over.
+
+### Phase 12: Seamless (L)
+
+- [ ] **12.1** The guided screen can do what the command line can: choose where the result and the temporary files go,
+      create the result on a server, and move users
+- [ ] **12.2** A folder run asks its questions first, all together, and then runs alone. It ends with one report for the
+      whole folder
+- [ ] **12.3** `--json` prints progress and results for other programs, so that FireStudio can offer an upgrade itself
+- [ ] **12.4** `fireupdater users` reads from a running server, and also moves what it leaves out today: comments, extra
+      attributes, mappings, and who may create databases
+- [ ] **12.5** Help with the new server: aliases (open in Phase 6), the old settings in `firebird.conf` that matter, and
+      the files of external tables
+- [ ] **12.6** `fireupdater test SERVER:ALIAS` signs in as a program would, and explains what is in the way: login
+      method, encryption or client version
+- [ ] **12.7** Offer to remove what a power cut left behind
+- [ ] **12.8** Find databases by their content, not by the end of their name
+
+**Done when** someone who has never used Firebird tools moves a database, its users and its alias to a new server without
+help.
+
+### Phase 13: The default choice (M)
+
+- [x] **13.1 A licence:** MIT, so that everyone may use, change and share it
+- [ ] **13.2** Signing and winget (open in Phase 7), so that Windows does not warn
+- [ ] **13.3** A release made by CI from a tag, with SHA-256 hashes and release notes
+- [ ] **13.4** A weekly job that reports a new Firebird release, so that a kit is never out of date for long
+- [ ] **13.5** `fireupdater support` makes a file for a bug report: versions, steps and messages, and never rows,
+      passwords or names without asking
+- [ ] **13.6** A public list of what has been upgraded and verified: versions, sizes, and where it did not work
+- [ ] **13.7** The guide and the messages in more languages. Which ones is an open decision
+
+**Done when** a stranger can find it, install it without a warning, upgrade, and report a problem.
+
+## Later
+
 - **Firebird 6.** Its roadmap lists the alpha for Q4 2026, the beta for Q2 2027 and the final for Q4 2027. Add
   it as a target when it is final. The on-disk format can still change before then.
 - **Linux.** The approach carries over, but the old engines need separate work.
@@ -288,20 +444,25 @@ someone's only copy of 20 years of data is hard.
    Firebird 5, because of logins, drivers or changed SQL rules. The report must say this plainly.
 
 **Where to stop if time is short:** Phases 0 to 2 already make a useful tool for clean files. Phase 3 is what
-makes it worth paying for.
+makes it better than `gbak`.
 
 ## Open decisions
 
+Decided on 2026-12-26: free for everyone, under the MIT licence.
+
 | Decision | Suggestion |
 | --- | --- |
-| Free, paid, or free check with paid upgrade? | Free `check`, paid `upgrade`: the check shows people why they need it |
-| Licence | None added yet. FireStudio uses PolyForm Noncommercial, which would suit this too |
+| Convert NONE columns to a real character set (10.5)? | Only when asked for, never by default: it changes the definition of the columns, not only wrong text |
+| Copy a busy server database with `nbackup`? | It would allow an upgrade while people work, but it writes to the source for a moment, against safety rule 1. Leave it out until someone needs it |
+| Put the result in place of the original? | No. Show the two commands instead, so that a person does it |
+| Languages | English and Spanish first, then Portuguese, German and Russian if users ask |
 | Name | "Updater" suggests it updates Firebird itself. Consider a tagline such as "Firebird database upgrades" |
 
 ## Sources
 
 - [Firebird 6 roadmap](https://firebirdsql.org/en/roadmap-v6/)
 - [Firebird releases](https://github.com/FirebirdSQL/firebird/releases)
+- [Firebird 4.0 release notes](https://firebirdsql.org/file/documentation/release_notes/html/en/4_0/rlsnotes40.html)
 - [Firebird 5 migration guide](https://ib-aid.com/download/docs/fb5migrationguide.html) (IBSurgeon, 2024, not official)
 - [gbak character set switches](https://firebirdsql.org/rlsnotesh/rnfb25-util-gbak.html) (Firebird 2.5 release notes)
 - `misc/upgrade/v4.0/udf_replace.txt` in the Firebird 5.0.4 kit

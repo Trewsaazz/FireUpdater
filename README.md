@@ -69,7 +69,6 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   name, came out identical, and so did production databases from 3.0. No production database from 2.0 or 2.1 has been
   tried yet, so run `check` first and read what it finds.
 - `fireupdater.exe` is not signed, so Windows can warn when it is downloaded.
-- There is no licence for this code yet. The Firebird engines have their own, in the release.
 
 ## Build and test
 
@@ -83,3 +82,8 @@ dotnet build                 build
 
 - All project documents: [docs/README.md](docs/README.md)
 - Rules for AI coding agents: [AGENTS.md](AGENTS.md)
+
+## Licence
+
+Free for everyone to use, change and share, also in paid work: the [MIT licence](LICENSE). The Firebird engines in the
+release have their own licences, which are in it.
