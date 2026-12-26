@@ -103,6 +103,52 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("0", await _folder.Value(target, output, "select count(*) from rdb$indices where rdb$index_inactive = 1"));
     }
 
+    private async Task<string> TextFromTwoSystems()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table windows (name varchar(20) character set utf8, note blob sub_type text character set utf8);
+            create table "Dos" (id integer not null primary key, name varchar(20) character set utf8 not null unique, other varchar(20) character set unicode_fss);
+            insert into windows values ('ESPANAXY', 'NOTAXNOTA'); insert into "Dos" values (1, 'MULLERXY', 'OTHERXY');
+            """, create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+        Patch(source, "NOTAXNOTA"u8, "NOTA\u00F1NOTA");
+        Patch(source, "MULLERXY"u8, "M\u0081LLERXY"); // means nothing in WIN1252, and ü in DOS850
+        Patch(source, "OTHERXY"u8, "OTH\u00A4RXY"); // ¤ in WIN1252, ñ in DOS850
+        return source;
+    }
+
+    private async Task AssertBothAreRight(UpgradeResult result)
+    {
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["ESPAÑAXY", "NOTAñNOTA", "MüLLERXY", "OTHñRXY"],
+            await _folder.Values("5.0", result.Output!.Path, ["select name from windows", "select cast(note as varchar(20)) from windows", "select name from \"Dos\"", "select other from \"Dos\""]));
+    }
+
+    [Theory]
+    [InlineData("WIN1252;dos=dos850"), InlineData("Dos.NAME=DOS850;Dos.OTHER=DOS850; WINDOWS = WIN1252")]
+    public async Task Each_column_can_have_a_character_set_of_its_own(string charsets)
+    {
+        var source = await TextFromTwoSystems();
+        await AssertBothAreRight(await _folder.Upgrade(_folder.Options(source) with { DataCharset = charsets }));
+
+        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options(source) with { DataCharset = charsets + ";DOS.NOTE=DOS850" }));
+        Assert.Contains("DOS.NOTE", error.Message);
+    }
+
+    [Theory]
+    [InlineData("WIN1252;Dos.OTHER=DOS850", "DOS850"), InlineData("WINDOWS=WIN1252", "DOS850"), InlineData("WINDOWS=WIN1252;Dos=WIN1252", "Dos=DOS850;Dos.NAME=DOS850")]
+    public async Task A_second_answer_keeps_what_the_first_one_got_right(string first, string second)
+    {
+        var questions = new List<CharsetQuestion>();
+        var upgrader = new Upgrader(_folder.Options(await TextFromTwoSystems()), _folder) { Ask = question => { questions.Add(question); return questions.Count == 1 ? first : second; } };
+
+        await AssertBothAreRight(await upgrader.Upgrade(TestFolder.Cancel));
+        Assert.Equal(4, questions[0].Columns.Count);
+        Assert.All(questions[1].Columns, column => Assert.StartsWith("Dos.", column));
+        Assert.Equal(2, questions.Count);
+    }
+
     [Fact]
     public async Task A_character_set_that_cannot_read_the_text_is_refused_and_another_answer_still_works()
     {

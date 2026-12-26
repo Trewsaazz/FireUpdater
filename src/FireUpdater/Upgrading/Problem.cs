@@ -26,5 +26,8 @@ internal sealed record Problem(ProblemKind Kind, string Title, List<string> Item
 /// <summary>Text was stored without its character set, and only a person can tell which reading is right.</summary>
 internal sealed record CharsetQuestion(bool AboutNames, string Suggestion, List<MalformedText> Samples)
 {
-    public string Preview(MalformedText sample, string charset) => TextRepair.ForCharset(charset)!.GetString(sample.Bytes).ReplaceLineEndings(" ");
+    /// <summary>Where the text is, each once.</summary>
+    public List<string> Columns => Samples.Select(sample => sample.Where).Distinct().ToList();
+
+    public string Preview(MalformedText sample, string charset) => TextRepair.Preview(TextRepair.ForCharset(charset)!, sample.Bytes).ReplaceLineEndings(" ");
 }

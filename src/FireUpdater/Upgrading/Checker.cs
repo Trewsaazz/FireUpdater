@@ -68,9 +68,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var samples = source.Tables.SelectMany(table => table.Samples).ToList();
         var fixable = samples.Where(sample => sample.CanBeRepaired).ToList();
         if (fixable.Count > 0)
-            _problems.Add(new Problem(ProblemKind.NeedsAnswer, options.DataCharset is null ? "Some Unicode columns hold text in another character set" : $"Some text in tables cannot be read as {options.DataCharset}", Columns(fixable),
+            _problems.Add(new Problem(ProblemKind.NeedsAnswer, options.DataCharset is null ? "Some Unicode columns hold text in another character set" : options.DataCharset.Contains('=') ? "Some text in tables still needs a character set that can read it" : $"Some text in tables cannot be read as {options.DataCharset}", Columns(fixable),
                 $"Choose the character set the text was typed in: --text-charset, {Hint()}.")
             { Question = new CharsetQuestion(false, SuggestCharset(), fixable) });
+        if (!session.CanRepair && options.DataCharset?.Contains('=') == true)
+            Add(ProblemKind.Blocks, "On a server only one character set can be given for the text in all tables", [], "Copy the database file from the server and upgrade the file: there every column can have its own.");
         foreach (var table in source.Tables)
             foreach (var (column, wrong) in table.RepairedText)
                 if (!session.CanRepair && table.CorrectText.TryGetValue(column, out var right))

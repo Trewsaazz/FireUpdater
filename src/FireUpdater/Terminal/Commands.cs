@@ -19,7 +19,7 @@ internal class SourceSettings : CommandSettings
     [CommandOption("--names-charset <CHARSET>"), Description("The character set old names, comments and code were typed in, such as WIN1252")]
     public string? NamesCharset { get; init; }
 
-    [CommandOption("--text-charset <CHARSET>"), Description("The same for the text in Unicode columns")]
+    [CommandOption("--text-charset <CHARSET>"), Description("The same for the text in Unicode columns. Tables and columns can have their own: WIN1252;LOG.NOTE=DOS850")]
     public string? TextCharset { get; init; }
 
     [CommandOption("--work <FOLDER>"), Description("Where temporary files go. By default next to the result")]
@@ -28,11 +28,13 @@ internal class SourceSettings : CommandSettings
     [CommandOption(JsonView.Option), Description("Print every step and the result as lines of JSON, for other programs")]
     public bool Json { get; init; }
 
-    public override ValidationResult Validate()
+    public override ValidationResult Validate() => ValidateCharsets(NamesCharset, TextCharset);
+
+    internal static ValidationResult ValidateCharsets(string? names, string? text)
     {
-        foreach (var charset in new[] { NamesCharset, TextCharset })
-            if (charset is not null && TextRepair.ForCharset(charset) is null)
-                return ValidationResult.Error($"{charset} is not a character set FireUpdater can convert from. It knows {string.Join(", ", TextRepair.Charsets)}.");
+        if (names?.IndexOfAny([';', '=']) >= 0) return ValidationResult.Error("Names, comments and code can have one character set only.");
+        try { _ = (TextCharsets.Parse(names), TextCharsets.Parse(text)); }
+        catch (UserException error) { return ValidationResult.Error($"{error.Message} {error.Advice}"); }
         return ValidationResult.Success();
     }
 
@@ -130,6 +132,8 @@ internal sealed class VerifySettings : CommandSettings
 
     [CommandOption(JsonView.Option), Description("Print every step and the result as lines of JSON, for other programs")]
     public bool Json { get; init; }
+
+    public override ValidationResult Validate() => SourceSettings.ValidateCharsets(NamesCharset, TextCharset);
 }
 
 internal sealed class VerifyCommand : AsyncCommand<VerifySettings>

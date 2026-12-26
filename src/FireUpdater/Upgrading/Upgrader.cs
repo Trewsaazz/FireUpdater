@@ -164,6 +164,11 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         throw new UserException($"{output} already exists.", "Choose another name with --out. FireUpdater never replaces a database.");
     }
 
+    /// <summary>A later question is only about the columns that the answers before could not read. The others keep theirs.</summary>
+    private string Join(CharsetQuestion question, string answer) =>
+        _options.DataCharset is not { } before ? answer
+        : string.Join(';', [before, .. answer.Contains('=') ? [answer] : question.Columns.Select(column => $"{column}={answer}")]);
+
     private async Task<(Fingerprint, Session)> FindProblems(Session session, WorkArea work, UpgradeResult result, Fingerprint source, CancellationToken cancel)
     {
         var known = result.Problems;
@@ -180,7 +185,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             foreach (var question in questions.Select(problem => problem.Question!))
             {
                 if (Ask(question) is not { } charset) return (source, session);
-                _options = question.AboutNames ? _options with { NameCharset = charset } : _options with { DataCharset = charset };
+                _options = question.AboutNames ? _options with { NameCharset = charset } : _options with { DataCharset = Join(question, charset) };
             }
             // Read again: names and text now have another meaning.
             session = session.With(_options);
@@ -208,7 +213,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         if (source.RepairedNames > 0)
             result.Repairs.Add($"{Words.Count(source.RepairedNames, "name, comment or piece of code", "names, comments and pieces of code")} corrected from {_options.NameCharset}");
         var texts = source.Tables.Sum(table => table.RepairedText.Values.Sum());
-        if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset}");
+        if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset!.Replace(";", ", ")}");
         if (converted.HasInactiveIndexes)
         {
             var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);

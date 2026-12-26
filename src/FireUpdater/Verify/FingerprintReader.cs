@@ -12,7 +12,7 @@ namespace FireUpdater.Verify;
 internal sealed partial class FingerprintReader(WorkerRequest request, Action<string, long> progress)
 {
     private readonly Encoding? _nameEncoding = request.NameCharset is { } name ? TextRepair.ForCharset(name) : null;
-    private readonly Encoding? _dataEncoding = request.DataCharset is { } data ? TextRepair.ForCharset(data) : null;
+    private readonly TextCharsets? _textCharsets = TextCharsets.Parse(request.DataCharset);
     private readonly Fingerprint _result = new();
     private long _rows;
 
@@ -42,6 +42,9 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         new ObjectReader(database, _nameEncoding, request.OnlyWrongText, _result).Read();
 
         var tables = ReadTables(database, views: false);
+        if (_textCharsets?.Names.FirstOrDefault(name => !tables.Any(table => name.Equals(table.Name, StringComparison.OrdinalIgnoreCase)
+            || table.Fields.Any(field => name.Equals($"{table.Name}.{field.Name}", StringComparison.OrdinalIgnoreCase)))) is { } unknown)
+            throw new UserException($"There is no table or column {unknown}, for which a character set was given.", "Write it as TABLE.COLUMN=CHARSET, for example WIN1252;LOG.NOTE=DOS850.");
         if (request.OnlyTables is { } only) tables = tables.Where(table => only.Contains(table.Name)).ToList();
         if (!request.StructureOnly) ReadData(database, tables, request.Views ? ReadComparableViews(database) : []);
         return _result;
@@ -126,7 +129,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
 
         void Work(Database database)
         {
-            var hasher = new RowHasher(database, _dataEncoding, request.OnlyWrongText);
+            var hasher = new RowHasher(database, _textCharsets, request.OnlyWrongText);
             while (true)
             {
                 Table table;
@@ -213,11 +216,14 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     private TableFingerprint ReadRows(RowHasher hasher, Table table, List<Field> fields, bool isExtra = false) =>
         hasher.Read(table, fields, request.PerColumn, rows => progress(table.Name, Interlocked.Add(ref _rows, isExtra ? 0 : rows)));
 
-    private sealed class RowHasher(Database database, Encoding? dataEncoding, bool onlyWrong)
+    private sealed class RowHasher(Database database, TextCharsets? charsets, bool onlyWrong)
     {
         private const int Octets = 1, UnicodeFss = 3, Utf8 = 4;
         private readonly ArrayBufferWriter<byte> _row = new(4096);
         private readonly byte[] _segment = new byte[65535];
+
+        /// <summary>What the text of each column was typed in, when it is not what the column says.</summary>
+        private Encoding?[] _encodings = [];
 
         /// <summary>The primary key of the row being read, for messages.</summary>
         private Func<string> _rowName = () => "";
@@ -228,6 +234,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             var sum = new RowSum();
             var columnSums = perColumn ? new RowSum[fields.Count] : null;
             var arrays = fields.Select(field => field.IsArray ? database.DescribeArray(table.Raw, field.Raw) : null).ToArray();
+            _encodings = fields.Select(field => charsets?.For(table.Name, field.Name)).ToArray();
             var pending = 0;
             var key = table.PrimaryKey.Select(raw => fields.FindIndex(field => field.Raw == raw)).Where(i => i >= 0).ToArray();
 
@@ -267,7 +274,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             switch (rows.Columns[i].Type)
             {
                 case SqlType.Blob when field.IsText && field.Charset is UnicodeFss or Utf8:
-                    WriteText(database.ReadBlob(rows.BlobId(i)), field, result);
+                    WriteText(database.ReadBlob(rows.BlobId(i)), field, _encodings[i], result);
                     break;
                 case SqlType.Blob:
                     using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
@@ -283,10 +290,10 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                     break;
                 case SqlType.Text when field.Charset != Octets:
                     // CHAR padding depends on how wide the engine describes the column, not on what was stored.
-                    WriteText(rows.Bytes(i).TrimEnd((byte)' '), field, result);
+                    WriteText(rows.Bytes(i).TrimEnd((byte)' '), field, _encodings[i], result);
                     break;
                 case SqlType.Text or SqlType.Varying:
-                    WriteText(rows.Bytes(i), field, result);
+                    WriteText(rows.Bytes(i), field, _encodings[i], result);
                     break;
                 default:
                     Write(rows.Bytes(i));
@@ -294,12 +301,12 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             }
         }
 
-        private void WriteText(ReadOnlySpan<byte> bytes, Field field, TableFingerprint result)
+        private void WriteText(ReadOnlySpan<byte> bytes, Field field, Encoding? encoding, TableFingerprint result)
         {
             if (field.Charset is UnicodeFss or Utf8 && !Ascii.IsValid(bytes))
             {
                 var valid = TextRepair.IsValidUtf8(bytes);
-                if (dataEncoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss) && TextRepair.TryDecode(dataEncoding, bytes, out var text))
+                if (encoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss) && TextRepair.TryDecode(encoding, bytes, out var text))
                 {
                     // gbak converts every value, so a correct one between wrong ones would be spoiled on both sides.
                     Count(valid ? result.CorrectText : result.RepairedText, field.Name);
@@ -309,7 +316,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 else if (!valid)
                 {
                     CountRow(result, result.MalformedText, field.Name);
-                    if (result.Samples.Count < 20)
+                    if (result.MalformedText[field.Name] <= 5) // of each column, because each may need another answer
                         result.Samples.Add(new MalformedText($"{result.Name}.{field.Name}", bytes[..Math.Min(bytes.Length, 200)].ToArray(), onlyWrong || field.Charset == UnicodeFss));
                 }
             }

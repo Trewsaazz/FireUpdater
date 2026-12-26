@@ -57,6 +57,26 @@ public sealed class GuidedScreenTests : IDisposable
     }
 
     [Fact]
+    public async Task Text_from_two_systems()
+    {
+        var source = _folder.File("in.fdb");
+        await _folder.Sql("2.5", source, "create table t (a varchar(20) character set utf8, b varchar(20) character set utf8); insert into t values ('ESPANAXY', 'OTHERXY');", create: "");
+        ProblemTests.Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+        ProblemTests.Patch(source, "OTHERXY"u8, "OTH\u00A4RXY");
+        using var screen = Open(120, source);
+
+        await screen.Answer("Upgrade to which version?", Enter);
+        await screen.Answer("Where should the new database go?", Enter);
+        await screen.Answer("Did it all come from the same programs?", Down + Enter);
+        await screen.Answer("I do not know, stop here", Enter); // T.A: the first line is WIN1252
+        await screen.Answer("T.B", "");
+        await screen.Answer("Another character set", Down + Down + Down + Down + Down + Enter); // DOS850
+        await screen.Answer("Upgrade to Firebird 5.0 now?", Enter);
+        Assert.Equal(ExitCodes.Done, await screen.Close());
+        Assert.Equal(["ESPAÑAXY", "OTHñRXY"], await _folder.Values("5.0", _folder.File("in.fb50.fdb"), ["select a from t", "select b from t"]));
+    }
+
+    [Fact]
     public async Task Saying_no_or_pressing_ctrl_c_leaves_nothing()
     {
         var source = _folder.Fixture("fb20-clean");

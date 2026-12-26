@@ -345,8 +345,8 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
       are still wanted
 - [ ] **10.3 Well-known third-party UDF libraries,** such as FreeAdhocUDF and rFunc. Collect which functions real
       databases use, replace those in SQL, and compare each with the original library
-- [ ] **10.4 More than one old character set.** Text typed in DOS850 and in WIN1252 comes out half right today. Allow a
-      choice per table and column, with samples for each
+- [x] **10.4 More than one old character set.** Each table and column can have its own, with samples for each. Text of two
+      kinds in one column still gets one answer
 - [x] **10.5 Columns with character set NONE that hold accented text.** They arrive byte for byte, and then programs that
       connect with UTF8 show damaged letters. List the columns and say so. Converting them is an open decision
 - [x] **10.6 Rows that break a CHECK rule.** They are carried over without a remark. List them

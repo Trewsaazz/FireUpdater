@@ -16,7 +16,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
     /// <summary>A longer literal would not fit in a statement.</summary>
     private const int LongestLiteral = 10_000;
 
-    private readonly Encoding _encoding = TextRepair.ForCharset(request.DataCharset!)!;
+    private readonly TextCharsets _charsets = TextCharsets.Parse(request.DataCharset)!;
 
     public long Run()
     {
@@ -48,6 +48,8 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
         return changed;
     }
 
+    private static string Readable(string raw) => TextRepair.Lenient(Encoding.Latin1.GetBytes(raw));
+
     private static int Number(Row row, string column) => row.Values.GetValueOrDefault(column) is string value ? int.Parse(value) : 0;
 
     private static void Switch(Database database, string table, string column, Row row, int value) =>
@@ -56,6 +58,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
     private long Repair(Database database, string table, string[] columns, long before)
     {
         long changed = 0;
+        var encodings = columns.Select(column => _charsets.For(Readable(table), Readable(column))!).ToArray();
         // The rows are changed while they are read. A changed row keeps its place, so none comes twice.
         using var rows = database.Query($"select rdb$db_key, {string.Join(", ", columns.Select(Sql.Quote))} from {Sql.Quote(table)}");
         while (rows.Read())
@@ -71,7 +74,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
                     SqlType.Text => rows.Bytes(i + 1).TrimEnd((byte)' ').ToArray(),
                     _ => rows.Bytes(i + 1).ToArray(),
                 };
-                if (!TextRepair.IsValidUtf8(text)) texts.Add((columns[i], Encoding.UTF8.GetBytes(_encoding.GetString(text))));
+                if (!TextRepair.IsValidUtf8(text)) texts.Add((columns[i], Encoding.UTF8.GetBytes(encodings[i].GetString(text))));
             }
             if (texts.Count == 0) continue;
             var key = Convert.ToHexString(rows.Bytes(0));
@@ -84,7 +87,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
             }
             catch (FirebirdException error)
             {
-                var samples = texts.Select(text => $"{TextRepair.Lenient(Encoding.Latin1.GetBytes($"{table}.{text.Column}"))}: {TextRepair.Lenient(text.Text.AsSpan(0, Math.Min(text.Text.Length, 80)))}");
+                var samples = texts.Select(text => $"{Readable($"{table}.{text.Column}")}: {TextRepair.Lenient(text.Text.AsSpan(0, Math.Min(text.Text.Length, 80)))}");
                 throw new FirebirdException($"This text could not be corrected. {string.Join(", ", samples)}{Environment.NewLine}{error.Message}", error.Code);
             }
             if (++changed % 5000 == 0) progress("repairing text", before + changed);

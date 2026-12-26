@@ -74,6 +74,10 @@ saying in which character set. FireUpdater shows a sample in several character s
 correctly. On the command line, use `--names-charset WIN1252`, or `--text-charset` for text in tables. A wrong choice
 changes accented letters, so look at the sample.
 
+Text in tables can come from several systems. Then give tables or columns their own:
+`--text-charset "WIN1252;LOG.NOTE=DOS850"` reads the column `NOTE` of `LOG` as DOS850 and all other wrong text as WIN1252.
+The guided screen can ask for each column.
+
 Only text that is wrong is changed; the report says how much. On a server Firebird's own repair is used, which knows
 fewer cases. When it is not enough, FireUpdater asks you to copy the database file and upgrade that.
 

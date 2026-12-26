@@ -134,6 +134,27 @@ internal static class GuidedScreen
 
     private static string? AskForCharset(CharsetQuestion question)
     {
+        if (!question.AboutNames && question.Columns is { Count: > 1 } columns)
+        {
+            const string different = "No, ask me for each";
+            if (Choose($"{columns.Count} columns hold text in another character set than they say. Did it all come from the same programs?", ["Yes, or I am not sure", different]) == different)
+            {
+                var answers = new List<string>();
+                foreach (var column in columns)
+                {
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(column)}[/]");
+                    if (AskForOne(question with { Samples = question.Samples.Where(sample => sample.Where == column).ToList() }) is not { } answer) return null;
+                    answers.Add($"{column}={answer}");
+                }
+                return string.Join(';', answers);
+            }
+        }
+        return AskForOne(question);
+    }
+
+    private static string? AskForOne(CharsetQuestion question)
+    {
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine(question.AboutNames
             ? "  [bold]Some names, comments or code were stored without saying in which character set.[/]"

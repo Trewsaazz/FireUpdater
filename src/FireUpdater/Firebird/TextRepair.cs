@@ -32,11 +32,19 @@ internal static class TextRepair
     public static bool TryDecode(Encoding encoding, ReadOnlySpan<byte> bytes, out string text)
     {
         text = encoding.GetString(bytes);
-        // Windows gives undefined bytes a place in the private area instead of failing. The Asian sets use most of that
-        // area for real characters.
-        var firstUndefined = encoding.IsSingleByte ? '\uF700' : '\uF8F0';
-        return !text.AsSpan().ContainsAnyInRange(firstUndefined, '\uF8FF') && !text.Contains('\uFFFD');
+        return !text.Any(letter => IsUndefined(encoding, letter));
     }
+
+    /// <summary>The text as a person can judge it: bytes that mean nothing are shown, and not as something invisible.</summary>
+    public static string Preview(Encoding encoding, ReadOnlySpan<byte> bytes) =>
+        string.Concat(encoding.GetString(bytes).Select(letter => IsUndefined(encoding, letter) ? '\uFFFD' : letter));
+
+    /// <summary>
+    /// Windows does not fail on a byte that means nothing. It makes a control character that nobody can type of it, or
+    /// gives it a place in the private area, most of which the Asian sets use for real characters.
+    /// </summary>
+    private static bool IsUndefined(Encoding encoding, char letter) =>
+        letter is '\uFFFD' or (>= '\u0080' and <= '\u009F') || letter <= '\uF8FF' && letter >= (encoding.IsSingleByte ? '\uF700' : '\uF8F0');
 
     public static bool IsValidUtf8(ReadOnlySpan<byte> bytes) => System.Text.Unicode.Utf8.IsValid(bytes);
 
