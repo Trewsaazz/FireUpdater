@@ -25,6 +25,9 @@ internal class SourceSettings : CommandSettings
     [CommandOption("--work <FOLDER>"), Description("Where temporary files go. By default next to the result")]
     public string? Work { get; init; }
 
+    [CommandOption(JsonView.Option), Description("Print every step and the result as lines of JSON, for other programs")]
+    public bool Json { get; init; }
+
     public override ValidationResult Validate()
     {
         foreach (var charset in new[] { NamesCharset, TextCharset })
@@ -70,13 +73,13 @@ internal sealed class CheckCommand : AsyncCommand<SourceSettings>
 {
     public override async Task<int> ExecuteAsync(CommandContext context, SourceSettings settings, CancellationToken cancel)
     {
-        var view = new ConsoleView(AnsiConsole.Console);
+        var view = Runner.View(settings.Json);
         try
         {
             if (Directory.Exists(settings.Source)) return await FolderRun.Run([settings.Source], null, settings.ToOptions(), checkOnly: true, view, cancel);
-            return Runner.Show(await new Upgrader(settings.ToOptions(), view).Check(cancel));
+            return Runner.Show(view, await new Upgrader(settings.ToOptions(), view).Check(cancel));
         }
-        catch { view.Interrupt(); throw; }
+        catch { (view as ConsoleView)?.Interrupt(); throw; }
     }
 }
 
@@ -84,7 +87,7 @@ internal sealed class UpgradeCommand : AsyncCommand<UpgradeSettings>
 {
     public override async Task<int> ExecuteAsync(CommandContext context, UpgradeSettings settings, CancellationToken cancel)
     {
-        var view = new ConsoleView(AnsiConsole.Console);
+        var view = Runner.View(settings.Json);
         try
         {
             var options = settings.ToOptions();
@@ -99,9 +102,9 @@ internal sealed class UpgradeCommand : AsyncCommand<UpgradeSettings>
                     options = options with { TargetUser = user, TargetPassword = Passwords.Get("FIREUPDATER_TO_PASSWORD", user, output.Host!) };
                 }
             }
-            return Runner.Show(await new Upgrader(options, view).Upgrade(cancel));
+            return Runner.Show(view, await new Upgrader(options, view).Upgrade(cancel));
         }
-        catch { view.Interrupt(); throw; }
+        catch { (view as ConsoleView)?.Interrupt(); throw; }
     }
 }
 
@@ -124,13 +127,16 @@ internal sealed class VerifySettings : CommandSettings
 
     [CommandOption("--text-charset <CHARSET>"), Description("The character set the upgrade was given for the text in tables")]
     public string? TextCharset { get; init; }
+
+    [CommandOption(JsonView.Option), Description("Print every step and the result as lines of JSON, for other programs")]
+    public bool Json { get; init; }
 }
 
 internal sealed class VerifyCommand : AsyncCommand<VerifySettings>
 {
     public override async Task<int> ExecuteAsync(CommandContext context, VerifySettings settings, CancellationToken cancel)
     {
-        var view = new ConsoleView(AnsiConsole.Console);
+        var view = Runner.View(settings.Json);
         try
         {
             var (before, after) = (Location.Parse(settings.Before), Location.Parse(settings.After));
@@ -141,13 +147,18 @@ internal sealed class VerifyCommand : AsyncCommand<VerifySettings>
                 TargetPassword = after.IsServer ? Passwords.Get("FIREUPDATER_TO_PASSWORD", settings.ToUser, after.Host!) : null,
             };
             var differences = await Verifier.Run(before, after, login, view, cancel);
-            AnsiConsole.WriteLine();
             var identical = differences.All(difference => difference.Severity != Severity.Error);
+            if (view is JsonView)
+            {
+                JsonView.Write(new { result = new { identical, differences } });
+                return identical ? ExitCodes.Done : ExitCodes.NotIdentical;
+            }
+            AnsiConsole.WriteLine();
             AnsiConsole.MarkupLine(identical ? "  [green]Identical.[/]" : "  [red]Not identical:[/]");
             ResultView.ShowDifferences(AnsiConsole.Console, differences);
             return identical ? ExitCodes.Done : ExitCodes.NotIdentical;
         }
-        catch { view.Interrupt(); throw; }
+        catch { (view as ConsoleView)?.Interrupt(); throw; }
     }
 }
 
@@ -196,9 +207,24 @@ internal static class Runner
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return $"could not be written: {error.Message}"; }
     }
 
-    /// <summary>Shows a finished run, writes its report, and returns the exit code.</summary>
-    public static int Show(UpgradeResult result, bool showProblems = true)
+    public static IProgressView View(bool json) => json ? new JsonView() : new ConsoleView(AnsiConsole.Console);
+
+    public static int Code(UpgradeResult result) => result switch
     {
+        { Output: not null } => result.Verified ? ExitCodes.Done : ExitCodes.NotIdentical,
+        { IsBlocked: true } => ExitCodes.NeedsDecision,
+        _ => ExitCodes.Done,
+    };
+
+    /// <summary>Shows a finished run, writes its report, and returns the exit code.</summary>
+    public static int Show(IProgressView view, UpgradeResult result, bool showProblems = true)
+    {
+        if (view is JsonView)
+        {
+            var report = result.Output is null ? null : WriteReport(result);
+            JsonView.Write(new { result = Report.Content(result), report, code = Code(result) });
+            return Code(result);
+        }
         if (showProblems) ResultView.ShowProblems(AnsiConsole.Console, result.Problems, inReport: result.Output is not null);
         ResultView.ShowDifferences(AnsiConsole.Console, result.Differences);
         if (result.Output is { } output)
@@ -208,9 +234,9 @@ internal static class Runner
             WritePath(output.ToString());
             AnsiConsole.Write("  Report        ");
             WritePath(WriteReport(result));
-            return result.Verified ? ExitCodes.Done : ExitCodes.NotIdentical;
+            return Code(result);
         }
-        AnsiConsole.WriteLine(result.IsBlocked ? "  Nothing was changed or created." : "  This database can be upgraded.");
-        return result.IsBlocked ? ExitCodes.NeedsDecision : ExitCodes.Done;
+        AnsiConsole.WriteLine(result.IsBlocked ? "  Nothing was changed or created." : $"  This database can be upgraded. It takes roughly {Words.Duration(result.Duration + result.Estimate)} on this computer.");
+        return Code(result);
     }
 }

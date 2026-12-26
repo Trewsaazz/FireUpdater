@@ -32,7 +32,7 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 
 - Close the programs that use the database. A file in use is refused, because a copy could be damaged. To upgrade
   through the server instead, do it when nobody is working: a change during the run makes the comparison fail.
-- Free space needed: about three and a half times the size of the database. `--work` puts temporary files on another
+- Free space needed: about two and a half times the size of the database. `--work` puts temporary files on another
   disk.
 - If it asks for a character set, look at the samples. A wrong answer changes accented letters for good in the new
   database, and nothing can detect that afterwards. There is one answer for all names and one for all text in tables, so
@@ -59,7 +59,7 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   their own `gbak`, and give that.
 - Repair damaged databases. It stops and names the table, because repair can lose rows.
 - Open encrypted databases. Decrypt them on their own server first.
-- Clean up after a power cut. If that happens, delete the folder `fireupdater-...` next to the database.
+
 
 **State of version 1.0**
 

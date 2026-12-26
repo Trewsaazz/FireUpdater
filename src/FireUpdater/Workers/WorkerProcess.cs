@@ -26,6 +26,7 @@ internal static class WorkerProcess
         FirebirdEnvironment.Apply(start, Path.Combine(AppContext.BaseDirectory, "engines", request.Engine), scratch);
         using var process = Process.Start(start)!;
         using var registration = cancel.Register(() => Stop(process));
+        using var watch = Running.Watch(process, text => progress?.Invoke(text, 0));
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {

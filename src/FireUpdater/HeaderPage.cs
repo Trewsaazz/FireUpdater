@@ -27,6 +27,21 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
 
     private static int ReadOnlyFlag(int ods) => ods <= 11 ? 0x200 : 0x20;
 
+    /// <summary>Whether a file looks like a database, also one that a server has open.</summary>
+    public static bool IsDatabase(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1);
+            var page = new byte[20];
+            return file.ReadAtLeast(page, page.Length, throwOnEndOfStream: false) == page.Length && page[0] == 1 && IsPageSize(BinaryPrimitives.ReadUInt16LittleEndian(page.AsSpan(16)))
+                && (BinaryPrimitives.ReadUInt16LittleEndian(page.AsSpan(18)) & 0x7FFF) is >= 8 and <= 20;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool IsPageSize(int size) => size is 1024 or 2048 or 4096 or 8192 or 16384 or 32768;
+
     public static HeaderPage Read(string path)
     {
         using var file = OpenShared(path);
@@ -38,7 +53,7 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         var pageSize = At(16);
         var raw = At(18);
         var major = raw & 0x7FFF;
-        if (pageSize is not (1024 or 2048 or 4096 or 8192 or 16384 or 32768)) throw NotADatabase(path);
+        if (!IsPageSize(pageSize)) throw NotADatabase(path);
         // Firebird marks its files since 2.0, where InterBase went its own way.
         if ((raw & 0x8000) == 0 && major >= 11)
             throw new UserException($"{Path.GetFileName(path)} is an InterBase database (on-disk structure {major}), not a Firebird one.",

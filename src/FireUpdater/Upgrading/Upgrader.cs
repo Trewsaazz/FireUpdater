@@ -16,6 +16,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
     private UpgradeOptions _options = options;
 
+    /// <summary>With the answers that were given.</summary>
+    public UpgradeOptions Options => _options;
+
     public Task<UpgradeResult> Check(CancellationToken cancel) => Run(checkOnly: true, cancel);
 
     public Task<UpgradeResult> Upgrade(CancellationToken cancel) => Run(checkOnly: false, cancel);
@@ -29,6 +32,12 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         _options = _options with { Output = output };
 
         var folder = _options.WorkFolder ?? (output.IsServer || checkOnly || !WorkArea.IsUsable(Path.GetDirectoryName(output.Path)!) ? WorkArea.Temp : Path.GetDirectoryName(output.Path)!);
+        using var awake = Running.KeepAwake();
+        if (WorkArea.RemoveLeftovers(folder) is > 0 and var freed)
+        {
+            view.Begin("Clean up");
+            view.End($"{Words.Size(freed)} that an interrupted run had left");
+        }
         using var work = new WorkArea(folder);
         var session = new Session(_options, work, view) { ReadViews = !checkOnly && !_options.Source.IsServer && _options.Output is { IsServer: false } };
         try
@@ -36,22 +45,23 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             await Open(session, work, result, checkOnly, cancel);
 
             view.Begin("Read");
+            var start = clock.Elapsed;
             var source = await session.ReadSource(cancel);
+            var reading = clock.Elapsed - start;
             session.Owner = source.Owner is "" ? "SYSDBA" : source.Owner;
             session.SourcePageSize = source.PageSize;
+            session.Rows = source.Tables.Sum(table => table.Rows);
+            session.Indexes = source.Objects.Keys.Count(key => key.StartsWith("RDB$INDICES ", StringComparison.Ordinal));
             Describe(result, source);
-            if (_options.Source.IsServer && !checkOnly) RequireSpace(work, output, source.SizeInBytes, source.SizeInBytes * 5 / 2);
+            if (_options.Source.IsServer && !checkOnly) RequireSpace(work, output, source.SizeInBytes, source.SizeInBytes * 3 / 2);
             view.End(source.RowsAreMissing ? "the structure" : $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
 
             (source, session) = await FindProblems(session, work, result, source, cancel);
+            // Measured on a million short rows and on 300 MB of blobs: what follows takes two to three times as long as reading.
+            if (!result.IsBlocked) result.Estimate = TimeSpan.FromSeconds(1) + reading * 2.5;
             if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
 
-            view.Begin("Back up");
-            await session.Backup("source.fbk", structureOnly: false, cancel);
-            await session.AdaptBackup("source.fbk", source, cancel);
-            view.End("done");
-
-            try { await RestoreAndVerify(session, work, result, source, output, cancel); }
+            try { await ConvertAndVerify(session, work, result, source, output, cancel); }
             catch when (output.IsServer)
             {
                 await session.DropTarget(session.Target(output.Connection, local: false));
@@ -115,11 +125,11 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         RequireUpgrade(result.SourceVersion);
         await RequireTargetServer(session, cancel);
         var size = new FileInfo(_options.Source.Path).Length;
-        // The copy, its backup, and a result that is a little larger. A check needs the copy, and room to sort its keys.
+        // The copy, a result that is a little larger, and room to sort its keys. A check needs no result.
         void RequireRoom(long database, long present)
         {
             if (checkOnly) work.RequireSpace((isOld ? database * 3 : database * 3 / 2) + (64 << 20) - present);
-            else RequireSpace(work, _options.Output!, database, database * 7 / 2 - present);
+            else RequireSpace(work, _options.Output!, database, (isOld ? database * 3 : database * 5 / 2) - present);
         }
         RequireRoom(size, 0);
         await session.TakeFile(_options.Source.Path, "source.fdb", cancel);
@@ -174,7 +184,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             }
             // Read again: names and text now have another meaning.
             session = session.With(_options);
-            foreach (var trial in new[] { "trial.fbk", "trial.fdb" }) File.Delete(work.File(trial));
+            File.Delete(work.File("trial.fdb"));
             view.Begin("Read");
             var repairedBefore = source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 ? source.RepairedNames : 0;
             source = await session.ReadSource(cancel);
@@ -184,15 +194,14 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
     }
 
-    private async Task RestoreAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, Location output, CancellationToken cancel)
+    private async Task ConvertAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, Location output, CancellationToken cancel)
     {
         var database = output.IsServer ? output.Connection : work.File("target.fdb");
         var target = session.Target(database, local: !output.IsServer);
 
-        view.Begin("Restore");
-        var restored = await session.Restore("source.fbk", database, structureOnly: false, cancel);
-        if (!restored.Created) throw new UserException($"{_options.Target} could not restore the database.", string.Join(Environment.NewLine, restored.Messages.Take(20)));
-        File.Delete(work.File("source.fbk"));
+        view.Begin("Convert");
+        var converted = await session.Convert(source, database, structureOnly: false, cancel);
+        if (!converted.Created) throw new UserException($"{_options.Target} could not restore the database.", string.Join(Environment.NewLine, converted.Messages.Take(20)));
         view.End("done");
 
         view.Begin("Repair");
@@ -200,7 +209,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             result.Repairs.Add($"{Words.Count(source.RepairedNames, "name, comment or piece of code", "names, comments and pieces of code")} corrected from {_options.NameCharset}");
         var texts = source.Tables.Sum(table => table.RepairedText.Values.Sum());
         if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset}");
-        if (restored.HasInactiveIndexes)
+        if (converted.HasInactiveIndexes)
         {
             var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);
             if (online.ExitCode != 0) throw new UserException("The restored database could not be brought online.", string.Join(Environment.NewLine, online.Output));

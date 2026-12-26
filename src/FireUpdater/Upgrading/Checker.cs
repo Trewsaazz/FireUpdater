@@ -182,12 +182,10 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
     /// <summary>Upgrades an empty copy, and compiles all the code in it with the new version.</summary>
     private async Task CheckCode(CancellationToken cancel)
     {
-        await session.Backup("trial.fbk", structureOnly: true, cancel);
-        await session.AdaptBackup("trial.fbk", source, cancel);
-        var restore = await session.Restore("trial.fbk", session.Work.File("trial.fdb"), structureOnly: true, cancel);
-        if (!restore.Created)
+        var converted = await session.Convert(source, session.Work.File("trial.fdb"), structureOnly: true, cancel);
+        if (!converted.Created)
         {
-            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", restore.Messages, options.NameCharset is not null && options.Source.IsServer
+            Add(ProblemKind.Blocks, $"{options.Target} refuses the structure of this database", converted.Messages, options.NameCharset is not null && options.Source.IsServer
                 ? "Copy the database file from the server and upgrade the file: FireUpdater can repair more there."
                 : "Fix what the messages name in the original, then run this again.");
             return;

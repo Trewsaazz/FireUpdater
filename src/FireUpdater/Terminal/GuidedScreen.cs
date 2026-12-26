@@ -22,7 +22,8 @@ internal static class GuidedScreen
             {
                 var folders = dropped.Length > 0 ? dropped : [AskFor("Drag the folder here, or type its path:", path => Directory.Exists(Clean(path)) ? null : "There is no such folder.")];
                 var version = ChooseVersion(Engine.Targets);
-                return await FolderRun.Run([.. folders.Select(Clean)], null, new UpgradeOptions(new Location(null, Clean(folders[0])), version), checkOnly: false, view, cancel);
+                return await FolderRun.Run([.. folders.Select(Clean)], null, new UpgradeOptions(new Location(null, Clean(folders[0])), version), checkOnly: false, view, cancel, AskForCharset,
+                    (ready, time) => Choose($"{Words.Count(ready, "database")} can be upgraded to {version} now, in roughly {Words.Duration(time)} and without more questions. Start?", ["Yes", "No, stop here"]) == "Yes");
             }
             var options = kind == AServer ? AskForServer() : AskForFile(dropped.FirstOrDefault());
             var upgrader = new Upgrader(options, view)
@@ -31,7 +32,7 @@ internal static class GuidedScreen
                 Confirm = result =>
                 {
                     ResultView.ShowProblems(console, result.Problems, inReport: true);
-                    return Choose($"Upgrade to {options.Target} now?", ["Yes", "No, stop here"]) == "Yes";
+                    return Choose($"Upgrade to {options.Target} now? It takes roughly {Words.Duration(result.Estimate)}.", ["Yes", "No, stop here"]) == "Yes";
                 },
             };
             console.WriteLine();
@@ -42,7 +43,7 @@ internal static class GuidedScreen
                 return ExitCodes.Done;
             }
             // The problems were shown before the question; showing them again would bury the result.
-            return Runner.Show(result, showProblems: result.Output is null);
+            return Runner.Show(view, result, showProblems: result.Output is null);
         }
         catch { view.Interrupt(); throw; }
         finally

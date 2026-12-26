@@ -57,8 +57,12 @@ try
 }
 catch (OperationCanceledException)
 {
-    AnsiConsole.WriteLine();
-    AnsiConsole.WriteLine("  Stopped. The original is unchanged and the temporary files are gone.");
+    if (args.Contains(JsonView.Option)) JsonView.Error("Stopped.", null, ExitCodes.Cancelled);
+    else
+    {
+        AnsiConsole.WriteLine();
+        AnsiConsole.WriteLine("  Stopped. The original is unchanged and the temporary files are gone.");
+    }
     return ExitCodes.Cancelled;
 }
 catch (UserException error)
@@ -78,8 +82,13 @@ finally
     finished.Set();
 }
 
-static int Fail(string message, string? advice, int code)
+int Fail(string message, string? advice, int code)
 {
+    if (args.Contains(JsonView.Option))
+    {
+        JsonView.Error(message, advice, code);
+        return code;
+    }
     AnsiConsole.WriteLine();
     AnsiConsole.MarkupLine($"  [red]{Markup.Escape(message)}[/]");
     if (!string.IsNullOrEmpty(advice)) AnsiConsole.WriteLine("  " + advice.ReplaceLineEndings(Environment.NewLine + "  "));

@@ -44,33 +44,32 @@ internal static class LegacyFunctions
         BuiltIns.Contains(function.Name) && function.EntryPoint.Equals(EntryPrefix + function.Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Changes calls to a declared function into calls to the built-in one of that name, in a backup file. In compiled
+    /// Changes calls to a declared function into calls to the built-in one of that name, in a backup on its way. In compiled
     /// code only the byte before the name differs. Nothing else can do this: SQL has no way to name the built-in
     /// function while the old one is declared, and the old one cannot be dropped while code calls it.
     /// </summary>
     /// <remarks>
     /// A row that happens to hold these bytes would change too. The comparison at the end would report it.
     /// </remarks>
-    public static async Task CallBuiltIns(string backup, IEnumerable<ExternalFunction> functions, CancellationToken cancel)
+    public static async Task CallBuiltIns(Stream backup, Stream restore, IEnumerable<ExternalFunction> functions)
     {
-
         // The number of arguments follows the name. It makes a match by chance even less likely.
         var calls = functions.Select(function => (byte[])[DeclaredFunction, (byte)function.Name.Length, .. Encoding.ASCII.GetBytes(function.Name), (byte)function.Arguments.Count(argument => argument.Position > 0)]).ToList();
-        if (calls.Count == 0) return;
-        var overlap = calls.Max(call => call.Length) - 1;
-        await using var file = new FileStream(backup, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        var buffer = new byte[4 << 20];
-        for (long start = 0; start < file.Length; start += buffer.Length - overlap)
+        var overlap = calls.Count == 0 ? 0 : calls.Max(call => call.Length) - 1;
+        var buffer = new byte[1 << 20];
+        var kept = 0;
+        while (await backup.ReadAsync(buffer.AsMemory(kept)) is > 0 and var read)
         {
-            file.Position = start;
-            var length = await file.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancel);
+            var length = kept + read;
             foreach (var call in calls)
                 for (int at = 0, found; (found = buffer.AsSpan(at, length - at).IndexOf(call)) >= 0; at += found + call.Length)
-                {
-                    file.Position = start + at + found;
-                    file.WriteByte(BuiltInFunction);
-                }
+                    buffer[at + found] = BuiltInFunction;
+            // A call can begin here and end in what comes next.
+            kept = Math.Min(overlap, length);
+            await restore.WriteAsync(buffer.AsMemory(0, length - kept));
+            buffer.AsSpan(length - kept, kept).CopyTo(buffer);
         }
+        await restore.WriteAsync(buffer.AsMemory(0, kept));
     }
 
     /// <summary>

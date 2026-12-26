@@ -8,7 +8,7 @@ namespace FireUpdater.Reporting;
 /// <summary>Writes what was done as a page for people and as JSON for programs.</summary>
 internal static class Report
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() }, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>Writes NAME.report.html and NAME.report.json next to the result, and returns the first.</summary>
     public static string Write(UpgradeResult result)
@@ -21,39 +21,46 @@ internal static class Report
 
     private static string Write(UpgradeResult result, string name)
     {
-        // The report of an earlier upgrade is not ours to replace.
-        var free = name;
-        for (var number = 2; File.Exists(free + ".report.html") || File.Exists(free + ".report.json"); number++) free = $"{name}-{number}";
+        var free = Free(name);
         var page = free + ".report.html";
         File.WriteAllText(page, Html(result), new UTF8Encoding(false));
-        File.WriteAllText(free + ".report.json", JsonSerializer.Serialize(new
-        {
-            source = result.Source.ToString(), sourceVersion = result.SourceVersion, target = result.Target, output = result.Output?.ToString(), verified = result.Verified,
-            started = result.Started, seconds = Math.Round(result.Duration.TotalSeconds, 1), tables = result.Tables, rows = result.Rows,
-            problems = result.Problems.Select(problem => new { problem.Kind, problem.Title, problem.Items, problem.Advice }),
-            repairs = result.Repairs, differences = result.Differences, tableRows = result.TableRows,
-        }, Json), new UTF8Encoding(false));
+        File.WriteAllText(free + ".report.json", JsonSerializer.Serialize(Content(result), Json), new UTF8Encoding(false));
         return page;
     }
 
-    private static string Html(UpgradeResult result)
+    /// <summary>The report of an earlier upgrade is not ours to replace.</summary>
+    private static string Free(string name)
     {
-        static string E(string? text) => WebUtility.HtmlEncode(text ?? "");
-        var (verdict, state) = result switch
-        {
-            { Verified: true } => ("Upgraded, and every row is identical", "good"),
-            { Output: not null } => ("The result is not identical", "bad"),
-            { IsBlocked: true } => ("Something must be fixed or answered first", "warn"),
-            _ => ("Can be upgraded", "good"),
-        };
-        var page = new StringBuilder();
-        page.Append($$"""
+        var free = name;
+        for (var number = 2; File.Exists(free + ".report.html") || File.Exists(free + ".report.json"); number++) free = $"{name}-{number}";
+        return free;
+    }
+
+    /// <summary>The same for programs.</summary>
+    public static object Content(UpgradeResult result) => new
+    {
+        source = result.Source.ToString(), sourceVersion = result.SourceVersion, target = result.Target, output = result.Output?.ToString(), verified = result.Verified,
+        started = result.Started, seconds = Math.Round(result.Duration.TotalSeconds, 1), estimatedSecondsLeft = result.Output is null ? Math.Round(result.Estimate.TotalSeconds) : 0, tables = result.Tables, rows = result.Rows,
+        problems = result.Problems.Select(problem => new { problem.Kind, problem.Title, problem.Items, problem.Advice, question = problem.Question is { } question ? Question(question) : null }),
+        repairs = result.Repairs, differences = result.Differences, tableRows = result.TableRows,
+    };
+
+    /// <summary>The same text in every character set, for a person to pick from.</summary>
+    private static object Question(CharsetQuestion question) => new
+    {
+        option = question.AboutNames ? "--names-charset" : "--text-charset", suggestion = question.Suggestion,
+        previews = TextRepair.Charsets.ToDictionary(charset => charset, charset => question.Samples.Take(4).Select(sample => question.Preview(sample, charset))),
+    };
+
+    private static string E(string? text) => WebUtility.HtmlEncode(text ?? "");
+
+    private static string Start(string title) => $$"""
             <!doctype html>
             <html lang="en">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>{{E(result.Source.DisplayName)}} to Firebird {{E(result.Target)}}</title>
+            <title>{{E(title)}}</title>
             <style>
             :root { color-scheme: light dark; --ink: #241a1c; --soft: #6d5d60; --line: #e2d8d6; --page: #fffdfb; --good: #1f6b3a; --bad: #a3182c; --warn: #8a5a00; }
             @media (prefers-color-scheme: dark) { :root { --ink: #f1e7e4; --soft: #b5a5a3; --line: #42363a; --page: #1b1416; --good: #7fd19b; --bad: #ff8f9c; --warn: #f0bf62; } }
@@ -73,11 +80,43 @@ internal static class Report
             </style>
             </head>
             <body>
-            <h1>{{E(result.Source.DisplayName)}} to Firebird {{E(result.Target)}}</h1>
-            <p class="{{state}}"><strong>{{verdict}}</strong></p>
+
+        """;
+
+    /// <summary>One page about a whole folder, with a link to the report of each database.</summary>
+    public static string WriteFolder(string folder, Engine target, IEnumerable<FolderItem> items)
+    {
+        var free = Free(Path.Combine(folder, "fireupdater"));
+        var page = new StringBuilder(Start($"Databases to {target}"));
+        page.Append($"<h1>Databases to {E(target.ToString())}</h1><p class=\"soft\">{DateTime.Now:yyyy-MM-dd HH:mm}</p>");
+        page.Append("<table><thead><tr><th>Database</th><th>Was</th><th>Outcome</th></tr></thead><tbody>");
+        foreach (var item in items)
+        {
+            var name = item.Report is null ? E(item.Name) : $"<a href=\"{E(new Uri(item.Report).AbsoluteUri)}\">{E(item.Name)}</a>";
+            var state = item.Code switch { ExitCodes.Done => "good", ExitCodes.NeedsDecision => "warn", _ => "bad" };
+            page.Append($"<tr><td>{name}</td><td>{E(item.Version)}</td><td class=\"{state}\">{E(item.Outcome)}{string.Concat(item.ToDo.Select(todo => $"<br><span class=\"soft\">{E(todo)}</span>"))}</td></tr>");
+        }
+        File.WriteAllText(free + ".report.html", page.Append("</tbody></table></body></html>\n").ToString(), new UTF8Encoding(false));
+        return free + ".report.html";
+    }
+
+    private static string Html(UpgradeResult result)
+    {
+        var (verdict, state) = result switch
+        {
+            { Verified: true } => ("Upgraded, and every row is identical", "good"),
+            { Output: not null } => ("The result is not identical", "bad"),
+            { IsBlocked: true } => ("Something must be fixed or answered first", "warn"),
+            _ => ("Can be upgraded", "good"),
+        };
+        var page = new StringBuilder();
+        page.Append(Start($"{result.Source.DisplayName} to Firebird {result.Target}"));
+        page.Append($"""
+            <h1>{E(result.Source.DisplayName)} to Firebird {E(result.Target)}</h1>
+            <p class="{state}"><strong>{verdict}</strong></p>
             <dl>
-            <dt>Source</dt><dd>{{E(result.Source.ToString())}}</dd>
-            <dt>Was</dt><dd>Firebird {{E(result.SourceVersion)}}, {{E(result.SourceDescription)}}</dd>
+            <dt>Source</dt><dd>{E(result.Source.ToString())}</dd>
+            <dt>Was</dt><dd>Firebird {E(result.SourceVersion)}, {E(result.SourceDescription)}</dd>
             """);
         if (result.Output is not null) page.Append($"<dt>Result</dt><dd>{E(result.Output.ToString())}</dd>");
         page.Append($"<dt>Data</dt><dd>{E(Words.Count(result.Tables, "table"))}, {E(Words.Count(result.Rows, "row"))}</dd>");
@@ -106,7 +145,6 @@ internal static class Report
                 <h2>What to do next</h2>
                 <ul>
                 <li>Try your programs with the new database before you retire the old one. The data is the same, but an old program may still need a newer Firebird client library, or a changed login.</li>
-
                 {(hasNewTypes ? "<li>When an old program meets a data type it does not know, set DataTypeCompatibility = 3.0 (or 2.5) for this database in the new server's databases.conf. Since Firebird 4.0, CURRENT_TIMESTAMP has a time zone and sums have more digits.</li>" : "")}
                 <li>User names and passwords are not inside a database. Move them with: fireupdater users SECURITY-DATABASE</li>
                 <li>If programs reach the database by an alias, point the alias to the new file (databases.conf; aliases.conf before Firebird 3.0).</li>

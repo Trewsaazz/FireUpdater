@@ -53,7 +53,7 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Copy"), InlineData("Read"), InlineData("Check"), InlineData("Back up"), InlineData("Restore"), InlineData("Repair"), InlineData("Verify")]
+    [InlineData("Copy"), InlineData("Read"), InlineData("Check"), InlineData("Convert"), InlineData("Repair"), InlineData("Verify")]
     public async Task Cancelling_leaves_nothing_behind(string step)
     {
         var source = _folder.Fixture("fb21-employee");
@@ -66,10 +66,31 @@ public sealed class UpgradeTests : IDisposable
         Assert.Equal(before, TestFolder.Hash(source));
     }
 
+    [Theory]
+    [InlineData(1), InlineData(3), InlineData(1 << 20)]
+    public async Task Calls_in_a_backup_are_found_wherever_the_pieces_end(int piece)
+    {
+        byte[] call = [100, 3, (byte)'S', (byte)'I', (byte)'N', 1], almost = [100, 3, (byte)'S', (byte)'I', (byte)'N', 2];
+        byte[] backup = [.. call, 7, .. almost, .. call, .. call, 100, 3];
+        var function = new ExternalFunction("SIN", "ib_udf", "IB_UDF_sin", []) { Arguments = [new(0, 27, 8, 0, null, 1), new(1, 27, 8, 0, null, 1)] };
+        using var result = new MemoryStream();
+
+        await LegacyFunctions.CallBuiltIns(new Pieces(backup, piece), result, [function]);
+
+        call[0] = 186;
+        Assert.Equal([.. call, 7, .. almost, .. call, .. call, 100, 3], result.ToArray());
+    }
+
+    /// <summary>Gives only so much at a time, as a pipe does.</summary>
+    private sealed class Pieces(byte[] content, int size) : MemoryStream(content)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => base.ReadAsync(buffer[..Math.Min(size, buffer.Length)], cancellationToken);
+    }
+
     internal sealed class CancelAt(string step, CancellationTokenSource cancel) : IProgressView
     {
         public void Begin(string name) { if (name == step) cancel.CancelAfter(20); }
-        public void Detail(string text) { }
+        public void Detail(string text, double done) { }
         // A step can finish before the timer fires; it still has to stop before the next one ends.
         public void End(string summary) { if (cancel.IsCancellationRequested) return; }
     }

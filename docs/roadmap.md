@@ -61,8 +61,7 @@ A finished upgrade, illustrated:
   Upgrade to    Firebird 5.0
 
   Check         2 things to fix, both can be done automatically
-  Back up       done
-  Restore       done
+  Convert       done
   Repair        6 old UDFs replaced, 1 index rebuilt
   Verify        84 tables, 3,120,448 rows, all identical
 
@@ -330,7 +329,7 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 - [ ] **9.2** Put the generator of random databases in the repository, and run new ones every night. The 72 in the README
       were made with one that is not in it
 - [ ] **9.3** Every source version, target version and server type against each other
-- [ ] **9.4** Kill the program, a worker or `gbak` at every step, and fill the disk at every step
+- [ ] **9.4** Kill the program, a worker or `gbak` at every step (done), and fill the disk at every step (open)
 - [ ] **9.5** Databases of 10 GB every week, and one of 100 GB or more before each release
 - [ ] **9.6** Windows 10, 11 and Server 2016 to 2025, in several languages, beside other Firebird installations
 - [ ] **9.7** The guided screen from start to end. Today only the cleaning of a dropped path is tested
@@ -364,13 +363,16 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 
 ### Phase 11: Large databases (L)
 
-- [ ] **11.1** Show a percentage and the time left. `check` estimates the time, so that a night can be planned
+- [x] **11.1** Show a percentage and the time left. `check` estimates the time, so that a night can be planned. While
+      reading the source nobody knows how much there is, so only the rows are counted
 - [ ] **11.2** Share one very large table between several readers. Today a table is read by one, whatever its size
-- [ ] **11.3** Parallel backup of 4.0 sources, and parallel restore to a 5.0 server, if measuring shows a gain
-- [ ] **11.4** Keep the computer from going to sleep during a run
+- [x] **11.3** Parallel backup of 4.0 sources, and parallel restore to a 5.0 server, if measuring shows a gain. The backup
+      gains half a second on a million rows, so it stays as it is. The restore to a file is parallel
+- [x] **11.4** Keep the computer from going to sleep during a run
 - [ ] **11.5** Continue after an interruption from the last finished step
-- [ ] **11.6** Notice an engine that no longer makes progress, and say so
-- [ ] **11.7** Need less free space than three and a half times the database
+- [x] **11.6** Notice an engine that no longer makes progress, and say so
+- [x] **11.7** Need less free space than three and a half times the database. Backup and restore run together now, without a
+      file between them: measured 2.2 times at most, announced 2.5
 
 **Done when** a 100 GB database upgrades with a time estimate that is right within a quarter, and survives a restart of the
 computer without starting over.
@@ -379,17 +381,17 @@ computer without starting over.
 
 - [ ] **12.1** The guided screen can do what the command line can: choose where the result and the temporary files go,
       create the result on a server, and move users
-- [ ] **12.2** A folder run asks its questions first, all together, and then runs alone. It ends with one report for the
+- [x] **12.2** A folder run asks its questions first, all together, and then runs alone. It ends with one report for the
       whole folder
-- [ ] **12.3** `--json` prints progress and results for other programs, so that FireStudio can offer an upgrade itself
+- [x] **12.3** `--json` prints progress and results for other programs, so that FireStudio can offer an upgrade itself
 - [ ] **12.4** `fireupdater users` reads from a running server, and also moves what it leaves out today: comments, extra
       attributes, mappings, and who may create databases
 - [ ] **12.5** Help with the new server: aliases (open in Phase 6), the old settings in `firebird.conf` that matter, and
       the files of external tables
 - [ ] **12.6** `fireupdater test SERVER:ALIAS` signs in as a program would, and explains what is in the way: login
       method, encryption or client version
-- [ ] **12.7** Offer to remove what a power cut left behind
-- [ ] **12.8** Find databases by their content, not by the end of their name
+- [x] **12.7** Remove what a killed run or a power cut left behind. The next run in that folder does it, and says so
+- [x] **12.8** Find databases by their content, not by the end of their name
 
 **Done when** someone who has never used Firebird tools moves a database, its users and its alias to a new server without
 help.

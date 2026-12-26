@@ -34,7 +34,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     public Session With(UpgradeOptions changed) => new(changed, work, view)
     {
         SourceRequest = SourceRequest, SourceEngine = SourceEngine, Owner = Owner, SourcePageSize = SourcePageSize,
-        CanRepair = CanRepair, Header = Header, ReadViews = ReadViews,
+        CanRepair = CanRepair, Header = Header, ReadViews = ReadViews, Rows = Rows, Indexes = Indexes,
     };
 
     /// <summary>
@@ -61,13 +61,13 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
             {
                 await work.Copy(path, "old.fdb", null, cancel);
                 // This gbak takes a login only here. It is no secret: without a server nobody checks it.
-                var read = await Tool.Run(Engine.V15, "gbak", ["-b", "-g", "-v", "-user", "SYSDBA", "-password", "none", work.File("old.fdb"), file], work.Folder, null, null, CountRows(written), cancel);
+                var read = await Tool.Run(Engine.V15, "gbak", ["-b", "-g", "-v", "-user", "SYSDBA", "-password", "none", work.File("old.fdb"), file], work.Folder, null, null, Follow(written), cancel);
                 if (read.ExitCode != 0) throw new UserException("Firebird 1.5 could not read this database.", string.Join(Environment.NewLine, read.Problems.Take(20)));
                 File.Delete(work.File("old.fdb"));
                 backup = BackupFile.Read(file)!;
             }
             var isUnknown = false;
-            var count = CountRows(restored);
+            var count = Follow(restored, hasIndexes: true);
             var unpacked = await Tool.Run(backup!.Engine, "gbak", ["-c", "-v", "-k", file, copy], work.Folder, null, null, line =>
             {
                 // gbak goes on without what it does not know.
@@ -90,15 +90,30 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         CanRepair = Header.OdsMajor == RepairableOds;
     }
 
-    /// <summary>Keeps the number of rows gbak names for each table, and shows its progress.</summary>
-    private Action<string> CountRows(Dictionary<string, long> rows)
+    /// <summary>Shows what gbak is at, and keeps the number of rows it names for each table.</summary>
+    /// <param name="hasIndexes">The rows are only a part of the work, so no time can be given.</param>
+    private Action<string> Follow(Dictionary<string, long> rows, bool hasIndexes = false)
     {
         var table = "";
+        var indexes = 0;
         return line =>
         {
-            ReportTable(line);
+            const string index = "activating and creating deferred index ";
+            if (line.StartsWith(Running.NoSign, StringComparison.Ordinal))
+            {
+                view.Detail(line);
+                return;
+            }
             if (TableLine().Match(line) is { Success: true } start) table = start.Groups[1].Value;
             else if (RowsLine().Match(line) is { Success: true } count) rows[table] = long.Parse(count.Groups[1].Value);
+            else if (line.IndexOf(index, StringComparison.Ordinal) is >= 0 and var at)
+            {
+                view.Detail($"index {++indexes}{(Indexes > 0 ? $" of {Math.Max(indexes, Indexes)}" : "")}  {line[(at + index.Length)..].Trim()}");
+                return;
+            }
+            else return;
+            var part = Part(rows.Values.Sum());
+            view.Detail(hasIndexes && part > 0 ? $"{part:P0} of the rows  {table}" : table, hasIndexes ? 0 : part);
         };
     }
 
@@ -168,7 +183,13 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     public WorkerRequest Target(string database, bool local) => new(WorkerTask.Fingerprint, options.Target.Version, database,
         local ? null : options.TargetUser ?? options.User, local ? null : options.TargetPassword ?? options.Password) { Threads = Readers };
 
-    private void Report(string step, long rows) => view.Detail(rows > 0 ? $"{step}, {rows:N0}" : step);
+    /// <summary>How much there is to do, once the source was read.</summary>
+    public long Rows { get; set; }
+    public int Indexes { get; set; }
+
+    private double Part(long rows) => Rows == 0 ? 0 : Math.Min(1, (double)rows / Rows);
+
+    private void Report(string step, long rows) => view.Detail(rows > 0 ? $"{step}, {rows:N0}" : step, Part(rows));
 
     /// <summary>
     /// True once gbak said that it created the result on the server, so what is there is ours to remove. Never set for
@@ -185,48 +206,44 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         if (result.ExitCode != 0) throw new UserException($"The unfinished database {target.Database} could not be removed.", "It is incomplete. Delete it on the server.");
     }
 
-    /// <summary>gbak's progress lines name the table it is at.</summary>
-    private void ReportTable(string line)
-    {
-        const string writing = "writing data for table ", restoring = "restoring data for table ", index = "activating and creating deferred index ";
-        foreach (var start in new[] { writing, restoring, index })
-            if (line.IndexOf(start, StringComparison.Ordinal) is >= 0 and var at) view.Detail((start == index ? "index " : "") + line[(at + start.Length)..].Trim());
-    }
 
-    public async Task Backup(string file, bool structureOnly, CancellationToken cancel)
+    public sealed record ConvertResult(bool Created, bool HasInactiveIndexes, List<string> Messages);
+
+    /// <summary>Creates the database in the new version: the old version's gbak writes a backup, and the new one's restores it at the same time.</summary>
+    public async Task<ConvertResult> Convert(Fingerprint source, string database, bool structureOnly, CancellationToken cancel)
     {
         // -g: no garbage collection, which would only slow it down. -nodbtriggers: a trigger on connect can write a log,
         // which a read-only copy refuses, or turn the connection down.
-        List<string> arguments = ["-b", "-g", "-v", "-nodbtriggers"];
-        if (structureOnly) arguments.Add("-m");
-        arguments.AddRange([SourceRequest.Database, file]);
-        var result = await Tool.Run(SourceEngine, "gbak", arguments, work.Folder, SourceRequest.User, SourceRequest.Password, ReportTable, cancel);
-        if (result.ExitCode != 0) throw new UserException("Firebird could not back up the database.", string.Join(Environment.NewLine, result.Problems.Take(20)));
-    }
+        List<string> backup = ["-b", "-g", "-nodbtriggers"];
+        if (structureOnly) backup.Add("-m");
+        backup.AddRange([SourceRequest.Database, "stdout"]);
 
-    public sealed record RestoreResult(bool Created, bool HasInactiveIndexes, List<string> Messages);
-
-    public async Task<RestoreResult> Restore(string file, string database, bool structureOnly, CancellationToken cancel)
-    {
         var isServer = !structureOnly && options.Output is { IsServer: true };
         // -mode: the working copy is marked read-only, and that must not carry over. -k: no shadow, which gbak would
         // write where the source has its own.
-        List<string> arguments = ["-c", "-v", "-k", "-mode", "read_write"];
+        List<string> restore = ["-c", "-v", "-k", "-mode", "read_write"];
         // Small pages limit how long an index key can be, and 8 KB is the default since Firebird 3.0.
-        if (structureOnly || SourcePageSize < 8192) arguments.AddRange(["-p", "8192"]);
-        if (structureOnly) arguments.Add("-m");
-        if (options.NameCharset is not null && !CanRepair) arguments.AddRange(["-fix_fss_metadata", options.NameCharset]);
-        if (options.DataCharset is not null && !CanRepair) arguments.AddRange(["-fix_fss_data", options.DataCharset]);
-        if (options.Target == Engine.V50 && !isServer) arguments.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
-        arguments.AddRange([file, database]);
+        if (structureOnly || SourcePageSize < 8192) restore.AddRange(["-p", "8192"]);
+        if (structureOnly) restore.Add("-m");
+        if (options.NameCharset is not null && !CanRepair) restore.AddRange(["-fix_fss_metadata", options.NameCharset]);
+        if (options.DataCharset is not null && !CanRepair) restore.AddRange(["-fix_fss_data", options.DataCharset]);
+        if (options.Target == Engine.V50 && !isServer) restore.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
+        restore.AddRange(["stdin", database]);
         var target = Target(database, local: !isServer);
-        var result = await Tool.Run(options.Target, "gbak", arguments, work.Folder, isServer ? target.User : Owner, target.Password, line =>
-        {
-            if (isServer && line.Contains("created database ", StringComparison.Ordinal)) _createdOnServer = true;
-            ReportTable(line);
-        }, cancel, beforeRetry: () => { if (!isServer) File.Delete(work.File(database)); });
+        var follow = Follow([], hasIndexes: true);
+
+        var adapted = options.Target.IsAtLeast(Engine.V40) ? source.Functions.Where(function => LegacyFunctions.IsStandard(function) && LegacyFunctions.IsBuiltIn(function) && function.UsedBy.Count > 0) : [];
+        var (written, restored) = await Tool.RunJoined(
+            new Tool.Command(SourceEngine, "gbak", backup, SourceRequest.User, SourceRequest.Password, null),
+            new Tool.Command(options.Target, "gbak", restore, isServer ? target.User : Owner, target.Password, line =>
+            {
+                if (isServer && line.Contains("created database ", StringComparison.Ordinal)) _createdOnServer = true;
+                follow(line);
+            }),
+            work.Folder, (from, to) => LegacyFunctions.CallBuiltIns(from, to, adapted), cancel, beforeRetry: () => { if (!isServer) File.Delete(work.File(database)); });
+        if (written is { ExitCode: not 0 }) throw new UserException("Firebird could not back up the database.", string.Join(Environment.NewLine, written.Problems.Take(20)));
         // 2 means that the data is in, but an index could not be built.
-        return new RestoreResult(result.ExitCode is 0 or 2, result.ExitCode == 2, result.Problems.Take(50).ToList());
+        return new ConvertResult(restored.ExitCode is 0 or 2, restored.ExitCode == 2, restored.Problems.Take(50).ToList());
     }
 
     public int SourcePageSize { get; set; } = 8192;
@@ -257,9 +274,4 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
 
     /// <summary>Functions that could not be replaced because of the code that calls them.</summary>
     public List<ExternalFunction> StillCalled { get; } = [];
-
-    /// <summary>Prepares a backup for a version without the old libraries.</summary>
-    public Task AdaptBackup(string file, Fingerprint source, CancellationToken cancel) => options.Target.IsAtLeast(Engine.V40)
-        ? LegacyFunctions.CallBuiltIns(work.File(file), source.Functions.Where(function => LegacyFunctions.IsStandard(function) && LegacyFunctions.IsBuiltIn(function) && function.UsedBy.Count > 0), cancel)
-        : Task.CompletedTask;
 }

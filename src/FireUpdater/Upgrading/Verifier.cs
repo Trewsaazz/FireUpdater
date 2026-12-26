@@ -5,6 +5,7 @@ internal static class Verifier
 {
     public static async Task<List<Difference>> Run(Location first, Location second, UpgradeOptions login, IProgressView view, CancellationToken cancel)
     {
+        using var awake = Running.KeepAwake();
         using var work = new WorkArea(login.WorkFolder ?? WorkArea.Temp);
         var before = await Read(first, "first.fdb", login.User, login.Password, login);
         var after = await Read(second, "second.fdb", login.TargetUser ?? login.User, login.TargetPassword ?? login.Password, login with { NameCharset = null, DataCharset = null });

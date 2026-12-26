@@ -1,0 +1,137 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace FireUpdater.Tests;
+
+/// <summary>What is left when the program, or one it started, is killed in the middle.</summary>
+public sealed class InterruptionTests : IDisposable
+{
+    private readonly TestFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    /// <summary>Runs an upgrade that says when each step begins, so that something can happen right then.</summary>
+    private async Task<(int Code, List<JsonElement> Lines)> Upgrade(string source, Action<Process, string>? atStep = null)
+    {
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), ["upgrade", source, "--json"])
+            { RedirectStandardOutput = true, RedirectStandardInput = true, StandardOutputEncoding = System.Text.Encoding.UTF8, CreateNoWindow = true })!;
+        process.StandardInput.Close();
+        var lines = new List<JsonElement>();
+        while (await process.StandardOutput.ReadLineAsync(TestFolder.Cancel) is { } line)
+        {
+            var message = JsonDocument.Parse(line).RootElement;
+            lines.Add(message);
+            if (message.TryGetProperty("step", out var step) && !message.TryGetProperty("summary", out _) && !message.TryGetProperty("detail", out _)) atStep?.Invoke(process, step.GetString()!);
+        }
+        await process.WaitForExitAsync(TestFolder.Cancel);
+        return (process.ExitCode, lines);
+    }
+
+    [Theory]
+    [InlineData("Copy"), InlineData("Read"), InlineData("Check"), InlineData("Convert"), InlineData("Repair"), InlineData("Verify")]
+    public async Task A_killed_run_leaves_nothing_that_looks_finished_and_the_next_one_cleans_up(string step)
+    {
+        var source = _folder.Fixture("fb21-employee");
+        var before = TestFolder.Hash(source);
+
+        await Upgrade(source, (process, name) =>
+        {
+            if (name != step) return;
+            Thread.Sleep(150); // into the step
+            process.Kill();
+        });
+
+        Assert.DoesNotContain(_folder.Contents, name => name.Contains(".fb50", StringComparison.Ordinal));
+        Assert.Equal(before, TestFolder.Hash(source));
+
+        // Nothing it started still holds those files, or they could not be removed.
+        var (code, lines) = await Upgrade(source);
+        Assert.Equal(ExitCodes.Done, code);
+        // An empty folder is removed without a word.
+        if (step != "Copy") Assert.Contains(lines, line => line.TryGetProperty("summary", out var text) && text.GetString()!.Contains("interrupted run", StringComparison.Ordinal));
+        Assert.Equal(["fb21-employee.fb50.fdb", "fb21-employee.fb50.report.html", "fb21-employee.fb50.report.json", "fb21-employee.fdb"], _folder.Contents);
+    }
+
+    [Theory]
+    [InlineData("Read", "fireupdater"), InlineData("Check", "gbak"), InlineData("Convert", "gbak"), InlineData("Verify", "fireupdater")]
+    public async Task An_engine_that_is_killed_is_reported_and_leaves_nothing(string step, string program)
+    {
+        var source = _folder.Fixture("fb21-employee");
+        var killed = false;
+
+        var (code, lines) = await Upgrade(source, (process, name) =>
+        {
+            for (var wait = Stopwatch.StartNew(); name == step && !killed && wait.ElapsedMilliseconds < 5000;)
+                foreach (var child in Process.GetProcessesByName(program).Where(child => ParentOf(child) == process.Id))
+                {
+                    child.Kill();
+                    killed = true;
+                }
+        });
+
+        Assert.True(killed);
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.False(string.IsNullOrEmpty(lines[^1].GetProperty("error").GetString()));
+        Assert.Equal(["fb21-employee.fdb"], _folder.Contents);
+    }
+
+    [Fact]
+    public void A_folder_in_use_or_of_somebody_else_is_never_removed()
+    {
+        using var work = new WorkArea(_folder.Path);
+        Directory.CreateDirectory(_folder.File("fireupdater-01234567"));
+        File.WriteAllText(_folder.File("fireupdater-01234567/precious.txt"), "mine");
+        Directory.CreateDirectory(_folder.File("fireupdater-files"));
+        File.WriteAllText(_folder.File("fireupdater-files/in-use"), "");
+
+        Assert.Equal(0, WorkArea.RemoveLeftovers(_folder.Path));
+
+        Assert.True(Directory.Exists(work.Folder) && File.Exists(_folder.File("fireupdater-01234567/precious.txt")) && File.Exists(_folder.File("fireupdater-files/in-use")));
+    }
+
+    [Fact]
+    public async Task An_engine_that_does_nothing_is_noticed()
+    {
+        // A worker waits for its request, and here none comes.
+        using var idle = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), "__worker") { RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true })!;
+        var noticed = new TaskCompletionSource<string>();
+        using (Running.Watch(idle, text => noticed.TrySetResult(text), TimeSpan.FromSeconds(1)))
+            Assert.StartsWith(Running.NoSign, await noticed.Task.WaitAsync(TimeSpan.FromSeconds(30), TestFolder.Cancel));
+        idle.Kill();
+
+        // One that works is left in peace.
+        using var busy = Process.Start(new ProcessStartInfo("powershell", ["-NoProfile", "-Command", "while ($true) {}"]) { CreateNoWindow = true })!;
+        var wrong = false;
+        using (Running.Watch(busy, _ => wrong = true, TimeSpan.FromSeconds(1))) await Task.Delay(3000, TestFolder.Cancel);
+        busy.Kill();
+        Assert.False(wrong);
+    }
+
+    [Fact]
+    public void The_computer_stays_awake_during_a_run()
+    {
+        using (Running.KeepAwake())
+        {
+            Assert.Equal(0, CallNtPowerInformation(16, 0, 0, out var state, 4));
+            Assert.Equal(1u, state & 1); // ES_SYSTEM_REQUIRED
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("powrprof")]
+    private static extern int CallNtPowerInformation(int level, nint input, uint inputSize, out uint output, uint outputSize);
+
+    private static int ParentOf(Process process)
+    {
+        try { return NtQueryInformationProcess(process.Handle, 0, out var information, System.Runtime.InteropServices.Marshal.SizeOf<BasicInformation>(), out _) == 0 ? (int)information.Parent : 0; }
+        catch (InvalidOperationException) { return 0; }
+        catch (System.ComponentModel.Win32Exception) { return 0; }
+    }
+
+    private struct BasicInformation
+    {
+        public nint Status, Block, Affinity, Priority, Id, Parent;
+    }
+
+    [System.Runtime.InteropServices.DllImport("ntdll")]
+    private static extern int NtQueryInformationProcess(nint process, int kind, out BasicInformation information, int size, out int length);
+}

@@ -168,13 +168,15 @@ be found.
 
 - [x] Ctrl+C in each step leaves nothing behind, and the source as it was
 - [x] Ctrl+C removes the unfinished database from a server
-- [ ] Ended by force in each step: the program, a worker, `gbak`. No file may look finished
+- [x] Ended by force in each step: the program, a worker, `gbak`. No file may look finished
 - [ ] A power cut, in a virtual machine that is switched off, in each step and while the result gets its name (8.8)
 - [ ] The disk full in each step: work folder, result, report, and %TEMP%
 - [ ] Closing the window, signing out, a restart for Windows updates, sleep and hibernation (11.4)
 - [ ] The disk or the network share disappears
-- [ ] An engine that hangs (11.6), and one that writes nonsense to its output
-- [ ] After each of these the next run works, and the user is told about what was left (12.7)
+- [x] An engine that does nothing is mentioned (11.6)
+- [ ] An engine that writes nonsense to its output
+- [x] After a kill the next run works, and says what it removed (12.7)
+- [ ] The same after each of the others
 
 ## 10. Files and disks
 
@@ -225,6 +227,8 @@ be found.
 - [x] Names in a report cannot run as code
 - [x] A folder with an unreadable file, results of other versions, leftovers (8.13, 8.14)
 - [ ] A folder with 1,000 databases
+- [x] A folder asks everything first, and saying no creates nothing (12.2); databases are found by content (12.8)
+- [x] JSON for other programs: every line can be read, with questions, errors and folders (12.3)
 - [ ] The guided screen from start to end, for a file, a folder and a server, with each answer and each wrong answer
 - [ ] Windows of 40, 80 and 200 columns, without Unicode, without colour, and with a screen reader
 - [ ] Every command and option in the user guide is run as it is written there

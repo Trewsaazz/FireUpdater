@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 
 namespace FireUpdater.Upgrading;
 
@@ -20,11 +21,40 @@ internal sealed partial class WorkArea : IDisposable
             if (parent == Shared) folder.Create(OnlyThisUser());
             else folder.Create();
             Folder = folder.FullName;
+            _inUse = new FileStream(File(InUse), FileMode.CreateNew, FileAccess.Write, FileShare.None);
         }
         catch (UnauthorizedAccessException) { throw new UserException($"There is no permission to write in {parent}.", "Choose another folder with --out or --work."); }
     }
 
     public string Folder { get; }
+
+    /// <summary>Held open for as long as the run lives. Windows lets go of it when the program is killed or the power fails.</summary>
+    private readonly FileStream _inUse;
+
+    private const string InUse = "in-use";
+
+    [GeneratedRegex(@"^fireupdater-[0-9a-f]{8}$")]
+    private static partial Regex Name();
+
+    /// <summary>Removes the folders of runs that were killed: each holds a copy of a database. Returns their size.</summary>
+    public static long RemoveLeftovers(string parent)
+    {
+        var freed = 0L;
+        if (!Directory.Exists(parent)) return 0;
+        foreach (var folder in new DirectoryInfo(parent).EnumerateDirectories("fireupdater-*").Where(folder => Name().IsMatch(folder.Name)))
+        {
+            try
+            {
+                // Without the file it is not ours, or another run is just starting or ending.
+                using (new FileStream(Path.Combine(folder.FullName, InUse), FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                var size = folder.EnumerateFiles().Sum(file => file.Length);
+                folder.Delete(recursive: true);
+                freed += size;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // in use, or of another user
+        }
+        return freed;
+    }
 
     /// <summary>Firebird keeps paths in 255 bytes, and the names of the files in the folder have to fit too.</summary>
     private const int LongestFolder = 200;
@@ -92,7 +122,7 @@ internal sealed partial class WorkArea : IDisposable
             return;
         }
         // Room for the copy.
-        foreach (var other in Directory.EnumerateFiles(Folder).Where(other => !string.Equals(other, file, StringComparison.OrdinalIgnoreCase))) System.IO.File.Delete(other);
+        foreach (var other in Directory.EnumerateFiles(Folder).Where(other => !string.Equals(other, file, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(other) != InUse)) System.IO.File.Delete(other);
         using var beside = new WorkArea(Path.GetDirectoryName(final)!, forFirebird: false);
         var copy = beside.File("result");
         await using (var from = System.IO.File.OpenRead(file))
@@ -124,6 +154,7 @@ internal sealed partial class WorkArea : IDisposable
 
     public void Dispose()
     {
+        _inUse.Dispose();
         // A process that was just stopped can hold its files for a moment.
         for (var attempt = 0; attempt < 20 && Directory.Exists(Folder); attempt++)
         {
@@ -140,6 +171,13 @@ internal static class Words
         >= 1L << 30 => $"{bytes / (double)(1L << 30):0.0} GB",
         >= 1L << 20 => $"{bytes / (double)(1L << 20):0} MB",
         _ => $"{Math.Max(1, bytes >> 10)} KB",
+    };
+
+    public static string Duration(TimeSpan time) => time switch
+    {
+        { TotalSeconds: < 90 } => $"{Math.Max(1, (int)time.TotalSeconds)} s",
+        { TotalMinutes: < 90 } => $"{(int)Math.Round(time.TotalMinutes)} min",
+        _ => $"{(int)time.TotalHours} h {time.Minutes} min",
     };
 
     public static string Count(long number, string one, string? many = null) => $"{number:N0} {(number == 1 ? one : many ?? one + "s")}";

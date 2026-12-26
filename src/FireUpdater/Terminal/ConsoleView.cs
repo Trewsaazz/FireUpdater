@@ -10,6 +10,7 @@ internal sealed class ConsoleView(IAnsiConsole console) : IProgressView
     private readonly bool _live = !Console.IsOutputRedirected && console.Profile.Capabilities.Ansi;
     private readonly Stopwatch _sinceUpdate = new();
     private readonly Lock _lock = new();
+    private readonly Stopwatch _sinceBegin = new();
     private string? _step;
 
     public void Begin(string step)
@@ -18,20 +19,25 @@ internal sealed class ConsoleView(IAnsiConsole console) : IProgressView
         {
             _step = step;
             _sinceUpdate.Restart();
+            _sinceBegin.Restart();
             if (_live) Rewrite("working", "grey");
         }
     }
 
-    public void Detail(string text)
+    public void Detail(string text, double done = 0)
     {
         lock (_lock)
         {
             // Ten updates a second is all an eye can follow; more would slow the work down.
             if (!_live || _step is null || _sinceUpdate.ElapsedMilliseconds < 100) return;
             _sinceUpdate.Restart();
-            Rewrite(text, "grey");
+            Rewrite(done > 0 ? $"{done:P0}{Left(_sinceBegin.Elapsed, done)}  {text}" : text, "grey");
         }
     }
+
+    /// <summary>Nothing in the first seconds, when it would jump about.</summary>
+    internal static string Left(TimeSpan elapsed, double done) =>
+        elapsed.TotalSeconds < 5 || done < 0.01 ? "" : $", {Words.Duration(elapsed / done - elapsed)} left";
 
     public void End(string summary)
     {

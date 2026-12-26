@@ -13,7 +13,8 @@ internal static partial class FolderRun
     internal static List<string> Find(string folder, string suffix)
     {
         var files = Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true })
-            .Where(file => Extensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
+            // The usual names are taken as they are, so that a file nobody may read is reported and not skipped.
+            .Where(file => Extensions.Contains(Path.GetExtension(file).ToLowerInvariant()) || HeaderPage.IsDatabase(file))
             .Where(file => !file.EndsWith(".not-identical.fdb", StringComparison.OrdinalIgnoreCase) && !Leftover().IsMatch(Path.GetRelativePath(folder, file)))
             .Order(StringComparer.OrdinalIgnoreCase).ToList();
         var names = files.Select(file => Path.ChangeExtension(file, null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -29,56 +30,125 @@ internal static partial class FolderRun
 
     /// <param name="sources">A folder, or several folders and files.</param>
     /// <param name="output">Another folder for the results, for a single source folder.</param>
-    public static async Task<int> Run(string[] sources, string? output, UpgradeOptions options, bool checkOnly, IProgressView view, CancellationToken cancel)
+    /// <param name="ask">
+    /// With a person at the keyboard: every database is checked first and every question asked, so that the long work
+    /// needs nobody. Without it, a database with a question is left for later.
+    /// </param>
+    /// <param name="confirm">Asked in between, with the number of databases that can be upgraded and roughly how long that takes.</param>
+    public static async Task<int> Run(string[] sources, string? output, UpgradeOptions options, bool checkOnly, IProgressView view, CancellationToken cancel,
+        Func<CharsetQuestion, string?>? ask = null, Func<int, TimeSpan, bool>? confirm = null)
     {
         var suffix = $".fb{options.Target.Version.Replace(".", "")}";
-        var files = sources.Select(Path.GetFullPath).SelectMany(source => Directory.Exists(source)
-            ? Find(source, suffix).Select(file => (Root: source, File: file)) : [(Root: Path.GetDirectoryName(source)!, File: source)]).DistinctBy(item => item.File).ToList();
-        if (files.Count == 0) throw new UserException($"There are no databases in {string.Join(", ", sources)}.", $"FireUpdater looks for files that end in {string.Join(", ", Extensions)}.");
+        var isJson = view is JsonView;
+        var items = sources.Select(Path.GetFullPath).SelectMany(source => Directory.Exists(source)
+                ? Find(source, suffix).Select(file => (Root: source, File: file)) : [(Root: Path.GetDirectoryName(source)!, File: source)])
+            .DistinctBy(item => item.File).Select(item =>
+            {
+                var name = Path.GetRelativePath(item.Root, item.File);
+                var result = Path.Combine(output is null ? item.Root : Path.GetFullPath(output), Path.GetDirectoryName(name)!, Path.GetFileNameWithoutExtension(item.File) + suffix + ".fdb");
+                return new FolderItem(name, options with { Source = new Location(null, item.File), Output = checkOnly ? null : new Location(null, result) });
+            }).ToList();
+        if (items.Count == 0) throw new UserException($"There are no databases in {string.Join(", ", sources)}.", "FireUpdater looks at the content of every file. Backups are upgraded one by one.");
 
-        var summary = new Table().Border(TableBorder.Simple).AddColumns("Database", "Was", "Outcome");
-        var worst = ExitCodes.Done;
-        foreach (var (root, file) in files)
+        // A result gets its name only after it was verified, so a file with that name is finished.
+        foreach (var item in items.Where(item => File.Exists(item.Options.Output?.Path))) item.Outcome = "already done";
+        if (ask is not null)
         {
-            var name = Path.GetRelativePath(root, file);
-            var result = Path.Combine(output is null ? root : Path.GetFullPath(output), Path.GetDirectoryName(name)!, Path.GetFileNameWithoutExtension(file) + suffix + ".fdb");
-            AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(name)}[/]");
-            if (!checkOnly && File.Exists(result))
+            await Each(async item =>
             {
-                // The result gets its name only after it was verified, so a file with that name is finished.
-                summary.AddRow(Markup.Escape(name), "", "already done");
-                AnsiConsole.WriteLine("  already done");
-                continue;
-            }
-            try
+                var upgrader = new Upgrader(item.Options, view) { Ask = ask };
+                var found = await upgrader.Check(cancel);
+                item.Options = upgrader.Options with { Output = item.Options.Output };
+                item.Estimate = found.Duration + found.Estimate;
+                if (found.IsBlocked) Finish(item, found);
+            });
+            var ready = items.Where(item => item.Outcome is "").ToList();
+            if (ready.Count == 0 || confirm?.Invoke(ready.Count, Together(ready)) == false) return End();
+        }
+        await Each(async item =>
+        {
+            if (!checkOnly) Directory.CreateDirectory(Path.GetDirectoryName(item.Options.Output!.Path)!);
+            var upgrader = new Upgrader(item.Options, view);
+            Finish(item, checkOnly ? await upgrader.Check(cancel) : await upgrader.Upgrade(cancel));
+        });
+        return End();
+
+        static TimeSpan Together(List<FolderItem> items) => TimeSpan.FromSeconds(items.Sum(item => item.Estimate.TotalSeconds));
+
+        async Task Each(Func<FolderItem, Task> work)
+        {
+            foreach (var item in items.Where(item => item.Outcome is ""))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(result)!);
-                var upgrader = new Upgrader(options with { Source = new Location(null, file), Output = checkOnly ? null : new Location(null, result) }, view);
-                var done = checkOnly ? await upgrader.Check(cancel) : await upgrader.Upgrade(cancel);
-                if (done.Output is not null) Runner.WriteReport(done);
-                else if (done.IsBlocked) ResultView.ShowProblems(AnsiConsole.Console, done.Problems.Where(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer), inReport: false);
-                var (outcome, code) = done switch
+                if (isJson) JsonView.Write(new { database = item.Options.Source.Path });
+                else
                 {
-                    { Verified: true } => ("[green]upgraded, identical[/]", ExitCodes.Done),
-                    { Output: not null } => ("[red]not identical[/]", ExitCodes.NotIdentical),
-                    { IsBlocked: true } => ("[yellow]needs you first[/]", ExitCodes.NeedsDecision),
-                    _ => ("[green]can be upgraded[/]", ExitCodes.Done),
-                };
-                summary.AddRow(Markup.Escape(name), done.SourceVersion, outcome);
-                worst = Math.Max(worst, code);
-            }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                if (error is not (UserException or FirebirdException or IOException or UnauthorizedAccessException)) ErrorLog.Write(error.ToString());
-                (view as ConsoleView)?.Interrupt();
-                AnsiConsole.MarkupLine($"  [red]{Markup.Escape(error.Message)}[/]");
-                summary.AddRow(Markup.Escape(name), "", $"[red]{Markup.Escape(error.Message.Split('\n')[0].Trim())}[/]");
-                worst = Math.Max(worst, ExitCodes.Failed);
+                    AnsiConsole.WriteLine();
+                    AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(item.Name)}[/]");
+                }
+                try { await work(item); }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    if (error is not (UserException or FirebirdException or IOException or UnauthorizedAccessException)) ErrorLog.Write(error.ToString());
+                    (item.Outcome, item.Code) = (error.Message.Split('\n')[0].Trim(), ExitCodes.Failed);
+                    if (error is UserException { Advice.Length: > 0 } user) item.ToDo.Add(user.Advice);
+                    if (isJson) JsonView.Error(error.Message, (error as UserException)?.Advice, ExitCodes.Failed);
+                    else
+                    {
+                        (view as ConsoleView)?.Interrupt();
+                        AnsiConsole.MarkupLine($"  [red]{Markup.Escape(error.Message)}[/]");
+                    }
+                }
             }
         }
-        AnsiConsole.WriteLine();
-        AnsiConsole.Write(summary);
-        return worst;
+
+        void Finish(FolderItem item, UpgradeResult done)
+        {
+            var toDo = done.Problems.Where(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer).ToList();
+            item.Version = done.SourceVersion;
+            item.Code = Runner.Code(done);
+            if (!done.IsBlocked) item.Estimate = done.Duration + done.Estimate;
+            item.Outcome = done switch
+            {
+                { Verified: true } => "upgraded, identical",
+                { Output: not null } => "not identical",
+                { IsBlocked: true } => "needs you first",
+                _ => "can be upgraded",
+            };
+            if (isJson)
+            {
+                Runner.Show(view, done);
+                return;
+            }
+            if (done.Output is not null) item.Report = Runner.WriteReport(done);
+            else if (done.IsBlocked)
+            {
+                item.ToDo.AddRange(toDo.Select(problem => problem.Title));
+                ResultView.ShowProblems(AnsiConsole.Console, toDo, inReport: false);
+            }
+        }
+
+        int End()
+        {
+            var worst = items.Max(item => item.Code);
+            if (isJson)
+            {
+                JsonView.Write(new { databases = items.Select(item => new { path = item.Options.Source.Path, sourceVersion = item.Version, outcome = item.Outcome, code = item.Code }), code = worst });
+                return worst;
+            }
+            var summary = new Table().Border(TableBorder.Simple).AddColumns("Database", "Was", "Outcome");
+            foreach (var item in items)
+            {
+                var colour = item.Code switch { ExitCodes.Done => "green", ExitCodes.NeedsDecision => "yellow", _ => "red" };
+                summary.AddRow(Markup.Escape(item.Name), item.Version, $"[{colour}]{Markup.Escape(item.Outcome is "" ? "not started" : item.Outcome)}[/]");
+            }
+            AnsiConsole.WriteLine();
+            AnsiConsole.Write(summary);
+            if (checkOnly && items.Any(item => item.Code == ExitCodes.Done)) AnsiConsole.WriteLine($"  Upgrading these takes roughly {Words.Duration(Together(items))} on this computer.");
+            if (items.All(item => item.Report is null)) return worst;
+            AnsiConsole.Write("  Report        ");
+            try { Runner.WritePath(Report.WriteFolder(Path.GetFullPath(output ?? (Directory.Exists(sources[0]) ? sources[0] : Path.GetDirectoryName(Path.GetFullPath(sources[0]))!)), options.Target, items)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { AnsiConsole.WriteLine($"could not be written: {error.Message}"); }
+            return worst;
+        }
     }
 }

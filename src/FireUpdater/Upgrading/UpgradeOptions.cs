@@ -27,6 +27,9 @@ internal sealed class UpgradeResult
     public required string Target { get; init; }
     public DateTime Started { get; init; } = DateTime.Now;
     public TimeSpan Duration { get; set; }
+
+    /// <summary>Roughly how long the rest takes on this computer, known after the check.</summary>
+    public TimeSpan Estimate { get; set; }
     public string SourceVersion { get; set; } = "";
     public string SourceDescription { get; set; } = "";
     public List<Problem> Problems { get; set; } = [];
@@ -50,6 +53,7 @@ internal sealed record TableRows(string Name, long Rows, bool Identical);
 internal interface IProgressView
 {
     void Begin(string step);
-    void Detail(string text);
+    /// <param name="done">The part of the step that is done, from 0 to 1, or 0 when nobody can tell.</param>
+    void Detail(string text, double done = 0);
     void End(string summary);
 }

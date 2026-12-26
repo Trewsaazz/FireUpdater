@@ -178,14 +178,14 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     /// <summary>A view can take hours, or fail for lack of a library. Neither is lost data.</summary>
     private TableFingerprint ReadView(Database database, RowHasher hasher, Table view)
     {
-        try { return database.Within(LimitForView, () => ReadRows(hasher, view, view.Fields)); }
+        try { return database.Within(LimitForView, () => ReadRows(hasher, view, view.Fields, isExtra: true)); }
         catch (FirebirdException error) { return new TableFingerprint { Name = view.Name, Error = error.Code == Database.Cancelled ? TooSlow : error.Message }; }
     }
 
     /// <summary>Computed columns can fail to calculate, for example when a UDF is missing. That is not lost data.</summary>
     private TableFingerprint ReadComputed(RowHasher hasher, Table table, List<Field> fields)
     {
-        try { return ReadRows(hasher, table, fields); }
+        try { return ReadRows(hasher, table, fields, isExtra: true); }
         catch (FirebirdException error) { return new TableFingerprint { Name = table.Name, Error = error.Message }; }
     }
 
@@ -198,8 +198,9 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         }
     }
 
-    private TableFingerprint ReadRows(RowHasher hasher, Table table, List<Field> fields) =>
-        hasher.Read(table, fields, request.PerColumn, rows => progress(table.Name, Interlocked.Add(ref _rows, rows)));
+    /// <param name="isExtra">Not among the rows that tell how far the work is.</param>
+    private TableFingerprint ReadRows(RowHasher hasher, Table table, List<Field> fields, bool isExtra = false) =>
+        hasher.Read(table, fields, request.PerColumn, rows => progress(table.Name, Interlocked.Add(ref _rows, isExtra ? 0 : rows)));
 
     private sealed class RowHasher(Database database, Encoding? dataEncoding, bool onlyWrong)
     {

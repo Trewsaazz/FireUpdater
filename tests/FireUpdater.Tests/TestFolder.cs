@@ -47,7 +47,7 @@ internal sealed class TestFolder : IDisposable, IProgressView
     public IEnumerable<string> Contents => Directory.EnumerateFileSystemEntries(Path).Select(entry => System.IO.Path.GetFileName(entry)!).Where(name => name != "script.sql").Order();
 
     void IProgressView.Begin(string step) => Steps.Add(step);
-    void IProgressView.Detail(string text) { }
+    void IProgressView.Detail(string text, double done) { }
     void IProgressView.End(string summary) => Steps[^1] += ": " + summary;
 
     public void Dispose()

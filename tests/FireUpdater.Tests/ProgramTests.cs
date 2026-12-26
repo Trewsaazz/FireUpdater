@@ -57,6 +57,42 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact]
+    public async Task Other_programs_get_a_line_of_json_for_everything()
+    {
+        _folder.Fixture("fb20-charset", "in.fdb");
+        _folder.Fixture("fb20-clean");
+        static List<JsonElement> Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(line => JsonDocument.Parse(line).RootElement).ToList();
+
+        var (code, output) = await Run("check", "in.fdb", "--json");
+        var last = Lines(output)[^1];
+        Assert.Equal(ExitCodes.NeedsDecision, code);
+        Assert.Equal(code, last.GetProperty("code").GetInt32());
+        var question = last.GetProperty("result").GetProperty("problems").EnumerateArray().Select(problem => problem.GetProperty("question")).First(question => question.ValueKind == JsonValueKind.Object);
+        Assert.Equal("--names-charset", question.GetProperty("option").GetString());
+        Assert.NotEmpty(question.GetProperty("previews").GetProperty("WIN1252").EnumerateArray());
+
+        (code, output) = await Run("upgrade", "fb20-clean.fdb", "--json");
+        var lines = Lines(output);
+        Assert.Equal(ExitCodes.Done, code);
+        Assert.Equal(["Copy", "Read", "Check", "Convert", "Repair", "Verify"], lines.Where(line => line.TryGetProperty("summary", out _)).Select(line => line.GetProperty("step").GetString()));
+        Assert.True(lines[^1].GetProperty("result").GetProperty("verified").GetBoolean());
+        Assert.True(File.Exists(lines[^1].GetProperty("report").GetString()));
+
+        (code, output) = await Run("verify", "fb20-clean.fdb", "fb20-clean.fb50.fdb", "--json");
+        Assert.Equal(ExitCodes.Done, code);
+        Assert.True(Lines(output)[^1].GetProperty("result").GetProperty("identical").GetBoolean());
+
+        (code, output) = await Run("check", "missing.fdb", "--json");
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("missing.fdb", Assert.Single(Lines(output)).GetProperty("error").GetString());
+
+        (code, output) = await Run("upgrade", ".", "--out", "out", "--json");
+        lines = Lines(output);
+        Assert.Equal(ExitCodes.NeedsDecision, code);
+        Assert.Equal(2, lines[^1].GetProperty("databases").GetArrayLength());
+    }
+
+    [Fact]
     public async Task A_folder_goes_on_after_a_failure_and_skips_what_is_done()
     {
         Directory.CreateDirectory(_folder.File("in/deeper"));

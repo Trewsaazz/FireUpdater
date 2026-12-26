@@ -15,7 +15,7 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 ## Before you start
 
 - **Close the programs that use the database,** or upgrade it through its server (see below).
-- **Have free space** for about three and a half times the size of the database. With `--work` on another disk, the disk
+- **Have free space** for about two and a half times the size of the database. With `--work` on another disk, the disk
   of the result needs one and a half times.
 - **Keep the original** until your programs have worked with the new database for a while.
 
@@ -25,13 +25,20 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 | --- | --- |
 | `fireupdater check sales.fdb --to 5.0` | Lists what would go wrong. Creates nothing |
 | `fireupdater upgrade sales.fdb --to 5.0` | Upgrades and compares |
-| `fireupdater upgrade sales.fbk --to 5.0` | The same from a backup. A folder run skips backups |
+| `fireupdater upgrade sales.fbk --to 5.0` | The same from a backup |
 | `fireupdater upgrade D:\databases --to 5.0` | Does this for every database in the folder. Run it again to continue |
 | `fireupdater verify old.fdb new.fdb` | Compares two databases of any version |
 | `fireupdater users security2.fdb` | Makes a script with the old server's users |
 
 Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
-temporary files on another disk.
+temporary files on another disk. `check` also says roughly how long the upgrade takes on this computer.
+
+## A whole folder
+
+Databases are found by what is in the file, so their names do not matter. Backups are skipped. Drag the folder onto
+`fireupdater.exe` and it checks every database first and asks all its questions, so that the long work needs nobody. The
+command never asks: a database with a question is left for later, and the others are done. At the end there is one report
+for the folder, `fireupdater.report.html`, with a link to that of each database.
 
 ## Backups, and Firebird 1.x
 
@@ -107,3 +114,18 @@ The report lists what applies to your database. These come up most:
 | 130 | Stopped with Ctrl+C. Nothing was left behind |
 
 For a folder, the code is that of its worst database.
+
+## For other programs
+
+With `--json`, `check`, `upgrade` and `verify` print one JSON object per line and nothing else:
+
+| Line | When |
+| --- | --- |
+| `{"step":"Convert"}` | A step begins |
+| `{"step":"Verify","detail":"SALES, 40,000","done":0.38}` | At most twice a second. `done` goes from 0 to 1, and 0 means that nobody can tell |
+| `{"step":"Verify","summary":"..."}` | A step ends |
+| `{"result":{...},"report":"...","code":0}` | The end. `result` is what the JSON report has |
+| `{"error":"...","advice":"...","code":1}` | It failed |
+
+A problem that needs an answer has a `question`: the `option` to run it again with, and in `previews` how the text reads
+in each character set. A folder run prints `{"database":"..."}` before each one, and ends with a list of all.

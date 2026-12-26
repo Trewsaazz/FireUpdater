@@ -42,7 +42,10 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 3. **Check.** `Checker` looks for known problems, restores an empty copy in the new version and compiles all stored code
    there (`Compiler`). `KeyCheck` then looks for rows that break a unique or foreign key, without using the indexes: a
    damaged index is how such rows come to exist. `RuleCheck` looks for rows that break a CHECK, which are only mentioned.
-4. **Back up** with the source's `gbak`, and **restore** with the target's, under the old owner's name.
+4. **Convert.** The source's `gbak` writes a backup and the target's restores it at the same time, under the old owner's
+   name (`Tool.RunJoined`), so no backup file takes up space. The restoring one knows by itself when it has everything;
+   the other is not waited for, because the `gbak` of 2.5 takes three seconds to end. The empty copy of step 3 is made
+   the same way.
 5. **Repair.** For 4.0 and later, the functions of ib_udf and fbudf are replaced (see below). Indexes that needed them
    are built.
 6. **Verify.** The result is read the same way and `Comparer` compares. What is not known to be harmless is an error.
@@ -78,13 +81,17 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 - **Functions in SQL** for what the script skips and for functions with another name, such as `ABS`, `MOD` and `LPAD`.
   They keep the declared types and follow the library's source, because code such as `MOD(A, B) / 2` depends on that.
 - **The built-in function** for plain mathematics, such as `SIN` and `SQRT`. Stored code still calls the declared
-  function, and SQL cannot name the built-in one beside it. So the calls are changed in the temporary backup, one byte
+  function, and SQL cannot name the built-in one beside it. So the calls are changed in the backup on its way, one byte
   each, and the declaration is dropped. Firebird refuses the drop when a call was missed, and the user is told.
 
 ## Rules that must hold
 
 - The source is opened for reading only, and never by an engine.
-- Everything unfinished is in one temporary folder, which is removed however the run ends.
+- Everything unfinished is in one temporary folder, which is removed when the run ends. A run that is killed cannot do
+  that, so the next one does: each folder has a file `in-use` that its run holds open, and only a folder whose file
+  nobody holds is removed (`WorkArea.RemoveLeftovers`).
+- Whatever this program starts ends with it, also when it is killed (`Running`, with a Windows job). A `gbak` would
+  otherwise go on writing.
 - Firebird's tools get NUL as their input (`Tool`). When a backup ends too early or a disk is full, `gbak` asks for the
   next disk, and with any other input it asks on a console that nobody sees, and waits for ever.
 - `gbak` runs with `-k`, or it would write the shadow of the original again, where the original has it.
@@ -92,6 +99,8 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 - Database triggers, such as one on connect, do not run. Firebird allows skipping them to the owner and SYSDBA only, so
   they do run when someone else checks or compares a database on a server.
 - "Identical" is only said when the comparison ran and found nothing.
+- An engine that uses neither processor nor disk for five minutes is mentioned, and never stopped: with a server, the
+  work may be done elsewhere.
 - Passwords go to child processes through the environment or standard input, never on a command line.
 
 ## Limits
