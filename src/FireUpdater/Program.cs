@@ -51,6 +51,8 @@ try
         config.AddCommand<UpgradeCommand>("upgrade").WithDescription("Upgrade a database, or a folder of them, and verify the result").WithExample("upgrade", "sales.fdb", "--to", "5.0").WithExample("upgrade", "server:C:\\data\\sales.fdb", "--out", "D:\\new\\sales.fdb");
         config.AddCommand<CheckCommand>("check").WithDescription("Find what would go wrong, without creating anything").WithExample("check", "sales.fdb", "--to", "5.0");
         config.AddCommand<VerifyCommand>("verify").WithDescription("Compare two databases of any version, row by row").WithExample("verify", "sales.fdb", "sales.fb50.fdb");
+        config.AddCommand<TestCommand>("test").WithDescription("Sign in at a server as programs do, and explain what is in the way").WithExample("test", "newserver:sales", "--user", "MARIA");
+        config.AddCommand<SettingsCommand>("settings").WithDescription("Show which aliases and settings of an old server the new one needs").WithExample("settings", @"C:\Firebird_2_5");
         config.AddCommand<UsersCommand>("users").WithDescription("Turn an old server's accounts into a script for the new one").WithExample("users", "security2.fdb");
     });
     return await app.RunAsync(args, cancel.Token);

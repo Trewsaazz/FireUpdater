@@ -162,6 +162,39 @@ internal sealed class VerifyCommand : AsyncCommand<VerifySettings>
     }
 }
 
+internal sealed class TestSettings : CommandSettings
+{
+    [CommandArgument(0, "<database>"), Description("SERVER:PATH or SERVER:ALIAS (SERVER/PORT:PATH)")]
+    public string Database { get; init; } = "";
+
+    [CommandOption("--user <NAME>"), Description("The login that programs use (password: FIREUPDATER_PASSWORD)")]
+    public string User { get; init; } = "SYSDBA";
+
+    [CommandOption(JsonView.Option), Description("Print the result as JSON, for other programs")]
+    public bool Json { get; init; }
+
+    public override ValidationResult Validate() =>
+        Database != "" && !Location.Parse(Database).IsServer ? ValidationResult.Error("Give the database as programs reach it: SERVER:PATH or SERVER:ALIAS, for example localhost:sales.") : ValidationResult.Success();
+}
+
+internal sealed class TestCommand : AsyncCommand<TestSettings>
+{
+    public override async Task<int> ExecuteAsync(CommandContext context, TestSettings settings, CancellationToken cancel)
+    {
+        var view = Runner.View(settings.Json);
+        try
+        {
+            var database = Location.Parse(settings.Database);
+            var outcome = await ConnectionTest.Run(database, settings.User, Passwords.Get("FIREUPDATER_PASSWORD", settings.User, database.Host!), view, cancel);
+            if (view is JsonView) JsonView.Write(new { result = outcome });
+            else
+                ResultView.ShowProblems(AnsiConsole.Console, outcome.Obstacles.Select(obstacle => new Problem(outcome.SignsIn ? ProblemKind.Attention : ProblemKind.Blocks, obstacle.Title, [], obstacle.Advice)), inReport: false);
+            return outcome.SignsIn ? ExitCodes.Done : ExitCodes.Failed;
+        }
+        catch { (view as ConsoleView)?.Interrupt(); throw; }
+    }
+}
+
 internal sealed class UsersSettings : CommandSettings
 {
     [CommandArgument(0, "<security-database>"), Description("A copy of the old server's security2.fdb, security3.fdb or security4.fdb, or SERVER:PATH of any database on it")]
@@ -196,6 +229,24 @@ internal sealed class UsersCommand : AsyncCommand<UsersSettings>
         AnsiConsole.Write("  Script   ");
         Runner.WritePath(output);
         AnsiConsole.WriteLine("  It says at the top how to run it on the new server. It contains passwords: keep it private and delete it after use.");
+        return ExitCodes.Done;
+    }
+}
+
+internal sealed class SettingsSettings : CommandSettings
+{
+    [CommandArgument(0, "<folder>"), Description("The folder of the old Firebird, or a copy of its .conf files")]
+    public string Folder { get; init; } = "";
+
+    [CommandOption("--to <VERSION>"), Description("3.0, 4.0 or 5.0"), DefaultValue("5.0")]
+    public string To { get; init; } = "5.0";
+}
+
+internal sealed class SettingsCommand : Command<SettingsSettings>
+{
+    public override int Execute(CommandContext context, SettingsSettings settings, CancellationToken cancel)
+    {
+        Runner.WritePath(ServerSettings.Write(Path.GetFullPath(settings.Folder), Engine.ForTarget(settings.To)));
         return ExitCodes.Done;
     }
 }

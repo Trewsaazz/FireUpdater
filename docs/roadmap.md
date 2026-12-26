@@ -236,8 +236,7 @@ the run is reported as not verified.
 - [x] Upgrade a folder: one summary, one failure does not stop the rest, and a rerun skips finished files
 - [x] Copy users from the old security database. Old passwords cannot become modern (SRP) passwords, so new
       ones are generated, or the old login method is kept if the user chooses it
-- [ ] Read `aliases.conf` and list the entries that need moving. External tables are listed; the report only reminds of
-      aliases
+- [x] Read `aliases.conf` and list the entries that need moving (12.5)
 
 **Done when** a folder of mixed versions with one broken database finishes and reports all of them correctly.
 
@@ -387,9 +386,9 @@ computer without starting over.
 - [x] **12.3** `--json` prints progress and results for other programs, so that FireStudio can offer an upgrade itself
 - [x] **12.4** `fireupdater users` reads from a running server, and also moves what it leaves out today: comments, extra
       attributes, mappings, and who may create databases
-- [ ] **12.5** Help with the new server: aliases (open in Phase 6), the old settings in `firebird.conf` that matter, and
+- [x] **12.5** Help with the new server: aliases (open in Phase 6), the old settings in `firebird.conf` that matter, and
       the files of external tables
-- [ ] **12.6** `fireupdater test SERVER:ALIAS` signs in as a program would, and explains what is in the way: login
+- [x] **12.6** `fireupdater test SERVER:ALIAS` signs in as a program would, and explains what is in the way: login
       method, encryption or client version
 - [x] **12.7** Remove what a killed run or a power cut left behind. The next run in that folder does it, and says so
 - [x] **12.8** Find databases by their content, not by the end of their name

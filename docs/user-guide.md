@@ -30,6 +30,8 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 | `fireupdater verify old.fdb new.fdb` | Compares two databases of any version |
 | `fireupdater users security2.fdb` | Makes a script with the old server's users, from a copy of its security database |
 | `fireupdater users oldserver:C:\data\sales.fdb` | The same from the running server. Any database on it will do |
+| `fireupdater settings "C:\Program Files\Firebird\Firebird_2_5"` | Shows which aliases and settings of the old server the new one needs |
+| `fireupdater test newserver:sales --user MARIA` | Signs in as a program would, with a new and an old client library, and explains what is in the way |
 
 Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
 temporary files on another disk. `check` also says roughly how long the upgrade takes on this computer.
@@ -102,9 +104,12 @@ The report lists what applies to your database. These come up most:
 - **Functions from other vendors** need a 64-bit version of their library on the new server.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
 - **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.
+  `fireupdater test` tells which of the two, and what to write where.
 - **A shadow,** the live second copy of a database, is not made again. Create it on the new server with `CREATE SHADOW`.
 - **The owner.** A new file keeps the old owner. On a server, the new database belongs to the user of `--to-user`.
-- **Aliases** and **external table files** are outside the database, and have to be moved by hand.
+- **Aliases and settings** are in the files of the old server. `fireupdater settings` turns them into text for the new
+  one, and leaves out what no longer exists.
+- **External table files** are outside the database, and have to be copied by hand. The report names each file.
 
 ## Exit codes
 

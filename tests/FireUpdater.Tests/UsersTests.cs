@@ -119,6 +119,35 @@ public sealed class UsersTests : IDisposable
         return _folder.File("script.sql");
     }
 
+    [Fact]
+    public void Aliases_and_settings_are_brought_along()
+    {
+        File.WriteAllText(_folder.File("aliases.conf"), $"# dummy = c:\\x.fdb\r\n\r\nsales = {_folder.File("sales.fdb")}\r\nold stock=D:\\data\\stock.fdb\r\n");
+        File.WriteAllText(_folder.File("sales.fb50.fdb"), "");
+        File.WriteAllText(_folder.File("firebird.conf"), "#RemoteServicePort = 3050\nDefaultDbCachePages = 4096\n  LegacyHash = 0\nRemotePipeName = x\nExternalFileAccess = Restrict D:\\ext\n");
+
+        var text = ServerSettings.Write(_folder.Path, Engine.V50).Split('\n').Select(line => line.TrimEnd()).ToArray();
+        Assert.Contains($"sales = {_folder.File("sales.fb50.fdb")}", text); // the upgraded file is there
+        Assert.Contains(@"old stock=D:\data\stock.fdb", text);
+        Assert.Contains("DefaultDbCachePages = 4096", text);
+        Assert.Contains(@"ExternalFileAccess = Restrict D:\ext", text);
+        Assert.Contains("# LegacyHash = 0   (Firebird 3.0 no longer has this)", text);
+        Assert.Contains("# RemotePipeName = x   (Firebird 5.0 no longer has this)", text);
+        Assert.DoesNotContain(text, line => line.Contains("dummy") || line.Contains("RemoteServicePort"));
+        Assert.Contains("RemotePipeName = x", ServerSettings.Write(_folder.Path, Engine.V40).Split('\n').Select(line => line.TrimEnd()));
+    }
+
+    /// <summary>From 3.0 on an entry can have settings of its own in braces, and some entries come with every Firebird.</summary>
+    [Fact]
+    public void Settings_of_one_database_stay_with_it()
+    {
+        File.WriteAllText(_folder.File("databases.conf"), "employee = $(dir_sampleDb)/employee.fdb\nsecurity.db = $(dir_secDb)/security3.fdb\n{\n\tRemoteAccess = false\n}\nsales = D:\\s.fdb\n{\n\tDefaultDbCachePages = 99\n}\nlast = D:\\l.fdb\n");
+        var text = ServerSettings.Write(_folder.Path, Engine.V50).ReplaceLineEndings("\n");
+        Assert.Contains("sales = D:\\s.fdb\n{\n\tDefaultDbCachePages = 99\n}\nlast = D:\\l.fdb\n", text);
+        Assert.DoesNotContain("RemoteAccess", text);
+        Assert.DoesNotContain("employee", text);
+    }
+
     [Theory]
     [InlineData("2.0.7"), InlineData("2.5.9")]
     public async Task A_running_2_x_server_lists_its_accounts(string version)

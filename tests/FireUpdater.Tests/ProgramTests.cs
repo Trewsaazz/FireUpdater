@@ -171,7 +171,7 @@ public sealed class ProgramTests : IDisposable
 
         Assert.Equal(ExitCodes.Done, code);
         Assert.Contains("EXT12", output);
-        Assert.All(Enumerable.Range(1, 12), i => Assert.Contains($"EXT{i}", output));
+        Assert.All(Enumerable.Range(1, 12), i => Assert.Contains($"EXT{i}: C:\\x{i}.txt", output, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain("listed in the report", output);
     }
 

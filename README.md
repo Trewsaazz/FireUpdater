@@ -51,7 +51,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 - Replaced library functions return NULL when given NULL, where most old ones returned 0 or empty text. Impossible
   calculations, such as `MOD(X, 0)`, give an error instead of infinity. Look for code such as `STRLEN(X) = 0`.
 - Functions from other vendors' libraries cannot be converted. The report lists them and what uses them.
-- Aliases and the files of external tables are outside the database, and are moved by hand.
+- Aliases and server settings are outside the database: `fireupdater settings` shows what the new server needs, and
+  `fireupdater test` tells why a program cannot sign in. The files of external tables are moved by hand.
 
 **What it does not do**
 

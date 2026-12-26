@@ -8,7 +8,7 @@
 | `src/FireUpdater/Firebird/` | C API, connections, text repair, SQL quoting |
 | `src/FireUpdater/Workers/` | The worker protocol and every task that runs inside a database |
 | `src/FireUpdater/Verify/` | Reading and comparing databases |
-| `src/FireUpdater/Upgrading/` | The upgrade steps, the checks, and the users script |
+| `src/FireUpdater/Upgrading/` | The upgrade steps, the checks, the users script, and the help with a new server (`ServerSettings`, `ConnectionTest`) |
 | `src/FireUpdater/Terminal/` | Banner, guided screen, commands, folders, progress as text and as JSON |
 | `src/FireUpdater/Reporting/` | HTML and JSON report, the report of a folder, and the log of unexpected errors |
 | `tests/FireUpdater.Tests/` | Tests, against real engines and real servers |

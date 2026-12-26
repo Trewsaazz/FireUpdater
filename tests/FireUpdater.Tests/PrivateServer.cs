@@ -16,7 +16,8 @@ internal sealed class PrivateServer : IDisposable
 
     /// <param name="kit">Start of the kit's file name in third_party/download.</param>
     /// <param name="users">SQL to run in the security database before the server starts.</param>
-    public PrivateServer(string kit, string users = "")
+    /// <param name="access">How programs may sign in, for a server of 3.0 or later. By default old ones can too.</param>
+    public PrivateServer(string kit, string users = "", string access = "AuthServer = Srp256, Srp, Legacy_Auth\nUserManager = Srp, Legacy_UserManager\nWireCrypt = Enabled\n")
     {
         var archive = Directory.EnumerateFiles(Path.Combine(Root(), "third_party", "download"), kit + "*.zip").Where(file => !file.Contains("embed", StringComparison.Ordinal)).Order().LastOrDefault();
         if (archive is null) Assert.Skip($"The kit {kit} is not in third_party/download; eng/make-fixtures.ps1 fetches the 2.0 one.");
@@ -27,7 +28,7 @@ internal sealed class PrivateServer : IDisposable
         var isOld = File.Exists(Path.Combine(_folder, "bin", "fbserver.exe"));
         // Port and names of its own: this machine may already run a Firebird server.
         File.WriteAllText(Path.Combine(_folder, "firebird.conf"), $"RemoteServicePort = {port}\nRemoteBindAddress = 127.0.0.1\nIpcName = FU{port}\nRemotePipeName = fu{port}\n"
-            + (isOld ? "" : "AuthServer = Srp256, Srp, Legacy_Auth\nUserManager = Srp, Legacy_UserManager\nWireCrypt = Enabled\n"));
+            + (isOld ? "" : access));
         if (!isOld)
         {
             File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n{users}");

@@ -85,7 +85,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 case when coalesce(rf.rdb$null_flag, 0) = 1 or coalesce(f.rdb$null_flag, 0) = 1 then 1 else 0 end,
                 coalesce(f.rdb$character_set_id, 0), f.rdb$field_type, coalesce(f.rdb$field_sub_type, 0), coalesce(f.rdb$dimensions, 0),
                 case when r.rdb$external_file is null then 0 else 1 end,
-                {(hasTypes ? "coalesce(r.rdb$relation_type, 0)" : "0")}
+                {(hasTypes ? "coalesce(r.rdb$relation_type, 0)" : "0")}, r.rdb$external_file
             from rdb$relations r
             join rdb$relation_fields rf on rf.rdb$relation_name = r.rdb$relation_name
             join rdb$fields f on f.rdb$field_name = rf.rdb$field_source
@@ -97,7 +97,8 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             var raw = rows.RawName(0);
             if (rows.Number(8) == 1)
             {
-                if (!_result.ExternalTables.Contains(Display(raw))) _result.ExternalTables.Add(Display(raw));
+                var external = $"{Display(raw)}: {rows.Text(10)}";
+                if (!_result.ExternalTables.Contains(external)) _result.ExternalTables.Add(external);
                 continue;
             }
             if (rows.Number(9) is 4 or 5) continue; // a global temporary table never has rows for a new connection
