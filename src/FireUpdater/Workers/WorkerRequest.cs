@@ -1,6 +1,6 @@
 namespace FireUpdater.Workers;
 
-internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, RepairNames, RepairText, BrokenKeys, BrokenRules }
+internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, ServerUsers, RepairNames, RepairText, BrokenKeys, BrokenRules }
 
 /// <summary>What a worker process is asked to do. Sent over its standard input, so passwords stay off command lines.</summary>
 internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Database, string? User = null, string? Password = null)
@@ -48,4 +48,13 @@ internal sealed record CompileResult(List<CompileError> Errors, List<string> Hid
 
 internal sealed record CompileError(string Item, string Message);
 
-internal sealed record DatabaseUser(string Name, string? First, string? Middle, string? Last, bool Admin, string? LegacyHash, string? SrpVerifier, string? SrpSalt, bool Active);
+internal sealed record DatabaseUser(string Name, string? First, string? Middle, string? Last, bool Admin, string? LegacyHash, string? SrpVerifier, string? SrpSalt, bool Active)
+{
+    public string? Comment { get; init; }
+
+    /// <summary>What an administrator noted about the account, by name.</summary>
+    public Dictionary<string, string> Attributes { get; init; } = [];
+}
+
+/// <param name="Others">SQL for what a server knows besides accounts: who may create databases, and mappings.</param>
+internal sealed record Accounts(List<DatabaseUser> Users, List<string> Others);

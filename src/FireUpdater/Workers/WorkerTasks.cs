@@ -16,7 +16,8 @@ internal static class WorkerTasks
         WorkerTask.ReservedNames => ReservedNames(request),
         WorkerTask.Rows => Rows(request),
         WorkerTask.Execute => Execute(request),
-        WorkerTask.Users => Users(request),
+        WorkerTask.Users => AccountReader.Read(request),
+        WorkerTask.ServerUsers => new Accounts(Database.ServerUsers(request.Database, request.User ?? "SYSDBA", request.Password ?? ""), []),
         WorkerTask.RepairNames => new NameRepair(request).Run(),
         WorkerTask.RepairText => new TableTextRepair(request, progress).Run(),
         WorkerTask.BrokenKeys => new KeyCheck(request, progress).Run(),
@@ -84,38 +85,5 @@ internal static class WorkerTasks
             }
         }
         return failures;
-    }
-
-    /// <summary>The accounts in a security database, with what is needed to keep their passwords.</summary>
-    private static List<DatabaseUser> Users(WorkerRequest request)
-    {
-        using var database = new Database(request.Database, request.User, request.Password);
-        bool Has(string table) => database.Scalar($"select count(*) from rdb$relations where rdb$relation_name = {Sql.Text(table)}") != "0";
-        var users = new Dictionary<string, DatabaseUser>(StringComparer.Ordinal);
-
-        void Read(string table, string columns, Func<Database.Statement, DatabaseUser, DatabaseUser> add)
-        {
-            using var rows = database.Query($"select {columns} from {table}");
-            while (rows.Read())
-            {
-                var name = rows.Text(0) ?? "";
-                var user = users.GetValueOrDefault(name) ?? new DatabaseUser(name, rows.Text(1), rows.Text(2), rows.Text(3), false, null, null, null, true);
-                users[name] = add(rows, user);
-            }
-        }
-
-        if (Has("RDB$USERS"))
-            Read("rdb$users", "rdb$user_name, rdb$first_name, rdb$middle_name, rdb$last_name, rdb$passwd", (rows, user) => user with { LegacyHash = rows.Text(4) });
-        if (Has("PLG$USERS"))
-            Read("plg$users", "plg$user_name, plg$first_name, plg$middle_name, plg$last_name, plg$passwd", (rows, user) => user with { LegacyHash = rows.Text(4) });
-        if (Has("PLG$SRP"))
-            Read("plg$srp", "plg$user_name, plg$first, plg$middle, plg$last, plg$verifier, plg$salt, plg$active", (rows, user) => user with
-            {
-                SrpVerifier = Convert.ToHexString(rows.Bytes(4)), SrpSalt = Convert.ToHexString(rows.Bytes(5)), Active = rows.IsNull(6) || rows.Text(6) == "true",
-            });
-        using (var admins = database.Query("select distinct rdb$user from rdb$user_privileges where rdb$relation_name = 'RDB$ADMIN' and rdb$user_type = 8"))
-            while (admins.Read())
-                if (users.TryGetValue(admins.Text(0)!, out var admin)) users[admin.Name] = admin with { Admin = true };
-        return users.Values.OrderBy(user => user.Name, StringComparer.Ordinal).ToList();
     }
 }

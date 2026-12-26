@@ -24,9 +24,22 @@ internal sealed class TestFolder : IDisposable, IProgressView
 
     public UpgradeOptions Options(string source, string target = "5.0") => new(Location.Parse(source), Engine.ForTarget(target));
 
-    public Task<UpgradeResult> Upgrade(UpgradeOptions options) => new Upgrader(options, this).Upgrade(Cancel);
+    public Task<UpgradeResult> Upgrade(UpgradeOptions options) => Run(options, new Upgrader(options, this).Upgrade);
 
-    public Task<UpgradeResult> Check(UpgradeOptions options) => new Upgrader(options, this).Check(Cancel);
+    public Task<UpgradeResult> Check(UpgradeOptions options) => Run(options, new Upgrader(options, this).Check);
+
+    /// <summary>What must hold for every run, however it ends: the source is as it was, and nothing unfinished stays.</summary>
+    private async Task<UpgradeResult> Run(UpgradeOptions options, Func<CancellationToken, Task<UpgradeResult>> run)
+    {
+        var source = options.Source is { IsServer: false } file && System.IO.File.Exists(file.Path) ? file.Path : null;
+        var before = source is null ? "" : Hash(source);
+        try { return await run(Cancel); }
+        finally
+        {
+            if (source is not null) Assert.Equal(before, Hash(source));
+            Assert.Empty(Directory.EnumerateDirectories(Path, "fireupdater-*"));
+        }
+    }
 
     /// <summary>Runs SQL with one engine's own isql, for making and damaging databases.</summary>
     public async Task Sql(string engine, string database, string sql, string user = "SYSDBA", string? create = null, int dialect = 3)
@@ -34,7 +47,9 @@ internal sealed class TestFolder : IDisposable, IProgressView
         var text = create is null ? $"connect '{database}' user '{user}';\n{sql}" : $"set sql dialect {dialect};\ncreate database '{database}' user '{user}' {create};\n{sql}";
         await System.IO.File.WriteAllTextAsync(File("script.sql"), text + "\ncommit;\nexit;\n", Cancel);
         var result = await Tool.Run(new Engine(engine), "isql", ["-q", "-bail", "-ch", "UTF8", "-i", "script.sql"], Path, user, null, null, Cancel);
-        Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
+        // isql only says after which line it stopped.
+        var line = result.Output.Select(message => message.StartsWith("After line ", StringComparison.Ordinal) ? int.Parse(message.Split(' ')[2]) : 0).DefaultIfEmpty().Max();
+        Assert.True(result.ExitCode == 0, string.Join("\n", result.Output.Concat($"{text}\n".Split('\n').Skip(line - 1).Take(line == 0 ? 0 : 3))));
     }
 
     public async Task<string> Value(string engine, string database, string sql) => (await Values(engine, database, [sql]))[0];

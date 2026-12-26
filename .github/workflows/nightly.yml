@@ -1,0 +1,33 @@
+name: Nightly
+
+# New random databases every night. A failure names the seed that repeats it.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  random:
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Cache Firebird kits
+        uses: actions/cache@v6
+        with:
+          path: third_party/download
+          key: firebird-${{ hashFiles('eng/fetch-engines.ps1', 'eng/run-tests.ps1') }}
+
+      - name: 200 random databases from each version
+        shell: pwsh
+        env:
+          FIREUPDATER_RANDOM: 200
+        run: ./eng/run-tests.ps1 -Configuration Release --filter-class *RandomTests

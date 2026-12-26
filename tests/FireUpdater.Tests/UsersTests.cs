@@ -21,10 +21,12 @@ public sealed class UsersTests : IDisposable
         return copy;
     }
 
+    private Task<Accounts> Read(string source, string? password = null) => UserScript.Read(Location.Parse(source), password is null ? null : "SYSDBA", password, _folder, TestFolder.Cancel);
+
     [Fact]
     public async Task Old_accounts_get_new_passwords_on_the_new_server()
     {
-        var script = UserScript.Write(await UserScript.Read(await OldAccounts(), _folder, TestFolder.Cancel), keepPasswords: false);
+        var script = UserScript.Write(await Read(await OldAccounts()), keepPasswords: false);
         using var server = new PrivateServer("Firebird-5.0");
         await File.WriteAllTextAsync(server.PathOf("users.sql"), $"create database '{server.Host}:{server.PathOf("any.fdb")}' user 'SYSDBA' password '{PrivateServer.Password}';\n{script}", TestFolder.Cancel);
         server.RunHere("isql.exe", "-q", "-bail", "-i", "users.sql");
@@ -39,7 +41,7 @@ public sealed class UsersTests : IDisposable
     [Fact]
     public async Task Old_accounts_can_keep_their_passwords()
     {
-        var script = UserScript.Write(await UserScript.Read(await OldAccounts(), _folder, TestFolder.Cancel), keepPasswords: true);
+        var script = UserScript.Write(await Read(await OldAccounts()), keepPasswords: true);
 
         using var server = new PrivateServer("Firebird-5.0", users: script);
 
@@ -53,12 +55,85 @@ public sealed class UsersTests : IDisposable
         string copy;
         using (var old = new PrivateServer("Firebird-3.0", users: "create user \"José\" password 'Contraseña' using plugin Srp grant admin role;\ncommit;\n"))
             copy = await CopyWhenFree(old.PathOf("security3.fdb"));
-        var users = await UserScript.Read(copy, _folder, TestFolder.Cancel);
-        Assert.True(users.Single(user => user.Name == "José").Admin);
+        var users = await Read(copy);
+        Assert.True(users.Users.Single(user => user.Name == "José").Admin);
 
         using var server = new PrivateServer("Firebird-5.0", users: UserScript.Write(users, keepPasswords: true));
 
         Assert.Contains("5.0", await SignIn(server, "\"José\"", "Contraseña"));
+    }
+
+    private const string Everything = """
+        create user "José" password 'abc' firstname 'Pepe' lastname 'O''Hara' using plugin Srp tags (city = 'París', "lower key" = 'it''s');
+        comment on user "José" using plugin Srp is 'sells ''things''';
+        create user GONE password 'abc' using plugin Srp;
+        alter user GONE inactive using plugin Srp;
+        create user BOSS password 'abc' using plugin Srp grant admin role;
+        create user OLDWAY password 'abc' using plugin Legacy_UserManager;
+        grant create database to user "José";
+        grant create database to role RDB$ADMIN;
+        create role MAKERS;
+        grant create database to role MAKERS;
+        create global mapping M1 using plugin Srp from user "José" to user OTHER;
+        create global mapping "M 2" using any plugin from any user to user;
+        create global mapping M3 using * from user X to role RDB$ADMIN;
+        create global mapping M4 using plugin Srp in "x.db" from "Predefined_Group" "A B" to role CHOSEN;
+        create global mapping M5 using any plugin serverwide from any user to user GUEST;
+        create global mapping M6 using mapping from user ANOTHER to user OTHER;
+        commit;
+
+        """;
+
+    /// <summary>The new server gives the same accounts as the old one, whichever way they were read.</summary>
+    [Theory]
+    [InlineData("3.0", true), InlineData("3.0", false), InlineData("4.0", true), InlineData("4.0", false)]
+    public async Task Everything_about_accounts_arrives(string version, bool fromServer)
+    {
+        Accounts before;
+        using (var old = new PrivateServer($"Firebird-{version}.", users: Everything))
+        {
+            await _folder.Sql("5.0", _folder.File("any.fdb"), "create table t (id integer);", create: "");
+            old.RunHere("isql.exe", "-q", "-bail", "-i", await Script($"create database '{old.Host}:{old.PathOf("any.fdb")}' user 'SYSDBA' password '{PrivateServer.Password}';\n"));
+            before = fromServer ? await Read($"{old.Host}:{old.PathOf("any.fdb")}", PrivateServer.Password) : await Read(await CopyWhenFree(old.PathOf($"security{version[0]}.fdb")));
+        }
+        var jose = before.Users.Single(user => user.Name == "José");
+        Assert.Equal(("Pepe", "O'Hara", "sells 'things'", "París", "it's"), (jose.First, jose.Last, jose.Comment, jose.Attributes["CITY"], jose.Attributes["lower key"]));
+        Assert.Equal(["BOSS", "GONE", "José", "OLDWAY", "SYSDBA"], before.Users.Select(user => user.Name));
+        Assert.Equal(9, before.Others.Count);
+
+        // As the script says: with new passwords in any database, or with the old ones in the security database.
+        var script = UserScript.Write(before, keepPasswords: !fromServer);
+        using var server = new PrivateServer("Firebird-5.0", users: fromServer ? "" : script);
+        server.RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-i", await Script($"create database '{server.Host}:{server.PathOf("any.fdb")}' user 'SYSDBA' password '{PrivateServer.Password}';\n{(fromServer ? script : "")}"));
+        var after = await Read($"{server.Host}:{server.PathOf("any.fdb")}", PrivateServer.Password);
+
+        static string Text(DatabaseUser user) => $"{user.Name}|{user.First}|{user.Middle}|{user.Last}|{user.Admin}|{user.Active}|{user.Comment}|{string.Join(",", user.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal))}";
+        static IEnumerable<string> Texts(Accounts accounts) => accounts.Users.Where(user => user.Name != "SYSDBA").Select(Text); // the script leaves it out
+        Assert.Equal(Texts(before), Texts(after));
+        Assert.Equal(before.Others.Where(statement => !statement.StartsWith("--", StringComparison.Ordinal)).Order(), after.Others.Order());
+    }
+
+    private async Task<string> Script(string sql)
+    {
+        await File.WriteAllTextAsync(_folder.File("script.sql"), sql, TestFolder.Cancel);
+        return _folder.File("script.sql");
+    }
+
+    [Theory]
+    [InlineData("2.0.7"), InlineData("2.5.9")]
+    public async Task A_running_2_x_server_lists_its_accounts(string version)
+    {
+        using var old = new PrivateServer($"Firebird-{version}");
+        for (var i = 0; i < 4; i++)
+            old.RunHere("bin/gsec.exe", ["-database", $"{old.Host}:{old.PathOf("security2.fdb")}", "-user", "SYSDBA", "-password", PrivateServer.Password, "-add", $"USER{i}", "-pw", "secreto1", "-fname", $"First {i}", "-lname", "O'Hara",
+                .. i == 2 && version != "2.0.7" ? new[] { "-admin", "yes" } : []]); // 2.0 has no administrators besides SYSDBA
+
+        var accounts = await Read($"{old.Host}:any", PrivateServer.Password);
+
+        Assert.Equal(["SYSDBA", "USER0", "USER1", "USER2", "USER3"], accounts.Users.Select(user => user.Name).Order());
+        var second = accounts.Users.Single(user => user.Name == "USER2");
+        Assert.Equal(("First 2", "O'Hara", version != "2.0.7"), (second.First, second.Last, second.Admin));
+        Assert.False(accounts.Users.Single(user => user.Name == "USER1").Admin);
     }
 
     private async Task<string> CopyWhenFree(string file)

@@ -326,9 +326,10 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 The full list, with what is covered today, is in [test-plan.md](test-plan.md). The parts that matter most:
 
 - [x] **9.1** Test the comparison itself: change every kind of thing in a result, one at a time, and see it noticed
-- [ ] **9.2** Put the generator of random databases in the repository, and run new ones every night. The 72 in the README
-      were made with one that is not in it
-- [ ] **9.3** Every source version, target version and server type against each other
+- [ ] **9.2** Put the generator of random databases in the repository (done), and run new ones every night. The nightly job
+      is written, but has not run yet
+- [x] **9.3** Every source version, target version and server type against each other: files, backups and servers, from
+      1.5, 2.0, 2.1, 2.5, 3.0 and 4.0. A 2.1 server is the only one missing
 - [ ] **9.4** Kill the program, a worker or `gbak` at every step (done), and fill the disk at every step (open)
 - [ ] **9.5** Databases of 10 GB every week, and one of 100 GB or more before each release
 - [ ] **9.6** Windows 10, 11 and Server 2016 to 2025, in several languages, beside other Firebird installations
@@ -384,7 +385,7 @@ computer without starting over.
 - [x] **12.2** A folder run asks its questions first, all together, and then runs alone. It ends with one report for the
       whole folder
 - [x] **12.3** `--json` prints progress and results for other programs, so that FireStudio can offer an upgrade itself
-- [ ] **12.4** `fireupdater users` reads from a running server, and also moves what it leaves out today: comments, extra
+- [x] **12.4** `fireupdater users` reads from a running server, and also moves what it leaves out today: comments, extra
       attributes, mappings, and who may create databases
 - [ ] **12.5** Help with the new server: aliases (open in Phase 6), the old settings in `firebird.conf` that matter, and
       the files of external tables

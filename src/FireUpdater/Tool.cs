@@ -109,13 +109,13 @@ internal static partial class Tool
             var own = GetStdHandle(StandardInput);
             SetStdHandle(StandardInput, Nothing.DangerousGetHandle());
             try { return Process.Start(start)!; }
-            catch (System.ComponentModel.Win32Exception error)
-            {
-                throw new UserException($"{tool}.exe of {engine} cannot be started: {error.Message}", "A virus scanner may have removed it. Unpack FireUpdater again, and make an exception for its folder.");
-            }
+            catch (System.ComponentModel.Win32Exception error) { throw CannotStart($"{tool}.exe of {engine}", error); }
             finally { SetStdHandle(StandardInput, own); }
         }
     }
+
+    public static UserException CannotStart(string program, System.ComponentModel.Win32Exception error) =>
+        new($"{program} cannot be started: {error.Message}", "A virus scanner may have removed or blocked it. Unpack FireUpdater again, and make an exception for its folder.");
 
     private static readonly SafeFileHandle Nothing = File.OpenHandle(@"\\.\NUL", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Inheritable);
 

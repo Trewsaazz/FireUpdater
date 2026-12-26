@@ -24,7 +24,7 @@ internal static class WorkerProcess
             StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false), CreateNoWindow = true,
         };
         FirebirdEnvironment.Apply(start, Path.Combine(AppContext.BaseDirectory, "engines", request.Engine), scratch);
-        using var process = Process.Start(start)!;
+        using var process = Start(start);
         using var registration = cancel.Register(() => Stop(process));
         using var watch = Running.Watch(process, text => progress?.Invoke(text, 0));
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
@@ -51,6 +51,12 @@ internal static class WorkerProcess
             throw failure.Advice is not null ? new UserException(failure.Error!, failure.Advice) : new FirebirdException(failure.Error!, failure.Code);
         if (!done) throw new UserException($"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).", ErrorLog.Write($"{request.Task}\n{await errors}"));
         return result!;
+    }
+
+    private static Process Start(ProcessStartInfo start)
+    {
+        try { return Process.Start(start)!; }
+        catch (System.ComponentModel.Win32Exception error) { throw Tool.CannotStart("fireupdater.exe", error); }
     }
 
     internal static void Stop(Process process)

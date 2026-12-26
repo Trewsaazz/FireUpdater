@@ -46,9 +46,12 @@ internal sealed class PrivateServer : IDisposable
 
     public void RunHere(string program, params string[] arguments)
     {
-        using var process = Process.Start(Info(program, arguments))!;
+        var info = Info(program, arguments);
+        info.RedirectStandardError = true;
+        using var process = Process.Start(info)!;
+        var errors = process.StandardError.ReadToEnd();
         process.WaitForExit();
-        Assert.True(process.ExitCode == 0, $"{program} ended with {process.ExitCode}");
+        Assert.True(process.ExitCode == 0, $"{program} ended with {process.ExitCode}: {errors}");
     }
 
     private ProcessStartInfo Info(string program, IEnumerable<string> arguments)
@@ -65,11 +68,22 @@ internal sealed class PrivateServer : IDisposable
         return folder;
     }
 
+    /// <summary>Below the ports that Windows gives to connections: one of those could take it before the server starts.</summary>
+    private static int _nextPort = Random.Shared.Next(20000, 45000);
+
     private static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        while (true)
+        {
+            var port = Interlocked.Increment(ref _nextPort);
+            try
+            {
+                using var listener = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
+                listener.Start();
+                return port;
+            }
+            catch (SocketException) { } // in use
+        }
     }
 
     private void WaitForPort(int port)

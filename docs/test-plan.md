@@ -17,12 +17,12 @@ A number such as 8.1 points to the roadmap.
 A test that upgrades a database checks all of this, in one shared method, so that no test forgets a part:
 
 - [ ] The result is verified, or the run stopped with the expected message
-- [ ] The source has the same SHA-256 as before. Today only some tests check this
-- [ ] Nothing is left behind except the result and its report
+- [x] The source has the same SHA-256 as before
+- [x] Nothing unfinished is left behind
 - [ ] `check` said beforehand what would happen. A problem that only shows up later is a failure of the check
 - [ ] The result passes `gfix -validate -full`, and can be backed up and restored again with its own version
 - [ ] A second, independent comparison agrees: both databases exported as text with `isql` and compared. A mistake in our
-      own reader would otherwise be on both sides and stay hidden
+      own reader would otherwise be on both sides and stay hidden. The random databases have this and `gfix`
 
 ## 1. Versions
 
@@ -159,10 +159,11 @@ be found.
 
 ## 8. Random databases
 
-- [ ] A generator in `tests/` that makes any structure, data and code from one number, so that a failure can be repeated
-- [ ] For every source version, with names and text in random character sets, and with random damage
+- [x] A generator in `tests/` that makes any structure, data and code from one number, so that a failure can be repeated
+      (`RandomDatabase`). For 2.0, 2.5, 3.0 and 4.0, with names and text in random character sets
+- [ ] The same with random damage
 - [ ] Compared with plain `gbak` on clean databases: both results must be the same
-- [ ] 200 new ones every night. One that fails is made as small as possible and becomes a fixture
+- [ ] 200 new ones every night: the job is written and has not run yet. One that fails is made as small as possible and becomes a fixture
 
 ## 9. Interruptions
 
@@ -214,9 +215,11 @@ be found.
 ## 12. Users
 
 - [x] From 2.5 and 3.0 to 5.0, with new and with old passwords, an administrator, and names with accents
-- [ ] From 2.0, 2.1 and 4.0, and to 3.0 and 4.0
+- [x] From 2.0, 2.5, 3.0 and 4.0, to 3.0, 4.0 and 5.0, in every combination with files (9.3)
+- [ ] From 2.1
 - [ ] Inactive users, the same name in both login methods, quotes and other scripts in names, no names filled in
-- [ ] Comments, attributes, mappings and who may create databases (12.4)
+- [x] Comments, attributes, mappings and who may create databases, from files and running servers of 3.0 and 4.0; accounts
+      from running 2.0 and 2.5 servers (12.4)
 - [ ] Passwords never appear in the command line of a process, a log, a report or a file that stays behind. Search for a
       known password everywhere after each server test
 

@@ -164,10 +164,13 @@ internal sealed class VerifyCommand : AsyncCommand<VerifySettings>
 
 internal sealed class UsersSettings : CommandSettings
 {
-    [CommandArgument(0, "<security-database>"), Description("A copy of the old server's security2.fdb, security3.fdb or security4.fdb")]
+    [CommandArgument(0, "<security-database>"), Description("A copy of the old server's security2.fdb, security3.fdb or security4.fdb, or SERVER:PATH of any database on it")]
     public string Database { get; init; } = "";
 
-    [CommandOption("--keep-passwords"), Description("Copy the stored password hashes instead of making new passwords")]
+    [CommandOption("--user <NAME>"), Description("The administrator's login on a server (password: FIREUPDATER_PASSWORD)")]
+    public string User { get; init; } = "SYSDBA";
+
+    [CommandOption("--keep-passwords"), Description("Copy the stored password hashes instead of making new passwords. Needs the security database itself")]
     public bool KeepPasswords { get; init; }
 
     [CommandOption("--out <FILE>"), Description("The script to write"), DefaultValue("users.sql")]
@@ -181,10 +184,12 @@ internal sealed class UsersCommand : AsyncCommand<UsersSettings>
         var view = new ConsoleView(AnsiConsole.Console);
         var output = Path.GetFullPath(settings.Out);
         if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
+        var source = Location.Parse(settings.Database);
+        if (source.IsServer && settings.KeepPasswords) throw new UserException("A running server does not give out its passwords.", "Copy its security database (security2.fdb, security3.fdb or security4.fdb) and give that file.");
         try
         {
-            var users = await UserScript.Read(Path.GetFullPath(settings.Database), view, cancel);
-            await File.WriteAllTextAsync(output, UserScript.Write(users, settings.KeepPasswords), cancel);
+            var accounts = await UserScript.Read(source, settings.User, source.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", settings.User, source.Host!) : null, view, cancel);
+            await File.WriteAllTextAsync(output, UserScript.Write(accounts, settings.KeepPasswords), cancel);
         }
         catch { view.Interrupt(); throw; }
         AnsiConsole.WriteLine();

@@ -71,7 +71,7 @@ public sealed class BackupTests : IDisposable
 
     /// <summary>No engine shipped here reads a file of Firebird 1.x, but 1.5 can back it up, and 2.0 restores that.</summary>
     [Theory]
-    [InlineData("3.0", false), InlineData("5.0", false), InlineData("5.0", true)]
+    [InlineData("3.0", false), InlineData("4.0", false), InlineData("5.0", false), InlineData("5.0", true)]
     public async Task A_Firebird_1_5_database_is_upgraded(string target, bool fromBackup)
     {
         var source = _folder.Fixture("fb15-old");

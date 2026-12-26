@@ -258,7 +258,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         var failures = await session.Run<List<string>>(target with { Task = WorkerTask.Execute, Lines = statements }, cancel);
         if (failures.Count > 0)
             result.Problems.Add(new Problem(ProblemKind.Attention, $"{Words.Count(failures.Count, "index", "indexes")} could not be built", failures.Select(text => text.ReplaceLineEndings(" ")).ToList(),
-                "The rows break the index's own rule, usually duplicates or a missing parent row. The rows are all there. Correct them in the original and run this again."));
+                "The rows are all there, but they break the index's own rule, usually with duplicates or a missing parent row, or the new version cannot calculate what the index is made of. Correct those rows, or drop the index, in the original and run this again."));
         if (failures.Count < missing.Count) result.Repairs.Add($"{Words.Count(missing.Count - failures.Count, "index", "indexes")} rebuilt");
     }
 

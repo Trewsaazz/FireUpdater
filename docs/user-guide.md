@@ -28,7 +28,8 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 | `fireupdater upgrade sales.fbk --to 5.0` | The same from a backup |
 | `fireupdater upgrade D:\databases --to 5.0` | Does this for every database in the folder. Run it again to continue |
 | `fireupdater verify old.fdb new.fdb` | Compares two databases of any version |
-| `fireupdater users security2.fdb` | Makes a script with the old server's users |
+| `fireupdater users security2.fdb` | Makes a script with the old server's users, from a copy of its security database |
+| `fireupdater users oldserver:C:\data\sales.fdb` | The same from the running server. Any database on it will do |
 
 Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
 temporary files on another disk. `check` also says roughly how long the upgrade takes on this computer.
@@ -93,7 +94,9 @@ The report says which tables and columns differ.
 The report lists what applies to your database. These come up most:
 
 - **Users are not in the database.** Move them with `fireupdater users`. It makes new passwords, or keeps the old ones
-  with `--keep-passwords`. The script says how to run it. Keep it private.
+  with `--keep-passwords`, for which it needs the security database: a running server does not give out passwords. The
+  script also has the comments and extra attributes of accounts, who may create databases, and mappings. It says how to
+  run it. Keep it private.
 - **Old library functions.** Firebird 4.0 and later replace the functions of `ib_udf` and `fbudf` with built-in ones.
   Given NULL, most of the new ones return NULL, where the old ones returned 0 or empty text.
 - **Functions from other vendors** need a 64-bit version of their library on the new server.

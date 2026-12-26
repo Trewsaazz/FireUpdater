@@ -99,6 +99,9 @@ internal static unsafe partial class Isc
     public static partial nint isc_service_query(nint* status, uint* service, uint* reserved, ushort sendLength, byte* send, ushort requestLength, byte* request, ushort bufferLength, byte* buffer);
 
     [LibraryImport(Library)]
+    public static partial nint isc_service_start(nint* status, uint* service, uint* reserved, ushort requestLength, byte* request);
+
+    [LibraryImport(Library)]
     public static partial nint isc_service_detach(nint* status, uint* service);
 
     [LibraryImport(Library)]

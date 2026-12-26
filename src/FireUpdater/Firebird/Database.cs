@@ -258,23 +258,67 @@ internal sealed unsafe class Database : IDisposable
     /// <summary>The version text of a server, which needs no database on it.</summary>
     public static string ServerVersion(string host, string user, string password)
     {
+        var status = stackalloc nint[Isc.StatusLength];
+        var service = AttachService(status, host, user, password);
+        try { return Encoding.ASCII.GetString(Ask(status, service, 55, 512)); } // isc_info_svc_server_version
+        finally { Isc.isc_service_detach(status, &service); }
+    }
+
+    /// <summary>The accounts of a running 2.x server, which has no tables for them. It does not give out their passwords.</summary>
+    public static List<DatabaseUser> ServerUsers(string host, string user, string password)
+    {
+        var status = stackalloc nint[Isc.StatusLength];
+        var service = AttachService(status, host, user, password);
+        try
+        {
+            // isc_action_svc_display_user_adm says who is an administrator. 2.0 and 2.1 only know isc_action_svc_display_user.
+            byte withAdmins = 29, plain = 7; // both only read; their neighbours do not
+            if (Isc.isc_service_start(status, &service, null, 1, &withAdmins) != 0) Check(status, Isc.isc_service_start(status, &service, null, 1, &plain));
+            var all = new List<byte>();
+            while (Ask(status, service, 68, 60000) is { Length: > 0 } part) all.AddRange(part); // isc_info_svc_get_users
+            var data = all.ToArray();
+            var users = new List<DatabaseUser>();
+            for (var at = 0; at < data.Length;)
+            {
+                var tag = data[at++];
+                if (tag is 5 or 6 or 13) // numbers: Unix ids, and the administrator flag
+                {
+                    if (tag == 13 && BitConverter.ToInt32(data, at) != 0) users[^1] = users[^1] with { Admin = true };
+                    at += 4;
+                    continue;
+                }
+                var length = BitConverter.ToUInt16(data, at);
+                var text = TextRepair.Lenient(data.AsSpan(at + 2, length));
+                at += 2 + length;
+                if (tag == 7) users.Add(new DatabaseUser(text, null, null, null, false, null, null, null, true));
+                else users[^1] = tag switch { 10 => users[^1] with { First = text }, 11 => users[^1] with { Middle = text }, 12 => users[^1] with { Last = text }, _ => users[^1] };
+            }
+            return users;
+        }
+        finally { Isc.isc_service_detach(status, &service); }
+    }
+
+    private static uint AttachService(nint* status, string host, string user, string password)
+    {
         var spb = new List<byte> { 2, 2 };
         void Add(byte tag, string value) { var bytes = AnsiPath.EncodeLogin(value); spb.Add(tag); spb.Add((byte)bytes.Length); spb.AddRange(bytes); }
         Add(28, user);
         Add(29, password);
         var name = Encoding.Latin1.GetBytes($"{host}:service_mgr");
-        var status = stackalloc nint[Isc.StatusLength];
         uint service = 0;
         fixed (byte* namePointer = name)
         fixed (byte* spbPointer = spb.ToArray())
             Check(status, Isc.isc_service_attach(status, (ushort)name.Length, namePointer, &service, (ushort)spb.Count, spbPointer));
-        byte request = 55; // isc_info_svc_server_version
-        var buffer = stackalloc byte[512];
-        var result = Isc.isc_service_query(status, &service, null, 0, null, 1, &request, 512, buffer);
-        var error = result == 0 ? null : ToException(status);
-        Isc.isc_service_detach(status, &service);
-        if (error is not null) throw error;
-        return buffer[0] == request ? Encoding.ASCII.GetString(buffer + 3, *(ushort*)(buffer + 1)) : "";
+        return service;
+    }
+
+    /// <summary>What a service answers to one question, or nothing when it has no more.</summary>
+    private static byte[] Ask(nint* status, uint service, byte request, int size)
+    {
+        var buffer = new byte[size];
+        fixed (byte* pointer = buffer)
+            Check(status, Isc.isc_service_query(status, &service, null, 0, null, 1, &request, (ushort)size, pointer));
+        return buffer[0] == request ? buffer[3..(3 + BitConverter.ToUInt16(buffer, 1))] : [];
     }
 
     internal static void Check(nint* status, nint result)
