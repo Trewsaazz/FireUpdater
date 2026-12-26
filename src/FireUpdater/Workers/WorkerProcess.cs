@@ -53,10 +53,13 @@ internal static class WorkerProcess
             var error = new FirebirdException(failure.Error!, failure.Code);
             throw error.IsDamage ? new UserException($"The database file is damaged: {error.Message}", FirebirdException.DamageAdvice) : error;
         }
-        if (!done) throw new UserException($"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).", ErrorLog.Write($"{request.Task}\n{await errors}"));
-        return result!;
+        if (done) return result!;
+        var stopped = $"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).";
+        // Only .NET ends with this code, so the mistake is in this program. With any other, Firebird's own code crashed or something ended it.
+        throw process.ExitCode == unchecked((int)0xE0434352)
+            ? new UserException(stopped, ErrorLog.Write($"{request.Task}\n{await errors}"))
+            : new UserException(stopped, $"Something may have ended it, or the memory ran out: run this again. If it stops at the same place, the file is probably damaged. {FirebirdException.DamageAdvice}");
     }
-
     private static Process Start(ProcessStartInfo start)
     {
         try { return Process.Start(start)!; }

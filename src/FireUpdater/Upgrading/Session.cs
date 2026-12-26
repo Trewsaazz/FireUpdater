@@ -74,11 +74,11 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
                 isUnknown |= line.Contains("do not recognize", StringComparison.Ordinal);
                 count(line);
             }, cancel, beforeRetry: () => File.Delete(copy));
-            if (isUnknown) throw new UserException($"This backup holds something that {backup.Engine} does not know.", "It was made by a newer version.");
+            if (isUnknown) throw new UserException($"This backup holds something that {backup.Engine} does not know.", DamagedBackup);
             // 2 means that the rows are in, but an index could not be built.
             if (unpacked.ExitCode != 0)
                 throw new UserException($"{backup.Engine} could not restore this backup.", string.Join(Environment.NewLine, unpacked.Problems.Take(20))
-                    + (unpacked.ExitCode == 2 ? Environment.NewLine + $"Restore it by hand with {backup.Engine}, correct those rows, and give that database to FireUpdater." : ""));
+                    + Environment.NewLine + (unpacked.ExitCode == 2 ? $"Restore it by hand with {backup.Engine}, correct those rows, and give that database to FireUpdater." : DamagedBackup));
             File.Delete(file);
             if (original is not null && written.Concat(restored).FirstOrDefault(table => written.GetValueOrDefault(table.Key) != restored.GetValueOrDefault(table.Key)) is { Key: { } table })
                 throw new UserException($"Not every row of {table} arrived: Firebird 1.5 read {written.GetValueOrDefault(table):N0}, and {restored.GetValueOrDefault(table):N0} were restored.");
@@ -247,6 +247,9 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         // 2 means that the data is in, but an index could not be built.
         return new ConvertResult(restored.ExitCode is 0 or 2, restored.ExitCode == 2, restored.Problems.Take(50).ToList());
     }
+
+    /// <summary>The version of the format was read before, so a newer Firebird is not the reason.</summary>
+    public const string DamagedBackup = "The backup is probably damaged, or its end is missing. Use another backup, or the database it was made from.";
 
     public int SourcePageSize { get; set; } = 8192;
 

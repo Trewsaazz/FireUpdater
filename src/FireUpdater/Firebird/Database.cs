@@ -11,13 +11,16 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
 
     /// <summary>
     /// The engine has many words for a damaged file. A page without sense can look encrypted, though files that are were
-    /// refused by their header, and a character set that every database has can be missing. The numbers are those of iberror.h.
+    /// refused by their header, and a character set that every database has can be missing. A file that was cut short
+    /// cannot be read at its end. The numbers are those of iberror.h.
     /// </summary>
-    public bool IsDamage => code is 335544325 or 335544333 or 335544335 or 335544346 or 335544403 or 335544405 or 335544649 or 335544650 or 335545039 or 335545043 or 335545270;
+    public bool IsDamage => code is 335544325 or 335544333 or 335544335 or 335544346 or 335544403 or 335544405 or 335544649 or 335544650 or 335545039 or 335545043 or 335545270
+        || code == 335544344 && TellsDamage(Message);
 
     /// <summary>The same in what gbak prints, which is always English.</summary>
     public static bool TellsDamage(string message) =>
-        message.Contains("appears corrupt", StringComparison.Ordinal) || message.Contains("appears encrypted", StringComparison.Ordinal) || message.Contains("consistency check", StringComparison.Ordinal);
+        message.Contains("appears corrupt", StringComparison.Ordinal) || message.Contains("appears encrypted", StringComparison.Ordinal) || message.Contains("consistency check", StringComparison.Ordinal)
+        || message.Contains("Error while trying to read from file", StringComparison.Ordinal);
 
     public const string DamageAdvice = "Only a person can decide what to do about a damaged file, because a repair can lose rows: go back to an older backup, or repair a copy with the old Firebird's gfix -validate -full and gfix -mend, "
         + "and compare what is left.";

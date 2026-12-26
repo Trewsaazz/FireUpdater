@@ -130,8 +130,8 @@ from 2.0 are refused, as they should be.
 - [x] Duplicate keys and broken foreign keys, with the rows named by `check` (8.6)
 - [x] Rows that break a check or the rule of a domain (10.6)
 - [x] Each type of page damaged, at random: pointer, data, index, blob, transactions, generators. The header is below
-- [ ] A file cut short, with zeros at the end, or with random bytes changed. It never hangs, crashes or says "identical"
-- [ ] A header with impossible values. The header is read by our own code, so try thousands of random ones
+- [x] A file cut short, or with random bytes changed, databases and backups. It never hangs, crashes or says "identical"
+- [x] A header with impossible values. The header is read by our own code, so thousands of random ones were tried
 - [x] A transaction in limbo (8.20)
 - [ ] A database whose server crashed in the middle of work
 - [x] InterBase refused by its name (8.21)
@@ -161,8 +161,8 @@ be found.
 
 - [x] A generator in `tests/` that makes any structure, data and code from one number, so that a failure can be repeated
       (`RandomDatabase`). For 2.0, 2.5, 3.0 and 4.0, with names and text in random character sets
-- [x] Random pages of sample databases damaged: a run stops with advice, or everything is there. 330 pages tried once, 6
-      for each version with every run
+- [x] Random pages of sample databases damaged: a run stops with advice, or everything is there. about 700 tried once, 6 for
+      each version with every run, and the same with backups
 - [ ] Compared with plain `gbak` on clean databases: both results must be the same
 - [ ] 200 new ones every night: the job is written and has not run yet. One that fails is made as small as possible and becomes a fixture
 

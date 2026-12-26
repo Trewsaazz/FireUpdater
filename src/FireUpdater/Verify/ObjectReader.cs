@@ -80,7 +80,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             var table = rows.Text(0)!;
             if (!columns.TryGetValue(table, out var list)) columns[table] = list = [];
             // The character set of a text blob is not always filled in, but these hold names and code like the rest.
-            list.Add(new SystemColumn(rows.Text(1)!, rows.Number(3) == Blob ? UnicodeFss : (int)rows.Number(4), isCode));
+            list.Add(new SystemColumn(rows.RawName(1), rows.Number(3) == Blob ? UnicodeFss : (int)rows.Number(4), isCode));
             if (isCode) result.CodeColumns.Add(rows.Text(1)!);
         }
         return columns;
@@ -90,7 +90,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
     {
         var columns = available.Where(column => !table.Internal.Contains(column.Name)).OrderBy(column => column.Name, StringComparer.Ordinal).ToArray();
         foreach (var column in columns) result.ObjectColumns.Add($"{table.Name}.{column.Name}");
-        using var rows = database.Query($"select {string.Join(", ", columns.Select(column => column.Name))} from {table.Name}");
+        using var rows = database.Query($"select {string.Join(", ", columns.Select(column => Sql.Quote(column.Name)))} from {table.Name}");
         for (var i = 0; i < columns.Length; i++)
             if (rows.Columns[i].Type is not (SqlType.Blob or SqlType.Text or SqlType.Varying)) result.NumberColumns.Add($"{table.Name}.{columns[i].Name}");
         while (rows.Read())

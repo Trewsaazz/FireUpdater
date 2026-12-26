@@ -150,6 +150,31 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains(why == "newer or older" ? "older than Firebird 1.0" : why, error.Message);
     }
 
+    /// <summary>The program reads the header itself, before any engine does.</summary>
+    [Fact]
+    public void Headers_without_sense_are_refused_or_read_but_never_break_the_program()
+    {
+        var file = _folder.Fixture("fb20-clean");
+        var good = File.ReadAllBytes(file)[..1024];
+        var random = new Random(1);
+        for (var i = 0; i < 500; i++)
+        {
+            var bytes = good.ToArray();
+            // Mostly a few wrong bytes, which get past the first checks; sometimes nothing right, or an end too early.
+            if (i % 10 == 0) random.NextBytes(bytes.AsSpan(1));
+            else for (var n = random.Next(1, 30); n > 0; n--) bytes[random.Next(1, n % 2 == 0 ? 132 : 1024)] = (byte)random.Next(256);
+            if (i % 20 == 1) bytes = bytes[..random.Next(1024)];
+            File.WriteAllBytes(file, bytes);
+            var isDatabase = HeaderPage.IsDatabase(file);
+            try
+            {
+                var header = HeaderPage.Read(file);
+                Assert.True(isDatabase && BackupFile.Read(file) is null && header.OdsMajor is >= 10 and <= 13 && header.Dialect is 1 or 3);
+            }
+            catch (UserException error) { Assert.NotEmpty(error.Message); }
+        }
+    }
+
     [Theory]
     [InlineData(12), InlineData(15), InlineData(18)]
     public void An_InterBase_file_is_called_by_its_name(int structure)
