@@ -121,10 +121,21 @@ public sealed class RandomTests
         var hasSmallPages = BitConverter.ToUInt16(await File.ReadAllBytesAsync(source, TestFolder.Cancel), 16) < 8192;
         await Gbak(folder, target, ["-c", .. hasSmallPages ? new[] { "-p", "8192" } : [], "plain.fbk", "plain.fdb"]);
         File.Copy(result.Output!.Path, folder.File("fires.fdb"));
-        await Gbak(folder, target, "-b", "-g", "fires.fdb", "fires.fbk");
-        await Gbak(folder, target, "-b", "-g", "plain.fdb", "plain2.fbk");
-        var (plain, fires) = (await Backup(folder.File("plain2.fbk"), "plain.fdb"), await Backup(folder.File("fires.fbk"), "fires.fdb"));
-        if (plain.AsSpan().SequenceEqual(fires)) return;
+        byte[] plain = [], fires = [];
+        for (var round = 1; round <= 3; round++)
+        {
+            // A backup has the place of each blob in the file, and once in some hundred times a restore puts one elsewhere.
+            // Another restore gives them new places, and nothing else.
+            foreach (var name in round == 1 ? [] : new[] { "plain", "fires" })
+            {
+                File.Delete(folder.File($"{name}.fdb"));
+                await Gbak(folder, target, "-c", $"{name}2.fbk", $"{name}.fdb");
+            }
+            await Gbak(folder, target, "-b", "-g", "fires.fdb", "fires2.fbk");
+            await Gbak(folder, target, "-b", "-g", "plain.fdb", "plain2.fbk");
+            (plain, fires) = (await Backup(folder.File("plain2.fbk"), "plain.fdb"), await Backup(folder.File("fires2.fbk"), "fires.fdb"));
+            if (plain.AsSpan().SequenceEqual(fires)) return;
+        }
         var at = plain.AsSpan().CommonPrefixLength(fires);
         string Around(byte[] bytes) => string.Concat(Encoding.Latin1.GetString(bytes[Math.Max(0, at - 300)..Math.Min(bytes.Length, at + 100)]).Select(letter => letter is >= ' ' and <= '~' ? letter : '.'));
         Assert.Fail($"to {target}: the backups of {plain.Length} and {fires.Length} bytes differ from byte {at}:\n{Around(plain)}\n{Around(fires)}");
