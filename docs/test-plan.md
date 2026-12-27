@@ -235,8 +235,8 @@ be found.
 - [x] From 3.0 and 4.0, and to 3.0 and 4.0
 - [x] From 2.1
 - [x] A 1.5 server says what to do instead, and gives its accounts (8.46)
-- [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux. By hand: SuperServer 3.0 on Ubuntu,
-      and beside a running 4.0.0 server
+- [x] SuperServer, Classic and SuperClassic on Windows, as source and as target, with 2.0 and 2.1 in 32 bits
+- [ ] The same on Linux. By hand: SuperServer 3.0 on Ubuntu, and beside a running 4.0.0 server
 - [x] A password with letters outside Western Europe (8.17)
 - [ ] Every combination of login method and encryption
 - [x] Without SYSDBA: as owner, and with too few rights. With RDB$ADMIN alone it is refused with the same advice, by hand

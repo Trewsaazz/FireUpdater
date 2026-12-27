@@ -122,6 +122,22 @@ public sealed class ServerTests : IDisposable
         Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
     }
 
+    [Theory]
+    [InlineData("Firebird-2.5.9", "Classic"), InlineData("Firebird-2.5.9", "SuperClassic"), InlineData("Firebird-3.0", "Classic"), InlineData("Firebird-4.0", "SuperClassic")]
+    public async Task Every_kind_of_server_is_a_source_and_a_target(string kit, string mode)
+    {
+        using var old = new PrivateServer(kit, mode: mode);
+        using var server = new PrivateServer("Firebird-5.0", mode: mode);
+        var version = kit[9..12];
+        await _folder.Sql(version, _folder.File("source.fdb"), $"create table many (id integer not null primary key, v varchar(200)); commit; set term ^; execute block as declare i integer = 0; begin while (i < 30000) do begin insert into many values (:i, 'text ' || :i); i = i + 1; end end^ set term ;^ commit; {SampleDatabases.Entangled(_folder.File("source.fdb"))}", create: "default character set utf8");
+        File.Copy(_folder.File("source.fdb"), old.PathOf("sales.fdb"));
+
+        var result = await _folder.Upgrade(From(old, "sales.fdb") with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.True(result.Rows >= 30000);
+    }
+
     /// <summary>Raising a generator is never undone, not even by a transaction that may only read.</summary>
     [Theory]
     [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]

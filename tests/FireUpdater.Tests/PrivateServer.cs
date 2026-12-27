@@ -18,13 +18,14 @@ internal sealed class PrivateServer : IDisposable
     /// <param name="kit">Start of the kit's file name in third_party/download.</param>
     /// <param name="users">SQL to run in the security database before the server starts.</param>
     /// <param name="access">How programs may sign in, for a server of 3.0 or later. By default old ones can too.</param>
-    public PrivateServer(string kit, string users = "", string access = "AuthServer = Srp256, Srp, Legacy_Auth\nUserManager = Srp, Legacy_UserManager\nWireCrypt = Enabled\n")
+    /// <param name="mode">Super, or Classic with a process and SuperClassic with an engine for each connection.</param>
+    public PrivateServer(string kit, string users = "", string access = "AuthServer = Srp256, Srp, Legacy_Auth\nUserManager = Srp, Legacy_UserManager\nWireCrypt = Enabled\n", string mode = "Super")
     {
         var archive = Directory.EnumerateFiles(Path.Combine(Root(), "third_party", "download"), kit + "*.zip").Where(file => !file.Contains("embed", StringComparison.Ordinal)).Order().LastOrDefault();
         if (archive is null) Assert.Skip($"The kit {kit} is not in third_party/download; eng/make-fixtures.ps1 fetches the 2.0 one.");
         ZipFile.ExtractToDirectory(archive, _folder);
 
-        try { Start(users, access); }
+        try { Start(users, access, mode); }
         catch
         {
             Dispose(); // nobody else can: there is no object yet
@@ -32,7 +33,7 @@ internal sealed class PrivateServer : IDisposable
         }
     }
 
-    private void Start(string users, string access)
+    private void Start(string users, string access, string mode)
     {
         var isOld = File.Exists(Path.Combine(_folder, "bin", "fbserver.exe"));
         int port;
@@ -42,14 +43,14 @@ internal sealed class PrivateServer : IDisposable
             Host = $"127.0.0.1/{port}"; // "localhost" tries IPv6 first, and Windows needs two seconds to say that nobody is there
             // Port and names of its own: this machine may already run a Firebird server.
             File.WriteAllText(Path.Combine(_folder, "firebird.conf"), $"RemoteServicePort = {port}\nRemoteBindAddress = 127.0.0.1\nIpcName = FU{port}\nRemotePipeName = fu{port}\n"
-                + (isOld ? "" : access));
+                + (isOld ? "" : $"{access}ServerMode = {mode}\n"));
             if (!isOld && attempt == 1)
             {
                 File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n{users}");
                 RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-user", "SYSDBA", "-i", "init.sql", "security.db");
             }
             // Since 3.0 a port on the command line makes the server forget RemoteBindAddress, and listen to the whole network.
-            _process = Process.Start(Info(isOld ? "bin/fbserver.exe" : "firebird.exe", isOld ? ["-a", "-p", port.ToString()] : ["-a"]))!;
+            _process = Process.Start(Info(!isOld ? "firebird.exe" : mode == "Super" ? "bin/fbserver.exe" : "bin/fb_inet_server.exe", isOld ? ["-a", "-p", port.ToString(), .. mode == "SuperClassic" ? new[] { "-m" } : []] : ["-a"]))!;
             if (Listens(port)) break;
             // Another program can take the port between the look and the start. A server of 2.0 then stays, and listens to nothing.
             Assert.True(attempt < 3, "The server did not start.");
