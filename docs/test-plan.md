@@ -240,9 +240,11 @@ be found.
       copied there
 - [ ] A server of another release on the same computer. By hand, a running 4.0.0 beside our 4.0.7
 - [x] A password with letters outside Western Europe (8.17)
-- [ ] Every combination of login method and encryption
+- [x] Every login method (Srp, Srp224 to Srp512, Legacy_Auth), and encryption required, allowed and off. A server that allows
+      none of them is explained
 - [x] Without SYSDBA: as owner, and with too few rights. With RDB$ADMIN alone it is refused with the same advice, by hand
-- [ ] By alias, IPv6, name and another port. By hand: to a 5.0.5 server over IPv6 that requires encryption, in both ways of
+- [x] By alias, as source and as target, and with another port
+- [ ] By IPv6 and by name. By hand: to a 5.0.5 server over IPv6 that requires encryption, in both ways of
       writing the address. Open: behind a firewall, and a server that does not answer
 - [x] A server that stops in each step: it is said, no result is left here, and one that is left there is named
 - [ ] A connection that is slow, or loses packets. Seen by hand: Firebird gives up after a while, and that is said

@@ -135,11 +135,12 @@ foreach ($kit in $kits) {
 
     if ($kit.Engine) {
         # Local files always use this engine, never a Firebird server that happens to run on the machine.
-        # Remote stays for databases on a server. Legacy_Auth lets the client log in to servers older than 3.0.
+        # Remote stays for databases on a server. Legacy_Auth lets the client log in to servers older than 3.0, and some
+        # servers insist on one of the others.
         @"
 Providers = Remote, $($kit.Engine)
 ServerMode = Super
-AuthClient = Srp256, Srp, Legacy_Auth
+AuthClient = Srp256, Srp, Srp512, Srp384, Srp224, Legacy_Auth
 WireCrypt = Enabled
 DefaultDbCachePages = 8192
 "@ | Set-Content (Join-Path $target 'firebird.conf') -Encoding ascii

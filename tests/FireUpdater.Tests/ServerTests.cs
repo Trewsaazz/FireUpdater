@@ -138,6 +138,55 @@ public sealed class ServerTests : IDisposable
         Assert.True(result.Rows >= 30000);
     }
 
+    [Theory]
+    [InlineData("Firebird-2.0.7", "aliases.conf"), InlineData("Firebird-2.5.9", "aliases.conf"), InlineData("Firebird-4.0", "databases.conf")]
+    public async Task An_alias_is_as_good_as_a_path(string kit, string names)
+    {
+        using var old = new PrivateServer(kit);
+        using var server = new PrivateServer("Firebird-5.0");
+        if (kit == "Firebird-4.0") await _folder.Sql("4.0", old.PathOf("s.fdb"), "create table t (id integer not null primary key); insert into t values (1);", create: "");
+        else File.Copy(_folder.Fixture("fb20-clean"), old.PathOf("s.fdb"));
+        await File.AppendAllTextAsync(old.PathOf(names), $"\nsales = {old.PathOf("s.fdb")}\n", TestFolder.Cancel);
+        await File.AppendAllTextAsync(server.PathOf("databases.conf"), $"\nfresh = {server.PathOf("f.fdb")}\n", TestFolder.Cancel);
+        var options = new UpgradeOptions(Location.Parse($"{old.Host}:sales"), Engine.V50) { User = "SYSDBA", Password = PrivateServer.Password, TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password };
+
+        foreach (var output in new[] { new Location(server.Host, "fresh"), new Location(null, _folder.File("sales.fb50.fdb")) })
+        {
+            var result = await _folder.Upgrade(options with { Output = output });
+            Assert.True(result.Verified, UpgradeTests.Describe(result));
+        }
+
+        Assert.True(File.Exists(server.PathOf("f.fdb")));
+        await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options with { Output = new Location(server.Host, "fresh") }));
+        Assert.DoesNotContain(await Verifier.Run(options.Source, new Location(server.Host, "fresh"), options, _folder, TestFolder.Cancel), difference => difference.Severity == Severity.Error);
+    }
+
+    /// <summary>Every way to sign in that a server can insist on, with and without encryption.</summary>
+    [Theory]
+    [InlineData("Firebird-3.0", "Srp", "Required"), InlineData("Firebird-3.0", "Legacy_Auth", "Disabled"), InlineData("Firebird-3.0", "Srp512", "Required")]
+    [InlineData("Firebird-5.0", "Srp256", "Required"), InlineData("Firebird-5.0", "Srp224", "Enabled"), InlineData("Firebird-5.0", "Srp384", "Disabled"), InlineData("Firebird-5.0", "Srp512", "Required"), InlineData("Firebird-5.0", "Legacy_Auth", "Enabled")]
+    public async Task Every_way_to_sign_in_works(string kit, string login, string encryption)
+    {
+        using var server = new PrivateServer(kit, access: $"AuthServer = {login}\nUserManager = Srp, Legacy_UserManager\nWireCrypt = {encryption}\n");
+        if (kit == "Firebird-5.0")
+        {
+            var there = await _folder.Upgrade(_folder.Options(_folder.Fixture("fb20-clean")) with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password });
+            Assert.True(there.Verified, UpgradeTests.Describe(there));
+            return;
+        }
+        await _folder.Sql("3.0", server.PathOf("sales.fdb"), "create table t (id integer not null primary key); insert into t values (1);", create: "");
+        var here = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+        Assert.True(here.Verified, UpgradeTests.Describe(here));
+    }
+
+    [Fact]
+    public async Task A_server_that_allows_no_known_way_to_sign_in_is_explained()
+    {
+        using var server = new PrivateServer("Firebird-5.0", access: "AuthServer = Win_Sspi\nUserManager = Srp\nWireCrypt = Enabled\n");
+        var error = await Assert.ThrowsAsync<FirebirdException>(() => _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) }));
+        Assert.Contains("add Srp256 to AuthServer", error.Advice);
+    }
+
     /// <summary>Raising a generator is never undone, not even by a transaction that may only read.</summary>
     [Theory]
     [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]

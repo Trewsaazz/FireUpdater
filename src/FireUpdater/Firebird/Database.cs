@@ -13,9 +13,15 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     public string? Advice => code switch
     {
         335544421 or 335544721 or 335544722 or 335544726 or 335544727 or 335544741 => "The server may have stopped. See whether it runs and can be reached, then start this again.",
+        LoginMethods => LoginMethodsAdvice,
         335544323 or 335544379 => "A Firebird on another kind of computer may have made this file. Make a backup there (gbak -b DATABASE BACKUP), and give that to FireUpdater: a backup can be read on every computer. If the file comes from a PC, it is damaged.",
         _ => null,
     };
+
+    /// <summary>What a server answers that allows none of the ways to sign in that were offered. It tells only its own log why.</summary>
+    public const int LoginMethods = 335545106;
+
+    public const string LoginMethodsAdvice = "The name and password may well be right, but the server allows none of the ways to sign in that this program knows. In the server's firebird.conf, add Srp256 to AuthServer, and restart it. The account has to be one of the plugin Srp then.";
 
     /// <summary>
     /// The engine has many words for a damaged file. A page without sense can look encrypted, though files that are were
