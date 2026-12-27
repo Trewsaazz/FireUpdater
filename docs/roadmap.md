@@ -357,6 +357,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.40 A server that stops during the run.** The run ended without advice, and when it was the new server, only with
       "could not be removed". Now it says what happened, what to do, and which incomplete database is left on the server.
       *Seen*
+- [x] **8.41 Rights to create, alter and drop objects are compared.** From 3.0 on, a login can be allowed to create tables,
+      for example. An upgrade kept such rights, but the comparison left them out, so a lost one would not have been noticed
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

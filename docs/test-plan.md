@@ -91,7 +91,7 @@ from 2.0 are refused, as they should be.
 - [ ] Malformed text in arrays: tried by hand from 2.5, also accented text in ASCII and text that is too long, and every
       byte is the same. In defaults, exception messages and the source of views it was tried by hand with 2.0
 - [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
-- [ ] Combined letters, and text from right to left
+- [x] Combined letters, and text from right to left, also in names and comments
 - [x] A repair of 20,000 values, while they are read (8.16)
 - [ ] A repair of a million values, with a limit on memory
 
@@ -105,15 +105,14 @@ from 2.0 are refused, as they should be.
 - [x] Every kind of trigger: each event and moment, positions, on connect, disconnect and transactions, and on changes of
       structure
 - [x] Keys that refer to their own table or to each other, procedures that call each other, views on views and procedures
-- [ ] Every kind of permission, for every kind of object and holder. Those on tables, columns, procedures and roles, for
-      users, roles, procedures, triggers and views are covered, and one on a system table (8.4)
+- [x] Every kind of permission, for every kind of object and holder, from 2.5, 3.0 and 4.0, and one on a system table (8.4)
 - [x] What 4.0 added: publication, SQL SECURITY, rights of the system for roles, default roles, identity ALWAYS
 - [x] A mapping, a blob filter and an external function (8.19)
 - [x] Names with spaces, quotes, dots and `|`, in lower case, that differ only in case, and of more than 31 letters
 - [x] Names with line ends and tabs, and in Japanese, Greek, Russian and Arabic
 - [x] A table whose name begins with `RDB$` (8.3), and code without source (8.2)
 - [ ] Code of 1 MB. 60 KB is covered, 1 MB was tried by hand from 3.0; 2.5 itself takes no more than 64 KB
-- [ ] Settings of the database: sweep, page buffers, forced writes, linger. All were tried by hand from 2.5 and 3.0
+- [x] Settings of the database: sweep, page buffers, forced writes, reserved space, linger, default character set and collation
 - [ ] 10,000 tables, 50,000 columns and 5,000 procedures. 3,000 tables with 3,000 triggers were tried by hand: 152 s
 - [x] The rows come in the same order as before when nobody asks for one
 
@@ -125,8 +124,8 @@ from 2.0 are refused, as they should be.
 - [x] Every function of ib_udf and fbudf under its usual and another name, with NULL, limits and invalid values, against
       the old library. Not the mathematics that is built in today, and the names of days
 - [x] The same functions called from every kind of code, including code without source
-- [ ] A text in code or data that looks like a call of such a function stays as it is. Tried by hand, also in comments and
-      texts of a procedure, a view and a default
+- [x] A text in code or data that looks like a call of such a function stays as it is, also in comments and texts of a
+      procedure, a view, a rule and a default
 - [ ] Every word that became reserved since 2.0, as each kind of name. The 52, 22 and 3 since 2.5, 3.0 and 4.0 were tried by
       hand as table, column, parameter, sequence, exception, role, index and in all code
 - [x] Syntax that a later version refuses: whatever it is, the new version compiles all code in a trial and names it. About

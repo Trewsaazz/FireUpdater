@@ -445,6 +445,37 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal(["0.4794", "1.4794"], (await _folder.Values("5.0", result.Output.Path, ["select y from t where id = 3", "select c from t where id = 3"])).Select(value => value[..6]));
     }
 
+    [Theory]
+    [InlineData("4.0"), InlineData("5.0")]
+    public async Task Text_that_looks_like_a_call_of_a_library_function_stays_as_it_is(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            declare external function sin double precision returns double precision by value entry_point 'IB_UDF_sin' module_name 'ib_udf';
+            declare external function mod integer, integer returns double precision by value entry_point 'IB_UDF_mod' module_name 'ib_udf';
+            create table t (id integer not null primary key, "mod(id, 2)" varchar(40) default 'sin(1) + mod(5, 3)', constraint ck check ("mod(id, 2)" <> 'sin(2)' /* sin(2), mod(1, 2) */));
+            create view v (sin) as select 'sin(id) ' || cast(mod(id, 3) as integer) from t -- mod(id, 3);
+            ;
+            set term ^;
+            create procedure mod_p returns (sin varchar(60)) as declare mod integer = 7; begin
+              /* mod(:mod, 2) and sin(0) */ sin = 'it''s mod(7, 4) = ' || cast(mod(:mod, 4) as integer) || ' "sin(0)" ' || cast(sin(0) as integer); suspend; -- sin(0)
+            end^
+            set term ;^
+            comment on procedure mod_p is 'calls mod(7, 4)';
+            insert into t (id) values (5);
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        string[] queries = ["select \"mod(id, 2)\" from t", "select sin from v", "select sin from mod_p", "select cast(rdb$description as varchar(100)) from rdb$procedures where rdb$procedure_name = 'MOD_P'",
+            "select cast(rdb$procedure_source as varchar(2000)) from rdb$procedures where rdb$procedure_name = 'MOD_P'", "select cast(rdb$view_source as varchar(2000)) from rdb$relations where rdb$relation_name = 'V'"];
+        var before = await _folder.Values("2.5", source, queries);
+        Assert.Equal(["sin(1) + mod(5, 3)", "sin(id) 2", "it's mod(7, 4) = 3 \"sin(0)\" 0"], before[..3]);
+        Assert.Equal(before, await _folder.Values(target, result.Output!.Path, queries));
+        await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql(target, result.Output.Path, "insert into t values (6, 'sin(2)');"));
+    }
+
     /// <summary>Dialect 1 takes no names in quotes and no BIGINT, so the replacements were refused there.</summary>
     [Theory]
     [InlineData("4.0"), InlineData("5.0")]

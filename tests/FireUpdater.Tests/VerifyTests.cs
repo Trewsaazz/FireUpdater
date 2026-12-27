@@ -114,6 +114,8 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
     [InlineData("set generator g to 42;", "Generator G")]
     [InlineData("revoke select on t from public;", "Permission")]
     [InlineData("grant insert on t to joe;", "Permission")]
+    [InlineData("grant create table to joe;", "Permission")]
+    [InlineData("grant alter any procedure to public;", "Permission")]
     [InlineData("drop index ix_name;", "Index")]
     [InlineData("alter index ix_name inactive;", "Index")]
     [InlineData("comment on table t is 'a table';", "Table T")]

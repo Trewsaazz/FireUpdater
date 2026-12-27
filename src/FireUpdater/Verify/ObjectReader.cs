@@ -112,6 +112,9 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
                 if (onlyWrong && encoding is not null && rows.Columns[i].Type != SqlType.Blob && columns[i].Charset == UnicodeFss && Encoding.UTF8.GetByteCount(values[columns[i].Name]) > rows.Columns[i].Length / 3)
                     result.TooLongNames.Add(values[columns[i].Name]);
             }
+            // The right to create tables, for example, is one on SQL$TABLES. 4.0 gave these kinds other numbers; the name says the same.
+            if (table.Name == "RDB$USER_PRIVILEGES" && values.GetValueOrDefault("RDB$RELATION_NAME", "").StartsWith("SQL$", StringComparison.Ordinal) && int.Parse(values.GetValueOrDefault("RDB$OBJECT_TYPE", "0")) >= FirstKindOfObjects)
+                values.Remove("RDB$OBJECT_TYPE");
             var key = string.Join(Separator, table.Key.Select(column => values.GetValueOrDefault(column, ""))).TrimStart(Separator);
             foreach (var (column, bytes) in raw)
                 result.MalformedNames.Add(new MalformedText($"{$"{Describe(table.Name)} {key.Replace(Separator, '.')}".TrimEnd()}, {column[4..].ToLowerInvariant().Replace('_', ' ')}", bytes));
@@ -123,6 +126,10 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             result.Objects[unique] = values;
         }
     }
+
+    /// <summary>In what every new database of 5.0 allows, and none before.</summary>
+    private const string DefaultRole = "SQL$DEFAULT";
+    private const int FirstKindOfObjects = 20;
 
     private static string Hash(byte[] code) => $"{code.Length} bytes, sha256 {Convert.ToHexStringLower(SHA256.HashData(code))}";
 
@@ -170,7 +177,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
                 "RDB$TRIGGER_MESSAGES" => !systemTriggers.Contains(Get("RDB$TRIGGER_NAME")),
                 "RDB$RELATION_FIELDS" or "RDB$RELATION_CONSTRAINTS" => !systemTables.Contains(Get("RDB$RELATION_NAME")),
                 "RDB$INDEX_SEGMENTS" => result.Objects.TryGetValue($"RDB$INDICES {Get("RDB$INDEX_NAME")}", out var index) && index.GetValueOrDefault("RDB$SYSTEM_FLAG", "0") == "0",
-                "RDB$USER_PRIVILEGES" => Get("RDB$RELATION_NAME") != "" && !IsOnSystemObject(Get("RDB$RELATION_NAME")) && !Get("RDB$RELATION_NAME").StartsWith("SQL$", StringComparison.Ordinal),
+                "RDB$USER_PRIVILEGES" => Get("RDB$RELATION_NAME") != "" && !IsOnSystemObject(Get("RDB$RELATION_NAME")) && Get("RDB$RELATION_NAME") != DefaultRole,
                 "RDB$FUNCTION_ARGUMENTS" => Get("RDB$PACKAGE_NAME") != "" || !systemFunctions.Contains(Get("RDB$FUNCTION_NAME")),
                 "RDB$VIEW_RELATIONS" => !systemTables.Contains(Get("RDB$VIEW_NAME")),
                 _ => true,
