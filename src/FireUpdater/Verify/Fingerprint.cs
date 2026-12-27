@@ -111,6 +111,9 @@ internal sealed class Fingerprint
     public int NamesAlreadyUtf8 { get; set; }
 
     public long SizeInBytes { get; set; }
+
+    /// <summary>Only on a server, which has the plug-in and the key.</summary>
+    public bool IsEncrypted { get; set; }
     public List<string> ExternalTables { get; set; } = [];
 
     /// <summary>Functions from external libraries.</summary>

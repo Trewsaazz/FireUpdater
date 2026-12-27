@@ -45,6 +45,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (source.ExternalTables.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(source.ExternalTables.Count, "table keeps its", "tables keep their")} rows in a separate file", source.ExternalTables,
                 "The table is upgraded, but its file is not part of the database. Copy the file to the new server and allow its folder in firebird.conf (ExternalFileAccess).");
+        if (source.IsEncrypted)
+            Add(ProblemKind.Attention, "This database is encrypted, and the new one is not", [],
+                "Whoever gets hold of the new file can read it, and the temporary files too while this runs. Encrypt it on the new server, as the maker of the encryption plug-in says, usually with ALTER DATABASE ENCRYPT.");
         if (source.Dialect == 1)
             Add(ProblemKind.Attention, "This is a dialect 1 database", [], "It stays dialect 1, and everything in it keeps its meaning. New programs normally expect dialect 3.");
         // What follows reads the tables again, or takes long, and nothing can be upgraded before this is settled.

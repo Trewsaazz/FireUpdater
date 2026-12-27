@@ -390,6 +390,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       were left as they were, and said to be so.
 - [x] **8.52 People who work during the run.** The result was called "not identical", and the reason was only a guess. Now the
       source is read again, and what others changed is named.
+- [x] **8.53 An encrypted database on a server.** It arrives identical, but nobody was told that the new one is not
+      encrypted. The report says it now.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

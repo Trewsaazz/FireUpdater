@@ -84,6 +84,9 @@ fireupdater upgrade oldserver/3051:C:\data\sales.fdb --out newserver:D:\data\sal
 FireUpdater asks for the passwords. In a script, set `FIREUPDATER_PASSWORD` for the source and
 `FIREUPDATER_TO_PASSWORD` for the target. `--user` and `--to-user` change the user from SYSDBA.
 
+An encrypted database can only be read this way, because its server has the key. The new database is **not encrypted**, and
+neither are the temporary files: encrypt it again on the new server.
+
 Do this when nobody is working. A change made during the upgrade makes the comparison fail, and FireUpdater says what was
 changed. To try it while people work, make a backup with that server's `gbak`, and upgrade the backup.
 

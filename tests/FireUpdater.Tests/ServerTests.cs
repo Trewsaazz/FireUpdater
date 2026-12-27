@@ -188,6 +188,24 @@ public sealed class ServerTests : IDisposable
         Assert.Contains("add Srp256 to AuthServer", error.Advice);
     }
 
+    /// <summary>With the sample plug-in that comes with 5.0. It hides nothing from anyone, but the engine treats it as any other.</summary>
+    [Fact]
+    public async Task An_encrypted_database_is_read_through_its_server()
+    {
+        using var server = new PrivateServer("Firebird-4.0");
+        using (var kit = System.IO.Compression.ZipFile.OpenRead(Directory.EnumerateFiles(Path.Combine(PrivateServer.Root(), "third_party", "download"), "Firebird-5.0*.zip").Order().Last()))
+            System.IO.Compression.ZipFileExtensions.ExtractToFile(kit.GetEntry("examples/prebuilt/plugins/fbSampleDbCrypt.dll")!, server.PathOf(@"plugins\fbSampleDbCrypt.dll"));
+        await File.WriteAllTextAsync(server.PathOf(@"plugins\fbSampleDbCrypt.conf"), "Auto = true\n", TestFolder.Cancel);
+        await _folder.Sql("4.0", server.PathOf("sales.fdb"), "create table t (id integer not null primary key, v varchar(20)); insert into t values (1, 'a secret');", create: "");
+        await RunOn(server, "sales.fdb", "alter database encrypt with \"fbSampleDbCrypt\";");
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Single(result.Problems, problem => problem.Title == "This database is encrypted, and the new one is not");
+        Assert.True((await File.ReadAllBytesAsync(result.Output!.Path, TestFolder.Cancel)).AsSpan().IndexOf("a secret"u8) > 0);
+    }
+
     /// <summary>Raising a generator is never undone, not even by a transaction that may only read.</summary>
     [Theory]
     [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]

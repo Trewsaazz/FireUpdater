@@ -26,6 +26,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         _result.PageSize = (int)database.Info(14);
         _result.SizeInBytes = _result.PageSize * database.Info(21);
         _result.ForcedWrites = database.Info(52) != 0;
+        _result.IsEncrypted = database.Info(134) != 0; // or on the way there; 2.x does not know the question
         _result.SweepInterval = database.Info(31);
         _result.Limbo = database.LimboTransactions();
         if (_result.Limbo.Count > 0)
