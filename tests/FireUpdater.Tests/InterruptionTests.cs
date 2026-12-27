@@ -34,23 +34,26 @@ public sealed class InterruptionTests : IDisposable
         var source = _folder.Fixture("fb21-employee");
         var before = TestFolder.Hash(source);
 
-        // On a busy computer the run can be done before it is killed.
-        for (var isDone = true; isDone;)
+        // On a busy computer the run gets further before it is killed, or is even done.
+        var (code, lines) = (ExitCodes.Done, new List<JsonElement>());
+        for (var attempt = 1; code == ExitCodes.Done && attempt <= 20; attempt++)
         {
             foreach (var finished in Directory.EnumerateFiles(_folder.Path, "*.fb50.*")) File.Delete(finished);
-            isDone = (await Upgrade(source, (process, name) =>
+            (code, lines) = await Upgrade(source, (process, name) =>
             {
                 if (name != step) return;
-                Thread.Sleep(150); // into the step
+                Thread.Sleep(150 / attempt); // into the step
                 process.Kill();
-            })).Code == ExitCodes.Done;
+            });
         }
+        Assert.NotEqual(ExitCodes.Done, code);
+        step = lines.Last(line => line.TryGetProperty("step", out _)).GetProperty("step").GetString()!;
 
         Assert.DoesNotContain(_folder.Contents, name => name.Contains(".fb50", StringComparison.Ordinal));
         Assert.Equal(before, TestFolder.Hash(source));
 
         // Nothing it started still holds those files, or they could not be removed.
-        var (code, lines) = await Upgrade(source);
+        (code, lines) = await Upgrade(source);
         Assert.Equal(ExitCodes.Done, code);
         // An empty folder is removed without a word.
         if (step != "Copy") Assert.Contains(lines, line => line.TryGetProperty("summary", out var text) && text.GetString()!.Contains("interrupted run", StringComparison.Ordinal));
