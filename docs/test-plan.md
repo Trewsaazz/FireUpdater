@@ -179,12 +179,13 @@ be found.
 - [x] A comment that is only `0`
 - [x] The settings around the data, and one letter in an array
 - [ ] Mistakes put into our own code, in `Verify/`, `HeaderPage` and the repairs. Each one that no test notices is a missing
-      test. 32 in `Verify/` were tried by script: ten of them were missing tests, which exist now and notice all ten
+      test. 32 in `Verify/` were tried by script: ten of them were missing tests, which exist now and notice all ten. Of
+      15 in `HeaderPage` four were missing tests, which exist now
 
 ## 8. Random databases
 
 - [x] A generator in `tests/` that makes any structure, data and code from one number, so that a failure can be repeated
-      (`RandomDatabase`). For 2.0, 2.5, 3.0 and 4.0, with names and text in random character sets
+      (`RandomDatabase`). For 2.0, 2.1, 2.5, 3.0 and 4.0, with names and text in random character sets
 - [x] Random pages of sample databases damaged: a run stops with advice, or everything is there. about 700 tried once, 6 for
       each version with every run, and the same with backups
 - [x] Compared with plain `gbak` on clean databases: a backup of both results is the same, byte for byte
@@ -211,8 +212,10 @@ be found.
 - [x] Names with accents, spaces, quotes and `&`; an existing result is never replaced; pages of 1 to 16 KB
 - [x] Names in other scripts, also for the folder and the result; paths of 230 and 300 characters (8.12); a network
       folder (8.11); `\\?\` paths
-- [ ] Mapped drives and names with emoji. Both were tried by hand
+- [x] Names with emoji, also of the folder for temporary files
+- [ ] Mapped drives. Tried by hand
 - [x] The source without permission, and a result or a temporary folder where writing is not allowed
+- [x] A source that is write-protected, whose copy has to be repaired
 - [ ] The source on a read-only disk
 - [x] `--work` on another disk (8.8)
 - [ ] `--work` on a disk mounted as a folder, and with a disk quota

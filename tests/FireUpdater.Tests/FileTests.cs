@@ -128,7 +128,7 @@ public sealed class FileTests : IDisposable
     public async Task A_long_or_foreign_path_works_like_any_other(int length)
     {
         var folder = _folder.Path;
-        while (folder.Length < length) folder = Path.Combine(folder, "Ω漢" + new string('x', Math.Min(60, Math.Max(1, length - folder.Length - 3))));
+        while (folder.Length < length) folder = Path.Combine(folder, "Ω漢😀" + new string('x', Math.Min(60, Math.Max(1, length - folder.Length - 5))));
         Directory.CreateDirectory(folder);
         File.Move(_folder.Fixture("fb20-clean"), Path.Combine(folder, "sales Ω.fdb"));
 
@@ -142,8 +142,8 @@ public sealed class FileTests : IDisposable
     [Fact]
     public async Task A_temporary_folder_that_Firebird_cannot_use_is_no_problem()
     {
-        var temporary = Directory.CreateDirectory(_folder.File("Ω漢")).FullName;
-        var source = _folder.Fixture("fb20-clean", "Ω漢/a.fdb");
+        var temporary = Directory.CreateDirectory(_folder.File("Ω漢😀")).FullName;
+        var source = _folder.Fixture("fb20-clean", "Ω漢😀/a.fdb");
 
         var (code, output) = await StartIn(temporary, Program, "upgrade", source);
         Assert.True(code == ExitCodes.Done, output);
@@ -155,6 +155,24 @@ public sealed class FileTests : IDisposable
         static string Access(string file) => new FileInfo(file).GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
         await File.WriteAllTextAsync(Path.Combine(temporary, "other.txt"), "", TestFolder.Cancel);
         Assert.Equal(Access(Path.Combine(temporary, "other.txt")), Access(Path.Combine(temporary, "a.fb50.fdb")));
+    }
+
+    /// <summary>As on a disk that is read-only. The working copy has to lose that mark, or nothing in it could be corrected.</summary>
+    [Fact]
+    public async Task A_write_protected_source_is_repaired_in_its_copy()
+    {
+        var source = _folder.Fixture("fb20-accents");
+        File.SetAttributes(source, FileAttributes.ReadOnly);
+        try
+        {
+            var result = await _folder.Upgrade(_folder.Options(source) with { NameCharset = "WIN1252" });
+
+            Assert.True(result.Verified, UpgradeTests.Describe(result));
+            Assert.NotEmpty(result.Repairs);
+            Assert.True(File.GetAttributes(source).HasFlag(FileAttributes.ReadOnly));
+            Assert.False(File.GetAttributes(result.Output!.Path).HasFlag(FileAttributes.ReadOnly));
+        }
+        finally { File.SetAttributes(source, FileAttributes.Normal); }
     }
 
     [Fact]
