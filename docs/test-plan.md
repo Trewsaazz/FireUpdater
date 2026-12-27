@@ -53,7 +53,7 @@ from 2.0 are refused, as they should be.
 - [x] Array columns, in Firebird's own sample database only
 - [x] For every type: the smallest and largest value, zero and NULL (`LimitsTests`, which also compares text exports of
       `isql`, runs `gfix`, and backs the result up and restores it once more)
-- [ ] NUMERIC and DECIMAL in every precision and scale, in dialects 1 and 3. The limits of eleven of them are covered
+- [x] NUMERIC and DECIMAL in every precision and scale, up to 18 in dialects 1 and 3, and up to 38 from 4.0
 - [x] Floating point: infinity and NaN, which old libraries could store, -0, the smallest numbers, and all of them in
       DECFLOAT
 - [x] Dates outside the years 1 to 9999: the run stops and names the columns
@@ -65,8 +65,8 @@ from 2.0 are refused, as they should be.
       2.5, 3.0 and 4.0, with values written through the API, and are the same
 - [x] A row of 32,000 characters, a table with 1,000 columns, and a table with one column
 - [x] Tables with no rows, one row, and rows that are all the same
-- [ ] Tables changed while they held rows: columns added, dropped and given another type. Covered 23 times over, open up to
-      the 255 that Firebird allows
+- [x] Tables changed while they held rows: columns added, dropped and given another type, 245 times over. Firebird allows
+      255 changes before a restore
 - [x] A column added as NOT NULL with a default, which 2.x and 3.0 treat differently
 - [x] The counters of identity columns (8.1)
 - [x] Generators at both ends of their range

@@ -82,6 +82,53 @@ public sealed partial class LimitsTests : IDisposable
         }
     }
 
+    /// <summary>Firebird keeps them in five kinds of numbers, depending on the precision, the dialect and the version.</summary>
+    [Theory]
+    [InlineData("2.5", 1), InlineData("2.5", 3), InlineData("3.0", 3), InlineData("4.0", 3)]
+    public async Task Every_precision_and_scale_arrives_as_it_was(string engine, int dialect)
+    {
+        var source = _folder.File("precise.fdb");
+        var types = Enumerable.Range(1, engine == "4.0" ? 38 : 18).SelectMany(precision => Enumerable.Range(0, precision + 1).Select(scale => (precision, scale))).Chunk(150).ToList();
+        string Number((int Precision, int Scale) type, string digits) => $"'{digits[..(type.Precision - type.Scale)]}{(type.Precision == type.Scale ? "0" : "")}{(type.Scale == 0 ? "" : ".")}{digits[(type.Precision - type.Scale)..type.Precision]}'";
+        var (most, least) = (new string('9', 38), new string('0', 38));
+        await _folder.Sql(engine, source, string.Concat(types.Select((some, i) => $"""
+            create table n{i} (id integer not null primary key, {string.Join(", ", some.Select(type => $"{(type.precision % 2 == 0 ? "numeric" : "decimal")}({type.precision},{type.scale})").Select((type, n) => $"c{n} {type}"))});
+            commit;
+            insert into n{i} values (1, {string.Join(", ", some.Select(type => Number(type, most)))});
+            insert into n{i} values (2, {string.Join(", ", some.Select(type => Number(type, most).Insert(1, "-")))});
+            insert into n{i} values (3, {string.Join(", ", some.Select(type => Number(type, least[..(type.precision - 1)] + "1")))});
+
+            """)), create: "page_size 8192", dialect: dialect);
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(dialect == 1 ? 1 : 0, result.Problems.Count); // that it is dialect 1
+        var queries = types.SelectMany((some, i) => new[] { 1, 2, 3 }.Select(id => $"select {string.Join(" || ' ' || ", some.Select((_, n) => $"cast(c{n} as varchar(45))"))} from n{i} where id = {id}")).ToList();
+        if (dialect == 3) Assert.Equal(await _folder.Values(engine, source, queries), await _folder.Values("5.0", result.Output!.Path, queries)); // a DOUBLE PRECISION is written in another way
+    }
+
+    /// <summary>A row keeps the form it was stored in, and Firebird allows 255 of them for a table before a restore.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("4.0")]
+    public async Task A_table_changed_245_times_arrives_whole(string engine)
+    {
+        var source = _folder.File("changed.fdb");
+        await _folder.Sql(engine, source, "create table t (id integer not null primary key, kept varchar(20), a varchar(9)); commit;\n" + string.Concat(Enumerable.Range(1, 245).Select(i => $"""
+            insert into t (id, kept, {(i % 5 == 0 ? "a" : i < 6 ? "id" : $"n{i / 5 * 5 - 1}")}) values ({i}, 'row {i}', {i});
+            {(i % 5) switch { 0 => $"alter table t alter a type varchar({i / 5 + 10})", 4 => $"alter table t add n{i} integer default {i}", 1 when i > 10 => $"alter table t drop n{i / 5 * 5 - 6}", _ => $"alter table t alter kept type varchar({20 + i})" }};
+            commit;
+
+            """).Select(sql => sql.Replace("(id, kept, id) values", "(id, kept, a) values", StringComparison.Ordinal))), create: "page_size 8192");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(245, result.Rows);
+        Assert.Equal(await _folder.Value(engine, source, $"select cast(sum(hash(kept || coalesce(a, '-') || coalesce(n244, '-') || coalesce(n239, '-'))) as varchar(60)) from t"),
+            await _folder.Value("5.0", result.Output!.Path, "select cast(sum(hash(kept || coalesce(a, '-') || coalesce(n244, '-') || coalesce(n239, '-'))) as varchar(60)) from t"));
+    }
+
     /// <summary>
     /// In a UNICODE_FSS column Firebird keeps an emoji as two halves, which gbak refuses to restore. It is not text in
     /// another character set either.
