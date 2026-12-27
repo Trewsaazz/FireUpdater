@@ -32,7 +32,11 @@ void EndSoon(PosixSignalContext signal)
     finished.Wait(4500);
 }
 using var windowClosed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, EndSoon);
-using var shutdown = PosixSignalRegistration.Create(PosixSignal.SIGTERM, EndSoon);
+using var shutdown = PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
+{
+    WorkArea.KeepsProgress = true;
+    EndSoon(signal);
+});
 
 try
 {

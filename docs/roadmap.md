@@ -372,7 +372,7 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 - [x] **11.3** Parallel backup of 4.0 sources, and parallel restore to a 5.0 server, if measuring shows a gain. The backup
       gains half a second on a million rows, so it stays as it is. The restore to a file is parallel
 - [x] **11.4** Keep the computer from going to sleep during a run
-- [ ] **11.5** Continue after an interruption from the last finished step
+- [x] **11.5** Continue after an interruption from the last finished step: before or after the conversion. Between files only
 - [x] **11.6** Notice an engine that no longer makes progress, and say so
 - [x] **11.7** Need less free space than three and a half times the database. Backup and restore run together now, without a
       file between them: measured 2.2 times at most, announced 2.5

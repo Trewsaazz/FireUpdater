@@ -82,6 +82,9 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
             (flags & (major <= 11 ? 0x100 : 0x10)) != 0 ? 3 : 1, (flags & ReadOnlyFlag(major)) != 0) { Files = next is null ? [] : FindFiles(path, next, major) };
     }
 
+    /// <summary>The files a database or a backup consists of. Nearly always one.</summary>
+    public static string[] FilesOf(string path) => BackupFile.Read(path) is null && Read(path).Files is { Count: > 0 } files ? [.. files.Select(file => file.Path)] : [path];
+
     /// <summary>All files of a database that is split over several, in order and with the first; otherwise empty.</summary>
     public IReadOnlyList<PartFile> Files { get; init; } = [];
 

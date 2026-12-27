@@ -27,7 +27,7 @@ internal static class Verifier
             else
             {
                 if (!File.Exists(location.Path)) throw new UserException($"There is no file {location.Path}.");
-                work.RequireSpace((BackupFile.Read(location.Path) is null && HeaderPage.Read(location.Path).Files is { Count: > 0 } files ? files.Sum(file => new FileInfo(file.Path).Length) : new FileInfo(location.Path).Length) + (64 << 20));
+                work.RequireSpace(HeaderPage.FilesOf(location.Path).Sum(file => new FileInfo(file).Length) + (64 << 20));
                 await session.TakeFile(location.Path, copyName, cancel);
             }
             var fingerprint = await session.ReadSource(cancel);

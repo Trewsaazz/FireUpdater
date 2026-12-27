@@ -33,11 +33,12 @@ internal sealed class UpgradeResult
     public string SourceVersion { get; set; } = "";
     public string SourceDescription { get; set; } = "";
     public List<Problem> Problems { get; set; } = [];
-    public List<string> Repairs { get; } = [];
+    public List<string> Repairs { get; init; } = [];
     public List<Difference> Differences { get; set; } = [];
     public Location? Output { get; set; }
 
     /// <summary>Every name in the database, for taking them out of a support file. Not in any report.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
 
     /// <summary>True only when the comparison ran and everything matched.</summary>

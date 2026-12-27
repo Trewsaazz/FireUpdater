@@ -26,6 +26,9 @@ internal sealed partial class WorkArea : IDisposable
         catch (UnauthorizedAccessException) { throw new UserException($"There is no permission to write in {parent}.", "Choose another folder with --out or --work."); }
     }
 
+    /// <summary>The folder of a run that was killed.</summary>
+    private WorkArea(string folder, FileStream inUse) => (Folder, _inUse) = (folder, inUse);
+
     public string Folder { get; }
 
     /// <summary>Held open for as long as the run lives. Windows lets go of it when the program is killed or the power fails.</summary>
@@ -37,16 +40,28 @@ internal sealed partial class WorkArea : IDisposable
     private static partial Regex Name();
 
     /// <summary>Removes the folders of runs that were killed: each holds a copy of a database. Returns their size.</summary>
-    public static long RemoveLeftovers(string parent)
+    /// <param name="isWanted">Whether the run can go on from what is in the folder. The first such one is kept.</param>
+    public static long RemoveLeftovers(string parent, Func<WorkArea, bool> isWanted, out WorkArea? wanted)
     {
         var freed = 0L;
+        wanted = null;
         if (!Directory.Exists(parent)) return 0;
         foreach (var folder in new DirectoryInfo(parent).EnumerateDirectories("fireupdater-*").Where(folder => Name().IsMatch(folder.Name)))
         {
             try
             {
                 // Without the file it is not ours, or another run is just starting or ending.
-                using (new FileStream(Path.Combine(folder.FullName, InUse), FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                var inUse = new FileStream(Path.Combine(folder.FullName, InUse), FileMode.Open, FileAccess.Write, FileShare.None);
+                try
+                {
+                    var left = new WorkArea(folder.FullName, inUse);
+                    if (wanted is null && isWanted(left))
+                    {
+                        wanted = left;
+                        continue;
+                    }
+                }
+                finally { if (wanted?._inUse != inUse) inUse.Dispose(); }
                 var size = folder.EnumerateFiles().Sum(file => file.Length);
                 folder.Delete(recursive: true);
                 freed += size;
@@ -122,7 +137,7 @@ internal sealed partial class WorkArea : IDisposable
             return;
         }
         // Room for the copy.
-        foreach (var other in Directory.EnumerateFiles(Folder).Where(other => !string.Equals(other, file, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(other) != InUse)) System.IO.File.Delete(other);
+        foreach (var other in Directory.EnumerateFiles(Folder).Where(other => !string.Equals(other, file, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(other) is not (InUse or SavePoint.Name))) System.IO.File.Delete(other);
         using var beside = new WorkArea(Path.GetDirectoryName(final)!, forFirebird: false);
         var copy = beside.File("result");
         await using (var from = System.IO.File.OpenRead(file))
@@ -153,9 +168,13 @@ internal sealed partial class WorkArea : IDisposable
         if (header is not null) HeaderPage.MakeCopyReadOnly(copy, header.OdsMajor);
     }
 
+    /// <summary>Set when Windows shuts down in the middle of a run: the next one goes on from what is there.</summary>
+    public static volatile bool KeepsProgress;
+
     public void Dispose()
     {
         _inUse.Dispose();
+        if (KeepsProgress && SavePoint.IsIn(this)) return;
         // A process that was just stopped can hold its files for a moment.
         for (var attempt = 0; attempt < 20 && Directory.Exists(Folder); attempt++)
         {

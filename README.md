@@ -69,7 +69,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   rows (1.4 GB): 2 min 16 s, under 200 MB of memory. 400 randomly generated databases from 2.0, 2.5, 3.0 and 4.0 came out
   identical, also for Firebird's own tools, and so did production databases from 3.0. No production database from 2.0
   or 2.1 has been tried yet, so run `check` first and read what it finds.
-- `fireupdater.exe` is not signed, so Windows can warn when it is downloaded.
+- `fireupdater.exe` is not signed. Windows does not mind when it is started from a terminal, but can warn at a
+  double-click. The [user guide](docs/user-guide.md#the-quick-way) says how to avoid that.
 
 ## Build and test
 

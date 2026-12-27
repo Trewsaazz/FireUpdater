@@ -102,6 +102,10 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 - Everything unfinished is in one temporary folder, which is removed when the run ends. A run that is killed cannot do
   that, so the next one does: each folder has a file `in-use` that its run holds open, and only a folder whose file
   nobody holds is removed (`WorkArea.RemoveLeftovers`).
+- Between two files, that folder also has a save point (`SavePoint`), written before and after the conversion, once the
+  databases it tells about are on the disk. The next run of the same upgrade goes on from there. Its key has the size and
+  time of the source, the versions and the character sets, so nothing else can use it. It never holds a password, and the
+  comparison never relies on it.
 - Whatever this program starts ends with it, also when it is killed (`Running`, with a Windows job). A `gbak` would
   otherwise go on writing.
 - Firebird's tools get NUL as their input (`Tool`). When a backup ends too early or a disk is full, `gbak` asks for the

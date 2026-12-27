@@ -11,9 +11,9 @@ public sealed class InterruptionTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     /// <summary>Runs an upgrade that says when each step begins, so that something can happen right then.</summary>
-    private async Task<(int Code, List<JsonElement> Lines)> Upgrade(string source, Action<Process, string>? atStep = null)
+    private async Task<(int Code, List<JsonElement> Lines)> Upgrade(string source, Action<Process, string>? atStep = null, string target = "5.0")
     {
-        using var process = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), ["upgrade", source, "--json"])
+        using var process = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), ["upgrade", source, "--json", "--to", target])
             { RedirectStandardOutput = true, RedirectStandardInput = true, StandardOutputEncoding = System.Text.Encoding.UTF8, CreateNoWindow = true })!;
         process.StandardInput.Close();
         var lines = new List<JsonElement>();
@@ -50,6 +50,34 @@ public sealed class InterruptionTests : IDisposable
         // An empty folder is removed without a word.
         if (step != "Copy") Assert.Contains(lines, line => line.TryGetProperty("summary", out var text) && text.GetString()!.Contains("interrupted run", StringComparison.Ordinal));
         Assert.Equal(["fb21-employee.fb50.fdb", "fb21-employee.fb50.report.html", "fb21-employee.fb50.report.json", "fb21-employee.fdb"], _folder.Contents);
+
+        // What was done is not done again, but everything is always compared.
+        var steps = Steps(lines);
+        Assert.Equal(step is "Convert" or "Repair" or "Verify", steps.Contains("Continue"));
+        Assert.Equal(step is "Copy" or "Read" or "Check", steps.Contains("Read"));
+        Assert.Equal(step != "Verify", steps.Contains("Convert"));
+        Assert.Contains("Verify", steps);
+    }
+
+    private static HashSet<string> Steps(List<JsonElement> lines) => lines.Where(line => line.TryGetProperty("step", out _)).Select(line => line.GetProperty("step").GetString()!).ToHashSet();
+
+    [Theory]
+    [InlineData("source"), InlineData("target"), InlineData("file")]
+    public async Task What_a_killed_run_had_done_is_not_used_for_anything_else(string changed)
+    {
+        var source = _folder.Fixture("fb21-employee");
+        await Upgrade(source, (process, name) => { if (name == "Verify") process.Kill(); });
+        var progress = Assert.Single(Directory.EnumerateFiles(_folder.Path, SavePoint.Name, SearchOption.AllDirectories));
+        if (changed == "source") await _folder.Sql("2.5", source, "insert into country values ('Spain', 'Euro');");
+        if (changed == "file") await File.WriteAllTextAsync(progress, "{ \"Key\": ", TestFolder.Cancel); // half written, or of another version
+
+        var (code, lines) = await Upgrade(source, target: changed == "target" ? "4.0" : "5.0");
+
+        Assert.Equal(ExitCodes.Done, code);
+        Assert.DoesNotContain("Continue", Steps(lines));
+        Assert.Contains("Read", Steps(lines));
+        Assert.DoesNotContain(_folder.Contents, name => name.StartsWith("fireupdater-", StringComparison.Ordinal));
+        if (changed == "source") Assert.Equal("Euro", await _folder.Value("5.0", _folder.File("fb21-employee.fb50.fdb"), "select currency from country where country = 'Spain'"));
     }
 
     [Theory]
@@ -110,7 +138,7 @@ public sealed class InterruptionTests : IDisposable
         Directory.CreateDirectory(_folder.File("fireupdater-files"));
         File.WriteAllText(_folder.File("fireupdater-files/in-use"), "");
 
-        Assert.Equal(0, WorkArea.RemoveLeftovers(_folder.Path));
+        Assert.Equal(0, WorkArea.RemoveLeftovers(_folder.Path, _ => false, out var _));
 
         Assert.True(Directory.Exists(work.Folder) && File.Exists(_folder.File("fireupdater-01234567/precious.txt")) && File.Exists(_folder.File("fireupdater-files/in-use")));
     }

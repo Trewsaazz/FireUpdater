@@ -13,6 +13,13 @@ users of an old server, and find out why a program cannot sign in.
 
 The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fdb`. A report goes with it.
 
+**When Windows says it "protected your PC":** the program is not signed, and Windows marks what a browser downloads.
+Right-click the zip, choose Properties, tick Unblock, and only then unpack it. Or choose "More info" and "Run anyway".
+Started from a terminal, Windows does not ask.
+
+**When the power fails or the program is killed:** start the same upgrade again. It goes on from the last large step that
+was finished, as long as the original has not changed. The comparison always runs in full.
+
 ## Before you start
 
 - **A database in several files** is upgraded by giving the first one. Keep the others in the same folder. The new

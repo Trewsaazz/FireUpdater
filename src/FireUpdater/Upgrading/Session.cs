@@ -85,9 +85,25 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
             Header = HeaderPage.Read(copy);
             HeaderPage.MakeCopyReadOnly(copy, Header.OdsMajor);
         }
-        SourceEngine = Engine.ForSource(Header!.Version);
-        SourceRequest = new WorkerRequest(WorkerTask.Identify, SourceEngine.Version, copy);
-        CanRepair = Header.OdsMajor == RepairableOds;
+        UseCopy(Header!);
+    }
+
+    /// <summary>The working copy is there: made just now, or by a run that was interrupted.</summary>
+    public void UseCopy(HeaderPage header)
+    {
+        Header = header;
+        SourceEngine = Engine.ForSource(header.Version);
+        SourceRequest = new WorkerRequest(WorkerTask.Identify, SourceEngine.Version, work.File("source.fdb"));
+        CanRepair = header.OdsMajor == RepairableOds;
+    }
+
+    /// <summary>What the next steps want to know about the source.</summary>
+    public void Know(Fingerprint source)
+    {
+        Owner = source.Owner is "" ? "SYSDBA" : source.Owner;
+        SourcePageSize = source.PageSize;
+        Rows = source.Tables.Sum(table => table.Rows);
+        Indexes = source.Objects.Keys.Count(key => key.StartsWith("RDB$INDICES ", StringComparison.Ordinal));
     }
 
     /// <summary>Shows what gbak is at, and keeps the number of rows it names for each table.</summary>

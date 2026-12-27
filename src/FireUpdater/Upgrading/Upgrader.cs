@@ -25,7 +25,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
     private async Task<UpgradeResult> Run(bool checkOnly, CancellationToken cancel)
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _clock.Restart();
         var result = new UpgradeResult { Source = _options.Source, Target = _options.Target.Version };
         var output = _options.Output ?? DefaultOutput(_options);
         if (!checkOnly) RequireNewOutput(output);
@@ -33,25 +33,47 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
         var folder = _options.WorkFolder ?? (output.IsServer || checkOnly || !WorkArea.IsUsable(Path.GetDirectoryName(output.Path)!) ? WorkArea.Temp : Path.GetDirectoryName(output.Path)!);
         using var awake = Running.KeepAwake();
-        if (WorkArea.RemoveLeftovers(folder) is > 0 and var freed)
+        // What a server holds can have changed since, and what is on one cannot be taken over.
+        var betweenFiles = !checkOnly && !_options.Source.IsServer && !output.IsServer;
+        SavePoint? saved = null;
+        var freed = WorkArea.RemoveLeftovers(folder, left => betweenFiles && (saved = SavePoint.Read(left, _options)) is not null, out var interrupted);
+        if (freed > 0)
         {
             view.Begin("Clean up");
             view.End($"{Words.Size(freed)} that an interrupted run had left");
         }
-        using var work = new WorkArea(folder);
-        var session = new Session(_options, work, view) { ReadViews = !checkOnly && !_options.Source.IsServer && _options.Output is { IsServer: false } };
+        using var work = interrupted ?? new WorkArea(folder);
+        if (saved is not null)
+        {
+            result = saved.Result;
+            _options = _options with { NameCharset = saved.NameCharset, DataCharset = saved.DataCharset };
+        }
+        _before = result.Duration;
+        var session = new Session(_options, work, view) { ReadViews = betweenFiles };
         try
         {
+            if (saved is not null)
+            {
+                view.Begin("Continue");
+                _key = saved.Key;
+                session.UseCopy(saved.Header);
+                session.Know(saved.Source);
+                if (saved.Replaced is null)
+                {
+                    File.Delete(work.File("target.fdb"));
+                    RequireSpace(work, output, new FileInfo(work.File("source.fdb")).Length, new FileInfo(work.File("source.fdb")).Length * 3 / 2);
+                }
+                view.End($"an interrupted run had {(saved.Replaced is null ? "read and checked" : "converted")} the database");
+                await ConvertAndVerify(session, work, result, saved.Source, output, saved.Replaced, cancel);
+                return result;
+            }
             await Open(session, work, result, checkOnly, cancel);
 
             view.Begin("Read");
-            var start = clock.Elapsed;
+            var start = _clock.Elapsed;
             var source = await session.ReadSource(cancel);
-            var reading = clock.Elapsed - start;
-            session.Owner = source.Owner is "" ? "SYSDBA" : source.Owner;
-            session.SourcePageSize = source.PageSize;
-            session.Rows = source.Tables.Sum(table => table.Rows);
-            session.Indexes = source.Objects.Keys.Count(key => key.StartsWith("RDB$INDICES ", StringComparison.Ordinal));
+            var reading = _clock.Elapsed - start;
+            session.Know(source);
             Describe(result, source);
             if (_options.Source.IsServer && !checkOnly) RequireSpace(work, output, source.SizeInBytes, source.SizeInBytes * 3 / 2);
             view.End(source.RowsAreMissing ? "the structure" : $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}");
@@ -61,7 +83,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             if (!result.IsBlocked) result.Estimate = TimeSpan.FromSeconds(1) + reading * 2.5;
             if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
 
-            try { await ConvertAndVerify(session, work, result, source, output, cancel); }
+            try { await ConvertAndVerify(session, work, result, source, output, null, cancel); }
             catch when (output.IsServer)
             {
                 await session.DropTarget(session.Target(output.Connection, local: false));
@@ -71,9 +93,18 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
         finally
         {
-            result.Duration = clock.Elapsed;
+            result.Duration = Elapsed;
         }
     }
+
+    private readonly System.Diagnostics.Stopwatch _clock = new();
+    private TimeSpan _before;
+
+    /// <summary>With what an interrupted run had taken.</summary>
+    private TimeSpan Elapsed => _before + _clock.Elapsed;
+
+    /// <summary>What the run is about, taken before the source is read, so that a change during the run counts too.</summary>
+    private string _key = "";
 
     public static Location DefaultOutput(UpgradeOptions options)
     {
@@ -125,7 +156,8 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         result.SourceVersion = backup?.Engine.Version ?? header!.Version;
         RequireUpgrade(result.SourceVersion);
         await RequireTargetServer(session, cancel);
-        string[] files = header is { Files.Count: > 0 } ? [.. header.Files.Select(file => file.Path)] : [_options.Source.Path];
+        var files = HeaderPage.FilesOf(_options.Source.Path);
+        _key = SavePoint.KeyFor(_options);
         var size = files.Sum(file => new FileInfo(file).Length);
         // The copy, a result that is a little larger, and room to sort its keys. A check needs no result.
         void RequireRoom(long database, long present)
@@ -203,30 +235,46 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
     }
 
-    private async Task ConvertAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, Location output, CancellationToken cancel)
+    /// <param name="replaced">The library functions that an interrupted run had replaced in the converted database; null to convert it.</param>
+    private async Task ConvertAndVerify(Session session, WorkArea work, UpgradeResult result, Fingerprint source, Location output, List<string>? replaced, CancellationToken cancel)
     {
         var database = output.IsServer ? output.Connection : work.File("target.fdb");
         var target = session.Target(database, local: !output.IsServer);
 
-        view.Begin("Convert");
-        var converted = await session.Convert(source, database, structureOnly: false, cancel);
-        if (!converted.Created) throw new UserException($"{_options.Target} could not restore the database.", string.Join(Environment.NewLine, converted.Messages.Take(20)));
-        view.End("done");
-
-        view.Begin("Repair");
-        if (source.RepairedNames > 0)
-            result.Repairs.Add($"{Words.Count(source.RepairedNames, "name, comment or piece of code", "names, comments and pieces of code")} corrected from {_options.NameCharset}");
-        var texts = source.Tables.Sum(table => table.RepairedText.Values.Sum());
-        if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset!.Replace(";", ", ")}");
-        if (converted.HasInactiveIndexes)
+        void Save(List<string>? done)
         {
-            var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);
-            if (online.ExitCode != 0) throw new UserException("The restored database could not be brought online.", string.Join(Environment.NewLine, online.Output));
+            // Only between files is there something to go on from.
+            if (!session.ReadViews) return;
+            result.Duration = Elapsed;
+            try { new SavePoint(_key, _options.NameCharset, _options.DataCharset, session.Header!, source, result, done).Write(work); }
+            catch (IOException) { } // the run does not depend on it
         }
-        var replaced = await session.ReplaceFunctions(target, source, cancel);
-        if (replaced.Count > 0) result.Repairs.Add($"{Words.Count(replaced.Count, "old library function")} replaced");
-        await BuildIndexes(session, target, result, source, cancel);
-        view.End(result.Repairs.Count == 0 ? "nothing to repair" : string.Join(", ", result.Repairs));
+
+        if (replaced is null)
+        {
+            Save(null);
+            view.Begin("Convert");
+            var converted = await session.Convert(source, database, structureOnly: false, cancel);
+            if (!converted.Created) throw new UserException($"{_options.Target} could not restore the database.", string.Join(Environment.NewLine, converted.Messages.Take(20)));
+            view.End("done");
+
+            view.Begin("Repair");
+            if (source.RepairedNames > 0)
+                result.Repairs.Add($"{Words.Count(source.RepairedNames, "name, comment or piece of code", "names, comments and pieces of code")} corrected from {_options.NameCharset}");
+            var texts = source.Tables.Sum(table => table.RepairedText.Values.Sum());
+            if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset!.Replace(";", ", ")}");
+            if (converted.HasInactiveIndexes)
+            {
+                var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);
+                if (online.ExitCode != 0) throw new UserException("The restored database could not be brought online.", string.Join(Environment.NewLine, online.Output));
+            }
+            replaced = await session.ReplaceFunctions(target, source, cancel);
+            if (replaced.Count > 0) result.Repairs.Add($"{Words.Count(replaced.Count, "old library function")} replaced");
+            await BuildIndexes(session, target, result, source, cancel);
+            view.End(result.Repairs.Count == 0 ? "nothing to repair" : string.Join(", ", result.Repairs));
+
+            Save(replaced);
+        }
 
         view.Begin("Verify");
         // Whatever a view does when it is opened, it cannot change the result.
