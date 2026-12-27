@@ -191,7 +191,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         try
         {
             var repaired = await ReadSource(cancel, request => request);
-            (source.Tables, source.Computed, source.Views, source.UnreadableTables) = (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables);
+            (source.Tables, source.Computed, source.Views, source.UnreadableTables, source.ImpossibleDates) =
+                (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables, repaired.ImpossibleDates);
             source.RowsAreMissing = !isRepairable && repaired.UnreadableTables.Count > 0;
             // The code was read with its old names in it. What the repair made of them is what the result must have.
             if (source.RepairedNames + source.SplitNames > 0)

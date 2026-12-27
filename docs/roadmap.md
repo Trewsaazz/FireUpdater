@@ -327,6 +327,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       *Seen*
 - [x] **8.29 A text of more than 2 GB in one field** stopped the run with an error of the program, because such text was
       read whole to check it. It is checked in pieces now. *Seen*
+- [x] **8.30 Dates outside the years 1 to 9999,** which 1.x and 2.0 stored, were called a damaged file. Now the columns
+      are named, with the number of rows and a statement that finds them. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

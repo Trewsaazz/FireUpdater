@@ -13,8 +13,13 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             return _problems;
         }
         // The engine cannot read a table whose own name is wrong, and that is no damage.
-        if (source.UnreadableTables.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
-            Add(ProblemKind.Blocks, UnreadableTitle(source), Unreadable(source), "All other tables can be read. If the login has no permission for these, use the owner or SYSDBA. Otherwise the file is damaged. " + FirebirdException.DamageAdvice);
+        var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key)).ToDictionary();
+        if (damaged.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
+            Add(ProblemKind.Blocks, UnreadableTitle(damaged.Count), Unreadable(damaged), "All other tables can be read. If the login has no permission for these, use the owner or SYSDBA. Otherwise the file is damaged. " + FirebirdException.DamageAdvice);
+        if (source.ImpossibleDates.Count > 0)
+            Add(ProblemKind.Blocks, $"{Words.Count(source.ImpossibleDates.Count, "table has", "tables have")} dates outside the years 1 to 9999", source.ImpossibleDates.Select(table => $"{table.Key}: {table.Value}").ToList(),
+                "Old versions stored such dates. Newer ones refuse to read them, and their gbak does too. Correct or empty them in the original, then run this again. This finds them: "
+                + "select * from TABLE where COLUMN < '0001-01-01' or COLUMN > '9999-12-31 23:59:59.9999'");
         CheckNames();
         CheckData();
         CheckNulls();
@@ -37,9 +42,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         return _problems;
     }
 
-    public static string UnreadableTitle(Fingerprint database) => $"{Words.Count(database.UnreadableTables.Count, "table has", "tables have")} rows that cannot be read";
+    public static string UnreadableTitle(int tables) => $"{Words.Count(tables, "table has", "tables have")} rows that cannot be read";
 
-    public static List<string> Unreadable(Fingerprint database) => database.UnreadableTables.Select(table => $"{table.Key}: {table.Value}").ToList();
+    public static List<string> Unreadable(IDictionary<string, string> tables) => tables.Select(table => $"{table.Key}: {table.Value}").ToList();
 
     public static string LimboTitle(List<long> transactions) => $"{Words.Count(transactions.Count, "transaction was", "transactions were")} prepared, but never finished";
 

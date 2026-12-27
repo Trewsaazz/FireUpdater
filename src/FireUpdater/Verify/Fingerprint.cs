@@ -53,6 +53,9 @@ internal sealed class Fingerprint
     /// <summary>Tables with rows that cannot be read, with the reason. They are not among <see cref="Tables"/>.</summary>
     public SortedDictionary<string, string> UnreadableTables { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>Those among them that are not damaged, but hold dates no calendar has: the columns, with the number of rows.</summary>
+    public SortedDictionary<string, string> ImpossibleDates { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>True when the rows could not be read, because of malformed names or transactions in limbo.</summary>
     public bool RowsAreMissing { get; set; }
 

@@ -110,6 +110,9 @@ message says how to keep or undo it with the old Firebird's `gfix`.
 a decision for a person, because it can lose rows. Look for an older backup first, or start with Firebird's own
 `gfix -validate` on a copy.
 
+**"Dates outside the years 1 to 9999."** Firebird 1.x and 2.0 stored them, mostly after a sum that went wrong, and no
+later version reads them. The message names the columns. Correct or empty those rows in the original.
+
 **"Not identical."** The result is kept as `sales.fb50.not-identical.fdb` so that it can be examined. Do not use it.
 The report says which tables and columns differ.
 

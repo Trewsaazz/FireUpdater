@@ -674,6 +674,31 @@ public sealed class ProblemTests : IDisposable
         Assert.Contains("2 tables", error.Message);
     }
 
+    /// <summary>Firebird 1.x and 2.0 store the result of any sum with dates. The later ones refuse to read it, their gbak too.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    public async Task Dates_that_no_calendar_has_are_found_and_not_called_damage(string version)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(version, source, """
+            create table visits (id integer, seen timestamp, born date, mark integer);
+            commit;
+            insert into visits values (1, '2001-02-03 04:05:06', '2001-02-04', 123456789);
+            insert into visits values (2, '0001-01-01 00:00:00', '9999-12-31', 5);
+            insert into visits values (3, '9999-12-31 23:59:59.9999', '0001-01-01', 6);
+            """, create: "");
+        // Days since 17 November 1858, and what follows them in the row.
+        Patch(source, [.. BitConverter.GetBytes(51943), .. BitConverter.GetBytes(147060000)], Encoding.Latin1.GetString(BitConverter.GetBytes(4000000)));
+        Patch(source, [.. BitConverter.GetBytes(51944), .. BitConverter.GetBytes(123456789)], Encoding.Latin1.GetString(BitConverter.GetBytes(-700000)));
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal(("1 table has dates outside the years 1 to 9999", "VISITS: BORN in 1 row, SEEN in 1 row"), (problem.Title, Assert.Single(problem.Items)));
+        Assert.DoesNotContain("damaged", problem.Advice);
+        Assert.Null(result.Output);
+    }
+
     internal static void Patch(string file, ReadOnlySpan<byte> find, string latin1)
     {
         var bytes = File.ReadAllBytes(file);

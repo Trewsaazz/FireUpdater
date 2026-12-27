@@ -51,7 +51,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     }
 
     /// <param name="Raw">The name's stored bytes as Latin-1 characters, which is how it goes back into SQL.</param>
-    private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray, bool IsChar, string Select);
+    private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray, bool IsChar, string? DateType, string Select);
 
     private sealed record Table(string Raw, string Name, List<Field> Fields, List<string> PrimaryKey)
     {
@@ -112,6 +112,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             if (!tables.TryGetValue(raw, out var table)) tables[raw] = table = new Table(raw, Display(raw), [], []);
             var isText = rows.Number(5) is 14 or 37 || (rows.Number(5) == 261 && rows.Number(6) == 1);
             table.Fields.Add(new Field(rows.RawName(1), Display(rows.RawName(1)), rows.Number(2) == 1, rows.Number(3) == 1, (int)rows.Number(4), isText, rows.Number(7) > 0, rows.Number(5) == 14,
+                rows.Number(5) switch { 12 => "date", 35 => "timestamp", _ => null },
                 rows.Number(7) > 0 ? Sql.Quote(rows.RawName(1)) : Sql.Raw(rows.RawName(1), (int)rows.Number(4), (int)rows.Number(5), (int)rows.Number(11))));
         }
         using var keys = database.Query("""
@@ -254,9 +255,31 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             // A lost connection is no damage, and says nothing about the next table.
             try { database.Scalar("select 1 from rdb$database"); }
             catch (FirebirdException) { throw new FirebirdException($"Table {table.Name} cannot be read.{Environment.NewLine}{error.Message}", error.Code); }
-            lock (_result) _result.UnreadableTables[table.Name] = error.Message.ReplaceLineEndings(" ");
+            var dates = FindImpossibleDates(database, table, fields);
+            lock (_result)
+            {
+                _result.UnreadableTables[table.Name] = error.Message.ReplaceLineEndings(" ");
+                if (dates != "") _result.ImpossibleDates[table.Name] = dates;
+            }
             return false;
         }
+    }
+
+    /// <summary>The engine refuses to show such a date, but it still compares it.</summary>
+    private static string FindImpossibleDates(Database database, Table table, List<Field> fields)
+    {
+        var found = new List<string>();
+        foreach (var field in fields.Where(field => field.DateType is not null && !field.IsArray))
+        {
+            var (first, last) = field.DateType == "date" ? ("0001-01-01", "9999-12-31") : ("0001-01-01 00:00:00", "9999-12-31 23:59:59.9999");
+            try
+            {
+                var rows = database.Scalar($"select count(*) from {Sql.Quote(table.Raw)} where {Sql.Quote(field.Raw)} < cast('{first}' as {field.DateType}) or {Sql.Quote(field.Raw)} > cast('{last}' as {field.DateType})");
+                if (long.Parse(rows!) is > 0 and var count) found.Add($"{field.Name} in {Words.Count(count, "row")}");
+            }
+            catch (FirebirdException) { return ""; } // damaged after all
+        }
+        return string.Join(", ", found);
     }
 
     /// <param name="isExtra">Not among the rows that tell how far the work is.</param>
