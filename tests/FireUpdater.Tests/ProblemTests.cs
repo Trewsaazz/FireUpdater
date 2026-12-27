@@ -430,6 +430,7 @@ public sealed class ProblemTests : IDisposable
         Ib("sign", "double precision", whole, doubles);
         Ib("sqrt", "double precision", number, ["null", "0", "2e0"]);
         Ib("atan2", "double precision, double precision", number, doubles, [.. doubles.Where(value => value != "-0e0")]); // the direction of nothing
+        Ib("log", "double precision, double precision", number, ["null", "0", "0.5e0", "2.5e0", "1e300"], ["0.5e0", "1e0", "2.5e0", "1e300"]); // of the second, to the base of the first
         foreach (var name in new[] { "bin_and", "bin_or", "bin_xor" }) Ib(name, "integer, integer", whole, integers, integers);
         foreach (var name in new[] { "mod", "div" }) Ib(name, "integer, integer", number, integers, ["1", "-2", "3", "2147483647"]);
         foreach (var name in new[] { "lower", "ltrim", "rtrim" }) Ib(name, "cstring(80)", text, texts);
