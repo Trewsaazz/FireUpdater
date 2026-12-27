@@ -40,6 +40,8 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    private const string ThroughServer = "Let FireUpdater read it through that server: fireupdater upgrade SERVER:DATABASE.";
+
     private static bool IsPageSize(int size) => size is 1024 or 2048 or 4096 or 8192 or 16384 or 32768;
 
     public static HeaderPage Read(string path)
@@ -70,10 +72,10 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         if ((flags & ActiveShadow) != 0)
             throw new UserException($"{Path.GetFileName(path)} is a shadow, a live copy that Firebird keeps of another file.", "Use the main database file.");
         if (major > 11 && (flags & (Encrypted | CryptInProgress)) != 0)
-            throw new UserException($"{Path.GetFileName(path)} is encrypted.", "Decrypt it on its own server first (ALTER DATABASE DECRYPT).");
+            throw new UserException($"{Path.GetFileName(path)} is encrypted.", $"Its own server has the key. {ThroughServer} Or decrypt it there first: ALTER DATABASE DECRYPT.");
         if ((flags & BackupMask) != 0)
             throw new UserException($"{Path.GetFileName(path)} is locked for an nbackup copy, so recent changes are in a separate .delta file.",
-                "Unlock it on its own server first: nbackup -N <database>.");
+                $"Its own server reads both. {ThroughServer} Or unlock it there first: nbackup -N DATABASE.");
         var next = NextFile(page, major);
         if (next is not null && major == 10)
             throw new UserException($"{Path.GetFileName(path)} is split over several files.", "Back it up with its own gbak, and give the backup to FireUpdater.");

@@ -410,6 +410,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       without a character set, and the new one only to those that connect with one. Programs that wrote text in the wrong
       character set would show and write it wrongly once it is corrected. Nothing said so. The check does now, and lists
       the names and the columns.
+- [x] **8.61 The way through the server is offered.** A file that is encrypted, or locked for `nbackup`, was refused with the
+      advice to change that first. Its own server reads it as it is, and the message says how.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

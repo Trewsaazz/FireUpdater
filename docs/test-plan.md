@@ -259,6 +259,7 @@ be found.
       before the source is read, and what is there stays as it is
 - [x] An encrypted database read through its server, with the sample plug-in of Firebird; the report says that the new one is
       not encrypted. As a file it is refused
+- [x] A database locked for nbackup, read through its server, with the changes that are in the second file
 
 ## 12. Users
 

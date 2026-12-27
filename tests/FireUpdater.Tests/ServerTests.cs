@@ -206,6 +206,23 @@ public sealed class ServerTests : IDisposable
         Assert.True((await File.ReadAllBytesAsync(result.Output!.Path, TestFolder.Cancel)).AsSpan().IndexOf("a secret"u8) > 0);
     }
 
+    /// <summary>As a backup program leaves it that was interrupted: all changes since then are in a second file.</summary>
+    [Theory]
+    [InlineData("Firebird-2.5.9", "2.5"), InlineData("Firebird-4.0", "4.0")]
+    public async Task A_database_locked_for_nbackup_is_read_through_its_server(string kit, string engine)
+    {
+        using var server = new PrivateServer(kit);
+        await _folder.Sql(engine, server.PathOf("sales.fdb"), "create table t (id integer not null primary key, v varchar(20)); insert into t values (1, 'before');", create: "");
+        await RunOn(server, "sales.fdb", "alter database begin backup; commit; insert into t values (2, 'after'); update t set v = 'changed' where id = 1;");
+        Assert.Contains("SERVER:DATABASE", Assert.Throws<UserException>(() => HeaderPage.Read(server.PathOf("sales.fdb"))).Advice);
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["changed", "after"], await _folder.Values("5.0", result.Output!.Path, ["select v from t where id = 1", "select v from t where id = 2"]));
+        Assert.True(File.Exists(server.PathOf("sales.fdb.delta"))); // still locked, as its owner left it
+    }
+
     /// <summary>Raising a generator is never undone, not even by a transaction that may only read.</summary>
     [Theory]
     [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]
