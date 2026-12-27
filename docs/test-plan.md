@@ -194,7 +194,7 @@ be found.
 - [x] Random pages of sample databases damaged: a run stops with advice, or everything is there. about 700 tried once, 6 for
       each version with every run, and the same with backups
 - [x] Compared with plain `gbak` on clean databases: a backup of both results is the same, byte for byte
-- [ ] 200 new ones every night: the job is written and has not run yet. One that fails is made as small as possible and becomes a fixture
+- [x] 200 new ones from each version every night. One that fails is made as small as possible and becomes a fixture
 
 ## 9. Interruptions
 
@@ -203,7 +203,7 @@ be found.
 - [x] Ended by force in each step: the program, a worker, `gbak`. No file may look finished
 - [ ] A power cut, in a virtual machine that is switched off, in each step and while the result gets its name (8.8)
 - [ ] The disk full in each step: written (`DiskFullTests`), and only runs where it may make a small disk, as on GitHub.
-      It has not run yet. The report and %TEMP% are open
+      The report and %TEMP% are open
 - [ ] Closing the window, signing out, a restart for Windows updates, sleep and hibernation (11.4)
 - [ ] The disk or the network share disappears
 - [x] An engine that does nothing is mentioned (11.6)

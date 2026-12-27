@@ -430,8 +430,7 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 The full list, with what is covered today, is in [test-plan.md](test-plan.md). The parts that matter most:
 
 - [x] **9.1** Test the comparison itself: change every kind of thing in a result, one at a time, and see it noticed
-- [ ] **9.2** Put the generator of random databases in the repository (done), and run new ones every night. The nightly job
-      is written, but has not run yet
+- [x] **9.2** Put the generator of random databases in the repository, and run new ones every night: 200 from each version
 - [x] **9.3** Every source version, target version and server type against each other: files, backups and servers, from
       1.5, 2.0, 2.1, 2.5, 3.0 and 4.0. A 2.1 server is the only one missing
 - [ ] **9.4** Kill the program, a worker or `gbak` at every step (done), and fill the disk at every step (open)
@@ -516,8 +515,8 @@ help.
 - [ ] **13.2** Signing and winget (open in Phase 7), so that Windows does not warn
 - [ ] **13.3** A release made by CI from a tag, with SHA-256 hashes and release notes. The job is written, and makes a draft
       that a person publishes. It has not run yet
-- [ ] **13.4** A weekly job that reports a new Firebird release, so that a kit is never out of date for long.
-      `eng/check-kits.ps1` does it; the job has not run yet
+- [x] **13.4** A weekly job that reports a new Firebird release, so that a kit is never out of date for long
+      (`eng/check-kits.ps1`)
 - [x] **13.5** `fireupdater support` makes a file for a bug report: versions, steps and messages, and never rows,
       passwords or names without asking
 - [ ] **13.6** A public list of what has been upgraded and verified: versions, sizes, and where it did not work. The forms
