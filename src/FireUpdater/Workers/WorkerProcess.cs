@@ -50,6 +50,7 @@ internal static class WorkerProcess
         if (failure is { Advice: not null }) throw new UserException(failure.Error!, failure.Advice);
         if (failure is not null)
         {
+            if (FirebirdException.Unanswered(failure.Error!) is { } unanswered) throw unanswered;
             var error = new FirebirdException(failure.Error!, failure.Code);
             throw error.IsDamage ? new UserException($"The database file is damaged: {error.Message}", FirebirdException.DamageAdvice) : error;
         }

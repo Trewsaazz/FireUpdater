@@ -52,6 +52,12 @@ internal static partial class Tool
                 // leaves an empty file, fb_trace_ and six letters, in the folder that all Firebird programs share.
                 if (await Task.WhenAny(passing, reading) == reading || passing.IsFaulted)
                 {
+                    // Since 3.0 an engine has to take itself off a list that all Firebird programs share, or they wait for it later.
+                    if (string.CompareOrdinal(first.Engine.Version, "3.0") >= 0)
+                    {
+                        if (passing.IsCompleted) writer.StandardOutput.Close(); // else it waits for somebody to read on
+                        await Task.WhenAny(writing, Task.Delay(TimeSpan.FromSeconds(5), cancel));
+                    }
                     WorkerProcess.Stop(writer);
                     try { await passing; }
                     catch (IOException) { } // nobody reads any more
@@ -81,6 +87,7 @@ internal static partial class Tool
         {
             var outcome = await run();
             var result = judge(outcome);
+            if (result.ExitCode != 0 && result.Output.Select(FirebirdException.Unanswered).FirstOrDefault(error => error is not null) is { } unanswered) throw unanswered;
             if (result.ExitCode == 0 || attempt == FirebirdException.BusyRetries || !result.Output.Any(FirebirdException.IsBusyFile)) return outcome;
             await Task.Delay(FirebirdException.BusyPause, cancel);
             beforeRetry?.Invoke();

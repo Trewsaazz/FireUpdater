@@ -337,6 +337,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       which was used for fbudf, rounds 0.4999 to 1 and cuts -7 off to -8. *Seen*
 - [x] **8.33 Library functions in dialect 1.** Firebird refuses names in quotes and BIGINT there, so most functions stayed
       without a replacement. The database is in dialect 3 for as long as they are written. *Seen*
+- [x] **8.34 Firebird programs that do not answer.** Since 3.0 they are all on one list of the computer. One that is frozen, or
+      was ended by force, makes others fail after ten seconds, and that was reported as a fault of the database. It is
+      named now, and the old `gbak` is no longer ended before it signs off. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

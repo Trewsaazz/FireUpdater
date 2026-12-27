@@ -174,6 +174,14 @@ public sealed class InterruptionTests : IDisposable
         foreach (var line in new[] { "", "null", "{\"Step\":\"Ver", "internal gds software consistency check", "[1]", "\0" }) Assert.Null(WorkerProcess.Read(line));
     }
 
+    /// <summary>Only the words are tested: a program that is really frozen would make every other Firebird program on the computer wait, and fail.</summary>
+    [Fact]
+    public void A_frozen_program_elsewhere_is_not_blamed_on_the_database()
+    {
+        Assert.Contains("did not answer", FirebirdException.Unanswered("gbak: ERROR:Timeout when waiting callback from other process.")!.Message);
+        Assert.Null(FirebirdException.Unanswered("gbak: ERROR:table T is not defined"));
+    }
+
     [Fact]
     public async Task An_engine_that_does_nothing_is_noticed()
     {

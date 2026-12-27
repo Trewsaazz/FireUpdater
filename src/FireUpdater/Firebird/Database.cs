@@ -33,6 +33,17 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
         message.Contains("\"CreateFile (open)\"", StringComparison.Ordinal) || message.Contains("already opened by another engine instance", StringComparison.Ordinal);
 
     public const int BusyRetries = 40, BusyPause = 250;
+
+    /// <summary>
+    /// Since 3.0 all Firebird programs of a computer are on one list, and tell each other about new databases and users. One
+    /// that does not answer for ten seconds makes the others fail. A program that was ended by force stays on that list, and
+    /// counts as running once Windows gives its number to another one.
+    /// </summary>
+    public static UserException? Unanswered(string message) =>
+        message.Contains("Timeout when waiting callback from other", StringComparison.Ordinal)
+            ? new("Firebird waited for another program on this computer that uses Firebird, and it did not answer.",
+                "That program is frozen, or was ended by force. Close it, restart the Firebird service if there is one, or restart the computer. Then run this again. Nothing is wrong with the database.")
+            : null;
 }
 
 /// <summary>One connection with one read-only snapshot transaction, or a writable one when asked for.</summary>

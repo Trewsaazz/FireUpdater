@@ -106,6 +106,9 @@ damaged index in the old database let them in. Correct the rows in the original 
 **"Transactions were prepared, but never finished."** A change over two databases at once was cut off halfway. The
 message says how to keep or undo it with the old Firebird's `gfix`.
 
+**"Firebird waited for another program on this computer."** All Firebird programs of a computer tell each other about new
+databases. One of them is frozen or was ended by force. Close it, or restart the Firebird service or the computer.
+
 **"The database file is damaged",** or tables have rows that cannot be read. The message names every such table. Repair is
 a decision for a person, because it can lose rows. Look for an older backup first, or start with Firebird's own
 `gfix -validate` on a copy.
