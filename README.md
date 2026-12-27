@@ -50,7 +50,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   passwords or hashes, so keep it private and delete it after use.
 - Replaced library functions give the same answers as before. Only mathematics such as `SIN` and `BIN_AND` give NULL for
   NULL, where the library calculated with 0. The report names the ones a database has.
-- Functions from other vendors' libraries cannot be converted. The report lists them and what uses them.
+- Functions from other vendors' libraries cannot be converted. The report lists them and what uses them. Firebird does not
+  even open a table with a computed column that needs a missing library; `--empty-library-columns` goes on without those.
 - Aliases and server settings are outside the database: `fireupdater settings` shows what the new server needs, and
   `fireupdater test` tells why a program cannot sign in. The files of external tables are moved by hand.
 
@@ -59,14 +60,15 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 - Go back to an older version, or read databases older than Firebird 1.0 and InterBase 6. Make a backup of those with
   their own `gbak`, and give that.
 - Repair damaged databases. It stops and names the table, because repair can lose rows.
-- Open encrypted databases. Decrypt them on their own server first.
+- Open an encrypted database file. Read it through its own server, or decrypt it there first. The new database is not
+  encrypted.
 
 
 **State of version 1.0**
 
 - Tested with databases made by real Firebird 1.5, 2.0, 2.1, 2.5, 3.0 and 4.0 engines and on real servers
-  of every version but 2.1, with 19 character sets, page sizes from 1 to 16 KB and both dialects. The largest had 10 million
-  rows and 200,000 blobs (8 GB, from 2.5): 5 min 17 s, at most 515 MB of memory for all processes together. 400 randomly generated databases from 2.0, 2.5, 3.0 and 4.0 came out
+  of every version from 2.0, with every character set of Firebird, page sizes from 1 to 16 KB and both dialects. The largest had 10 million
+  rows and 200,000 blobs (8 GB, from 2.5): 5 min 17 s, at most 515 MB of memory for all processes together. More than 700 randomly generated databases from 2.0 to 4.0 came out
   identical, also for Firebird's own tools, and so did production databases from 3.0. No production database from 2.0
   or 2.1 has been tried yet, so run `check` first and read what it finds.
 - `fireupdater.exe` is not signed. Windows does not mind when it is started from a terminal, but can warn at a
