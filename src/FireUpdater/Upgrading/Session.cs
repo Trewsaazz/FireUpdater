@@ -158,7 +158,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         source.Tables.Where(table => table.SplitLetters.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.SplitLetters.Keys])).ToList();
 
     /// <summary>Lets the new Firebird take what the old one let into columns: accented letters in ASCII, and more letters than declared.</summary>
-    public async Task AdaptColumns(Fingerprint source, CancellationToken cancel)
+    /// <param name="beforeCorrection">Leaves out those in UTF8: once they are longer, the engine refuses to read the text that is still wrong in them.</param>
+    public async Task AdaptColumns(Fingerprint source, CancellationToken cancel, bool beforeCorrection = false)
     {
         if (!CanRepair) return;
         List<string> lines = [];
@@ -167,7 +168,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
             lines.AddRange(source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_FIELDS ", StringComparison.Ordinal)).Select(row => row.Value["RDB$FIELD_SOURCE"]).Distinct()
                 .Where(domain => source.Objects.GetValueOrDefault($"RDB$FIELDS {domain}")?.GetValueOrDefault("RDB$CHARACTER_SET_ID") == "2").Select(domain => $"{domain}{WorkerRequest.Separator}rdb$character_set_id = 0"));
         if (source.HasTooLongText(options.Target))
-            lines.AddRange(source.NeededLengths().Select(domain => $"{domain.Key}{WorkerRequest.Separator}rdb$character_length = {domain.Value.Letters}, rdb$field_length = {domain.Value.Bytes}"));
+            lines.AddRange(source.NeededLengths().Where(domain => !beforeCorrection || source.Objects[$"RDB$FIELDS {domain.Key}"].GetValueOrDefault("RDB$CHARACTER_SET_ID") != "4").Select(domain => $"{domain.Key}{WorkerRequest.Separator}rdb$character_length = {domain.Value.Letters}, rdb$field_length = {domain.Value.Bytes}"));
         if (lines.Count > 0) await Repair(WorkerTask.RepairColumns, lines, cancel);
     }
 
@@ -193,7 +194,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         if (CanRepair && wrong.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 && source.Tables.All(table => table.MalformedText.Count == 0))
         {
             // Corrected text takes more bytes, and a full column would refuse it.
-            await AdaptColumns(source, cancel);
+            await AdaptColumns(source, cancel, beforeCorrection: true);
             await Repair(WorkerTask.RepairText, wrong, cancel);
         }
         return source;
@@ -210,8 +211,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         try
         {
             var repaired = await ReadSource(cancel, request => request);
-            (source.Tables, source.Computed, source.Views, source.UnreadableTables, source.ImpossibleDates) =
-                (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables, repaired.ImpossibleDates);
+            (source.Tables, source.Computed, source.Views, source.UnreadableTables, source.ImpossibleDates, source.UnreadableText) =
+                (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables, repaired.ImpossibleDates, repaired.UnreadableText);
             source.RowsAreMissing = !isRepairable && repaired.UnreadableTables.Count > 0;
             // The code was read with its old names in it. What the repair made of them is what the result must have.
             if (source.RepairedNames + source.SplitNames > 0)

@@ -13,7 +13,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             return _problems;
         }
         // The engine cannot read a table whose own name is wrong, and that is no damage.
-        var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key)).ToDictionary();
+        var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key) && !source.UnreadableText.ContainsKey(table.Key)).ToDictionary();
         var forbidden = damaged.Where(table => FirebirdException.IsForbidden(table.Value)).ToDictionary();
         foreach (var table in forbidden.Keys) damaged.Remove(table);
         if (forbidden.Count > 0) Add(ProblemKind.Blocks, $"{Words.Count(forbidden.Count, "table")} cannot be read with this login", Unreadable(forbidden), FirebirdException.RightsAdvice);
@@ -25,6 +25,10 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(ProblemKind.Blocks, $"{Words.Count(source.ImpossibleDates.Count, "table has", "tables have")} dates outside the years 1 to 9999", source.ImpossibleDates.Select(table => $"{table.Key}: {table.Value}").ToList(),
                 "Old versions stored such dates. Newer ones refuse to read them, and their gbak does too. Correct or empty them in the original, then run this again. This finds them: "
                 + "select * from TABLE where COLUMN < '0001-01-01' or COLUMN > '9999-12-31 23:59:59.9999'");
+        if (source.UnreadableText.Count > 0)
+            Add(ProblemKind.Blocks, $"{Words.Count(source.UnreadableText.Count, "table has", "tables have")} text that no longer fits its character set, and cannot be read", source.UnreadableText.Select(table => $"{table.Key}: {string.Join(", ", table.Value)}").ToList(),
+                "These columns were given another character set while they held text, by a domain or in the system tables. Nothing is damaged. In the original, or in a copy, take the character set away again, then run this again: "
+                + "CREATE DOMAIN OLD_TEXT AS VARCHAR(100) CHARACTER SET NONE; and ALTER TABLE T ALTER C TYPE OLD_TEXT; The length is four times that of the column. Without a domain, ALTER TABLE keeps the character set as it is.");
         CheckNames();
         CheckData();
         CheckNulls();

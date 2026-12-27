@@ -60,6 +60,9 @@ public sealed class ServerTests : IDisposable
         using var server = new PrivateServer(kit);
         var version = kit[9..12];
         var engine = version == "2.0" ? "2.5" : version;
+        // Each way in a table of its own, because one such column is enough for a table.
+        List<(string Name, string Sql)> ways = version == "2.0" ? [] : [("procedure", "(select x from next_one)"), ("view", "(select sum(x) from behind)")];
+        if (version[0] >= '3') ways.Insert(0, ("function", "next_three()"));
         var sql = $$"""
             create generator g; set generator g to 5; create generator h; commit;
             set term ^;
@@ -70,6 +73,8 @@ public sealed class ServerTests : IDisposable
             create domain high as integer check (value < 100 + (select x from next_one));
             create table counted (id integer not null primary key, a low, c high, b integer check (b < 100 + gen_id(h, 1)), twice computed by (id * 2), n computed by (gen_id(g, 1)){{(version == "2.0" ? "" : ", m computed by ((select x from next_one))")}}{{(version[0] >= '3' ? ", o computed by (next_three())" : "")}}, p computed by (n + 1));
             create table other (id integer not null primary key, q computed by ((select sum(p) from counted)));
+            {{(version == "2.0" ? "" : "create view behind (x) as select x from next_one;")}}
+            {{string.Concat(ways.Select(way => $"create table through_{way.Name} (id integer not null primary key, q computed by ({way.Sql})); commit; insert into through_{way.Name} (id) values (1);\n"))}}
             create table harmless (id integer not null primary key, twice computed by (id * {{(version[0] >= '3' ? "plain()" : "3")}}));
             commit;
             insert into counted (id, a, b, c) values (1, 1, 1, 1); insert into counted (id, a, b, c) values (2, 2, 2, 2); insert into other (id) values (1); insert into harmless (id) values (4);
@@ -90,7 +95,7 @@ public sealed class ServerTests : IDisposable
         var result = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
 
         Assert.True(result.Verified, UpgradeTests.Describe(result));
-        Assert.Equal(["Computed columns of COUNTED", "Computed columns of OTHER"], result.Differences.Where(difference => difference.What.StartsWith("Computed")).Select(difference => difference.What));
+        Assert.Equal(["Computed columns of COUNTED", "Computed columns of OTHER", .. ways.Select(way => $"Computed columns of THROUGH_{way.Name.ToUpperInvariant()}")], result.Differences.Where(difference => difference.What.StartsWith("Computed")).Select(difference => difference.What));
         const string counters = "select gen_id(g, 0) || '/' || gen_id(h, 0) from rdb$database";
         Assert.Equal("5/0", await _folder.Value("5.0", _folder.File("sales.fb50.fdb"), counters));
         File.Copy(server.PathOf("sales.fdb"), _folder.File("after.fdb"));

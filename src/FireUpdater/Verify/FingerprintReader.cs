@@ -260,8 +260,14 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             try { database.Scalar("select 1 from rdb$database"); }
             catch (FirebirdException) { throw new FirebirdException($"Table {table.Name} cannot be read.{Environment.NewLine}{error.Message}", error.Code); }
             var dates = FindImpossibleDates(database, table, fields);
+            var texts = error.Code == MalformedString ? FindUnreadableText(hasher, table, fields) : [];
             lock (_result)
             {
+                if (texts.Count > 0)
+                {
+                    if (!_result.UnreadableText.TryGetValue(table.Name, out var known)) _result.UnreadableText[table.Name] = known = new(StringComparer.Ordinal);
+                    known.UnionWith(texts);
+                }
                 _result.UnreadableTables[table.Name] = error.Message.ReplaceLineEndings(" ");
                 if (dates != "") _result.ImpossibleDates[table.Name] = dates;
             }
@@ -284,6 +290,23 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             catch (FirebirdException) { return ""; } // damaged after all
         }
         return string.Join(", ", found);
+    }
+
+    private const int MalformedString = 335544849;
+
+    /// <summary>A row keeps the form it was stored in, and the engine turns it into the present one when it is read.</summary>
+    private List<string> FindUnreadableText(RowHasher hasher, Table table, List<Field> fields)
+    {
+        bool CanRead(params List<Field> some)
+        {
+            try { ReadRows(hasher, table, some, isExtra: true); }
+            catch (FirebirdException) { return false; }
+            return true;
+        }
+        var suspects = fields.Where(field => field.IsText && !field.IsBlob && !field.IsArray && field.Charset != 0).ToList();
+        var others = fields.Except(suspects).ToList();
+        // When the name of the table is wrong, none of it can be read.
+        return others.Count > 0 && !CanRead([.. others]) ? [] : suspects.Where(field => !CanRead(field)).Select(field => field.Name).ToList();
     }
 
     /// <param name="isExtra">Not among the rows that tell how far the work is.</param>

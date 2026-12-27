@@ -121,6 +121,7 @@ internal static class Comparer
         {
             var (table, name) = Split(key);
             if (table == "RDB$USER_PRIVILEGES" && IsNewKindOfPermission(target.Objects[key])) newPermissions++;
+            else if (table == "RDB$PUBLICATIONS" && !source.ObjectColumns.Contains("RDB$PUBLICATIONS.RDB$ACTIVE_FLAG")) { } // every database of 4.0 has one
             // The built-in versions of old functions come with their own parameter types and one helper function.
             else if (IsReplacedFunction(table, name) || (table == "RDB$FIELDS" && parameterTypes.Value.Contains(name))) { }
             else if (table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$OBJECT_TYPE") == "15" && replacedFunctions.Contains(target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME", ""))) { }

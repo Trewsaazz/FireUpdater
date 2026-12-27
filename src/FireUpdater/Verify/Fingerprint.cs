@@ -89,6 +89,9 @@ internal sealed class Fingerprint
     /// <summary>Those among them that are not damaged, but hold dates no calendar has: the columns, with the number of rows.</summary>
     public SortedDictionary<string, string> ImpossibleDates { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>Columns, by table, that were given another character set while they held text that is not valid in it. No version reads them.</summary>
+    public SortedDictionary<string, SortedSet<string>> UnreadableText { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>True when the rows could not be read, because of malformed names or transactions in limbo.</summary>
     public bool RowsAreMissing { get; set; }
 

@@ -120,6 +120,10 @@ databases. One of them is frozen or was ended by force. Close it, or restart the
 a decision for a person, because it can lose rows. Look for an older backup first, or start with Firebird's own
 `gfix -validate` on a copy.
 
+**"Text that no longer fits its character set."** A column was given another character set, such as UTF8, while it held old
+text, by a domain or in the system tables. No Firebird can read those rows, but nothing is damaged. The message has the
+statements that take the character set away again. After that, upgrade.
+
 **"Dates outside the years 1 to 9999."** Firebird 1.x and 2.0 stored them, mostly after a sum that went wrong, and no
 later version reads them. The message names the columns. Correct or empty those rows in the original.
 

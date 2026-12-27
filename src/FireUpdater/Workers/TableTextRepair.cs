@@ -86,7 +86,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
             catch (FirebirdException error)
             {
                 var samples = texts.Select(text => $"{Readable($"{table}.{text.Column}")}: {TextRepair.Lenient(text.Text.AsSpan(0, Math.Min(text.Text.Length, 80)))}");
-                throw new FirebirdException($"This text could not be corrected. {string.Join(", ", samples)}{Environment.NewLine}{error.Message}", error.Code);
+                throw new UserException($"This text could not be corrected. {string.Join(", ", samples)}{Environment.NewLine}{error.Message}", "Correct or shorten it in the original, then run this again.");
             }
             if (++changed % 5000 == 0) progress("repairing text", before + changed);
         }

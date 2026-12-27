@@ -49,6 +49,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
         new("RDB$COLLATIONS", ["RDB$COLLATION_NAME"], ["RDB$COLLATION_ID", "RDB$SECURITY_CLASS"]),
         new("RDB$CHARACTER_SETS", ["RDB$CHARACTER_SET_NAME"], ["RDB$SECURITY_CLASS", "RDB$NUMBER_OF_CHARACTERS", "RDB$FUNCTION_NAME", "RDB$FORM_OF_USE"]),
         new("RDB$TYPES", ["RDB$FIELD_NAME", "RDB$TYPE"], []),
+        new("RDB$PUBLICATIONS", ["RDB$PUBLICATION_NAME"], ["RDB$SYSTEM_FLAG"]), // the engine's own row says whether replication is on
         new("RDB$PUBLICATION_TABLES", ["RDB$PUBLICATION_NAME", "RDB$TABLE_NAME"], []),
         new("RDB$AUTH_MAPPING", ["RDB$MAP_NAME"], []),
     ];
@@ -277,6 +278,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
         "RDB$FILTERS" => "Blob filter",
         "RDB$COLLATIONS" => "Collation",
         "RDB$CHARACTER_SETS" => "Character set",
+        "RDB$PUBLICATIONS" or "RDB$PUBLICATION_TABLES" => "Replication",
         _ => table,
     };
 }

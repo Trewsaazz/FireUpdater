@@ -358,7 +358,13 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       "could not be removed". Now it says what happened, what to do, and which incomplete database is left on the server.
       *Seen*
 - [x] **8.41 Rights to create, alter and drop objects are compared.** From 3.0 on, a login can be allowed to create tables,
-      for example. An upgrade kept such rights, but the comparison left them out, so a lost one would not have been noticed
+      for example. An upgrade kept such rights, but the comparison left them out, so a lost one would not have been noticed.
+      The same for whether replication is switched on, since 4.0
+- [x] **8.42 Text whose column got another character set later.** A domain in UTF8 for a column that holds old text, or a
+      change in the system tables, and no version of Firebird reads those rows. They were called damaged. Now the columns
+      are named, with the statements that make them readable again. *Seen*
+- [x] **8.43 Text corrected in a UTF8 column next to one that had to be longer.** The run stopped with "Malformed string" and
+      no more. Now it works, and a text that is too long for its UTF8 column is named. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

@@ -173,15 +173,18 @@ public sealed class CharsetTests : IDisposable
     public async Task Text_longer_than_its_column_arrives_whole(string engine, string target)
     {
         var source = _folder.File("source.fdb");
-        await _folder.Sql(engine, source, """
+        // 3.0 cannot calculate the longest of the mixed ones, and the comparison says so.
+        await _folder.Sql(engine, source, $$"""
             create domain word as varchar(10) character set unicode_fss default 'x' not null check (value <> 'no');
-            create table t (id integer not null primary key, v varchar(10) character set unicode_fss not null constraint uq_v unique, c char(10) character set unicode_fss, d word, right_ varchar(10) character set unicode_fss, twice computed by (d || v));
+            create table t (id integer not null primary key, v varchar(10) character set unicode_fss not null constraint uq_v unique, c char(10) character set unicode_fss, d word, right_ varchar(10) character set unicode_fss, twice computed by (d || v), u varchar(5) character set utf8 default 'ab', mixed computed by (u || {{(target == "3.0" ? "'x'" : "v")}}));
             create table child (id integer not null primary key, v varchar(10) character set unicode_fss constraint fk_v references t (v) on update cascade);
+            create table more (id integer not null primary key, d word);
             create view w (v, louder) as select v, upper(v) from t;
             create index ix_c on t (c);
             insert into t (id, v, c, d, right_) values (1, _unicode_fss 'thirty letters, all of them ok', _unicode_fss 'twenty-eight letters, not 10', _unicode_fss 'eleven ñ ab', _unicode_fss 'ñññññ€€€€€');
             insert into t (id, v, c, d) values (2, _unicode_fss 'short', _unicode_fss 'short', _unicode_fss 'short');
             insert into child values (1, _unicode_fss 'thirty letters, all of them ok');
+            insert into more values (1, _unicode_fss 'fourteen chars');
             """, create: "default character set win1252");
 
         var result = await _folder.Upgrade(_folder.Options(source, target));
@@ -194,7 +197,7 @@ public sealed class CharsetTests : IDisposable
             await _folder.Sql(engine, source, """
                 alter table child drop constraint fk_v; alter table t drop constraint uq_v; commit;
                 alter table t alter v type varchar(30) character set unicode_fss; alter table t alter c type char(28) character set unicode_fss;
-                alter table child alter v type varchar(30) character set unicode_fss; alter domain word type varchar(11) character set unicode_fss;
+                alter table child alter v type varchar(30) character set unicode_fss; alter domain word type varchar(14) character set unicode_fss;
                 """);
             result = await _folder.Upgrade(_folder.Options(source, target));
             Assert.True(result.Verified, UpgradeTests.Describe(result));
@@ -203,8 +206,9 @@ public sealed class CharsetTests : IDisposable
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         Assert.DoesNotContain(result.Differences, difference => difference.Severity == Severity.Warning);
         Assert.Equal(target != "3.0", result.Problems.Any(problem => problem.Kind == ProblemKind.Automatic && problem.Items.Contains("T.C: ID = 1") && !problem.Items.Contains("T.RIGHT_: ID = 1")));
-        string[] queries = ["select v || '/' || d || '/' || right_ from t where id = 1", "select char_length(trim(c)) from t where id = 1", "select twice from t where id = 1", "select v || louder from w where v starting with 'thirty'", "select v from child", "select d from t where id = 2"];
+        string[] queries = ["select v || '/' || d || '/' || right_ from t where id = 1", "select char_length(trim(c)) from t where id = 1", "select twice from t where id = 1", "select mixed from t where id = 1", "select v || louder from w where v starting with 'thirty'", "select d from more", "select v from child", "select d from t where id = 2"];
         Assert.Equal(await _folder.Values(engine, source, queries), await _folder.Values(target, result.Output!.Path, queries));
+        Assert.Equal("0", await _folder.Value(target, result.Output.Path, "select count(*) from rdb$fields where rdb$character_set_id = 4 and rdb$character_length > 0 and rdb$field_length <> 4 * rdb$character_length and rdb$system_flag = 0"));
         // Keys, their indexes and rules are there again.
         await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql(target, result.Output.Path, "insert into child values (2, 'nobody');"));
         await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql(target, result.Output.Path, "insert into t (id, v, d) values (3, 'short', 'x');"));
@@ -259,9 +263,60 @@ public sealed class CharsetTests : IDisposable
         Assert.Equal([full, wide, "señor"], await _folder.Values(target, result.Output.Path, ["select trim(c) from t order by id"]));
     }
 
+    /// <summary>Firebird itself refuses such bytes in UTF8, but not in every version. Here ten letters in both columns turn out to be fifteen.</summary>
+    [Fact]
+    public async Task Repaired_text_that_outgrows_a_UTF8_column_is_named()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer not null primary key, f varchar(10) character set unicode_fss, u varchar(20) character set utf8); insert into t values (1, _utf8 'abcdeñññññ', _utf8 'abcdeñññññ');
+            create table other (id integer not null primary key, u varchar(10) character set utf8);
+            """, create: "");
+        ProblemTests.Patch(source, "abcde\u00F1\u00F1\u00F1\u00F1\u00F1"u8, "abcdeEspa\u00F1a, 16");
+        var options = _folder.Options(source) with { DataCharset = "WIN1252" };
+
+        var result = await _folder.Upgrade(options);
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal("abcdeEspaña, 16/abcdeEspaña, 16", await _folder.Value("5.0", result.Output!.Path, "select f || _utf8 '/' || u from t"));
+
+        await _folder.Sql("2.5", source, "insert into other values (1, _utf8 'vwxyzñññññ');");
+        ProblemTests.Patch(source, "vwxyz\u00F1\u00F1\u00F1\u00F1\u00F1"u8, "vwxyzEspa\u00F1a, 16");
+        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options with { Output = new Location(null, _folder.File("second.fdb")) }));
+        Assert.Contains("OTHER.U: vwxyzEspaña, 16", error.Message);
+        Assert.Contains("in the original", error.Advice);
+    }
+
+    /// <summary>A domain gives a column its character set, and the rows stay as they are. No version can read them then, and nothing is damaged.</summary>
+    [Theory]
+    [InlineData("2.5", "utf8"), InlineData("2.5", "unicode_fss"), InlineData("3.0", "utf8"), InlineData("3.0", "ascii"), InlineData("4.0", "utf8")]
+    public async Task Text_whose_column_got_another_character_set_is_not_called_damaged(string engine, string charset)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, $"""
+            create domain modern as varchar(10) character set {charset};
+            create table t (id integer not null primary key, v varchar(10), w varchar(10), ok varchar(10), b blob sub_type text);
+            create table fine (id integer not null primary key, v varchar(10)); insert into fine values (1, 'plain'); commit;
+            insert into t values (1, _win1252 x'45737061F161', 'x', 'plain', 'x'); insert into t values (2, 'plain', _win1252 x'F1616E64FA', null, null); commit;
+            alter table t alter v type modern; alter table t alter w type modern; alter table t alter ok type modern; alter table fine alter v type modern;
+            """, create: "");
+
+        var problem = Assert.Single((await _folder.Check(_folder.Options(source))).Problems, problem => problem.Kind == ProblemKind.Blocks);
+
+        Assert.Equal("T: V, W", Assert.Single(problem.Items));
+        Assert.DoesNotContain("damaged file", problem.Advice);
+        // What it says helps.
+        var statements = System.Text.RegularExpressions.Regex.Matches(problem.Advice, "(CREATE|ALTER) [^;]+;").Select(match => match.Value).ToList();
+        Assert.Equal(2, statements.Count);
+        await _folder.Sql(engine, source, $"{statements[0]} commit; {statements[1].Replace("ALTER C ", "ALTER V ")} {statements[1].Replace("ALTER C ", "ALTER W ")}");
+        var result = await _folder.Upgrade(_folder.Options(source));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal("1", await _folder.Value("5.0", result.Output!.Path, "select count(*) from t a join t b on b.id = 2 where a.id = 1 and cast(a.v as varchar(10) character set octets) = x'45737061F161' and cast(b.w as varchar(10) character set octets) = x'F1616E64FA'"));
+    }
+
     /// <summary>A key takes up to a quarter of a page.</summary>
     [Theory]
-    [InlineData(4096, 300, "create index ix on t (v);", 16384), InlineData(8192, 500, "create index ix on t (n, v);", 32768), InlineData(8192, 600, "create index ix on t computed by (upper(v));", 32768), InlineData(8192, 600, "", 8192)]
+    [InlineData(4096, 300, "create index ix on t (v);", 16384), InlineData(8192, 500, "create index ix on t (n, v);", 32768), InlineData(8192, 190, "create index ix on t (n, v);", 16384), InlineData(8192, 190, "create index ix on t (v);", 8192), InlineData(8192, 600, "create index ix on t computed by (upper(v));", 32768), InlineData(8192, 600, "", 8192)]
     public async Task A_longer_column_gets_pages_that_its_index_fits_in(int page, int letters, string index, int expected)
     {
         var source = _folder.File("source.fdb");

@@ -57,7 +57,7 @@ public sealed class StructureTests : IDisposable
         string[] queries = [$"select count(*) {rights}", $"""
             select cast(sum(mod(hash(trim(rdb$user) || '|' || trim(rdb$privilege) || '|' || coalesce(rdb$grant_option, 0) || '|' || trim(rdb$relation_name) || '|' || coalesce(trim(rdb$field_name), '')
                 || '|' || rdb$user_type || '|' || case when rdb$relation_name starting with 'SQL$' then 0 else rdb$object_type end || '|' || trim(rdb$grantor)), 1000000007)) as varchar(60)) {rights}
-            """, .. since4 ? ["select cast(hash(rdb$system_privileges) as varchar(40)) from rdb$roles where rdb$role_name = 'READER'"] : Array.Empty<string>()];
+            """, .. !since4 ? Array.Empty<string>() : ["select cast(hash(rdb$system_privileges) as varchar(40)) from rdb$roles where rdb$role_name = 'READER'"]];
         var before = await _folder.Values(engine, source, queries);
         Assert.InRange(int.Parse(before[0]), since3 ? 37 : 26, 60);
         Assert.Equal(before, await _folder.Values(target, result.Output!.Path, queries));
@@ -72,8 +72,10 @@ public sealed class StructureTests : IDisposable
         await _folder.Sql(engine, source, $"""
             create table t (id integer); insert into t values (1); comment on database is 'Contabilidad, año 2024';
             {(engine == "2.5" ? "" : "alter database set linger to 30;")}
+            {(engine == "4.0" ? "alter database include all to publication; alter database enable publication;" : "")}
             """, create: "page_size 16384 default character set win1252 collation win_ptbr");
-        foreach (var setting in new string[][] { ["-housekeeping", "1234"], ["-buffers", "777"], ["-write", "async"], ["-use", "full"] })
+        string[][] settings = [["-housekeeping", "1234"], ["-buffers", "777"], ["-write", "async"], ["-use", "full"], .. engine != "4.0" ? Array.Empty<string[]>() : [["-replica", "read_write"]]];
+        foreach (var setting in settings)
         {
             var set = await Tool.Run(new Engine(engine), "gfix", [.. setting, source], _folder.Path, "SYSDBA", null, null, TestFolder.Cancel);
             Assert.True(set.ExitCode == 0, string.Join('\n', set.Output));
@@ -84,10 +86,17 @@ public sealed class StructureTests : IDisposable
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         string[] queries = ["select mon$sweep_interval || ' ' || mon$page_buffers || ' ' || mon$forced_writes || ' ' || mon$reserve_space || ' ' || mon$page_size || ' ' || mon$sql_dialect from mon$database",
             "select trim(rdb$character_set_name) || cast(rdb$description as varchar(100)) from rdb$database",
-            "select trim(rdb$default_collate_name) from rdb$character_sets where rdb$character_set_name = 'WIN1252'", .. engine == "2.5" ? Array.Empty<string>() : ["select rdb$linger from rdb$database"]];
+            "select trim(rdb$default_collate_name) from rdb$character_sets where rdb$character_set_name = 'WIN1252'", .. engine == "2.5" ? Array.Empty<string>() : ["select rdb$linger from rdb$database"],
+            .. engine != "4.0" ? Array.Empty<string>() : ["select mon$replica_mode || ' ' || rdb$active_flag || ' ' || rdb$auto_enable from mon$database, rdb$publications"]];
         var before = await _folder.Values(engine, source, queries);
         Assert.Equal("1234 777 0 0 16384 3", before[0]);
         Assert.Equal(before, await _folder.Values("5.0", result.Output!.Path, queries));
+        if (engine != "4.0") return;
+
+        Assert.Equal("2 1 1", before[^1]);
+        await _folder.Sql("5.0", result.Output.Path, "alter database disable publication;");
+        var differences = await Verifier.Run(Location.Parse(source), result.Output, _folder.Options(source), _folder, TestFolder.Cancel);
+        Assert.Contains(differences, difference => difference.Severity == Severity.Error && difference.What.StartsWith("Replication"));
     }
 
     /// <summary>The connection of <see cref="TestFolder.Values"/> has no character set, and takes a statement byte by byte.</summary>
