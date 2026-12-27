@@ -203,13 +203,15 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     private async Task CheckKeys(CancellationToken cancel)
     {
-        var broken = await session.Source<List<BrokenKey>>(WorkerTask.BrokenKeys, cancel, request => request with { NameCharset = options.NameCharset, OnlyWrongText = session.CanRepair, Threads = Session.Readers });
+        const string index = "RDB$INDICES ";
+        var switchedOff = source.Objects.Where(row => row.Key.StartsWith(index, StringComparison.Ordinal) && row.Value.GetValueOrDefault("RDB$INDEX_INACTIVE", "0") != "0").Select(row => row.Key[index.Length..]).ToList();
+        var broken = await session.Source<List<BrokenKey>>(WorkerTask.BrokenKeys, cancel, request => request with { NameCharset = options.NameCharset, OnlyWrongText = session.CanRepair, Threads = Session.Readers, Lines = switchedOff });
         foreach (var key in broken)
         {
             var columns = string.Join(", ", key.Columns);
             if (key.Parent is null)
                 Add(ProblemKind.Blocks, $"{key.Table} has several rows with the same {columns}, which must be unique", key.Values,
-                    "The old Firebird let them in, usually through a damaged index. Correct or remove these rows in the original, then run this again.");
+                    (source.Tables.Any(table => table.Name == key.Table && key.Columns.Any(table.RepairedText.ContainsKey)) ? "They are only the same now that the character set is right. " : "The old Firebird let them in, usually through a damaged index. ") + "Correct or remove these rows in the original, then run this again.");
             else
                 Add(ProblemKind.Blocks, $"{key.Table} has rows whose {columns} does not exist in {key.Parent}", key.Values,
                     $"A foreign key forbids this. In the original, add what is missing to {key.Parent}, or correct these rows, then run this again.");

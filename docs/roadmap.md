@@ -412,6 +412,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       the names and the columns.
 - [x] **8.61 The way through the server is offered.** A file that is encrypted, or locked for `nbackup`, was refused with the
       advice to change that first. Its own server reads it as it is, and the message says how.
+- [x] **8.62 Texts that are the same once corrected.** Two programs typed the same name, one of them in the wrong character
+      set. Corrected, they broke a unique key, and that was only found at the end. It is found before the work starts now.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

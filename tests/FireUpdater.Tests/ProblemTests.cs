@@ -199,6 +199,43 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("COMMÒNTXY", await _folder.Value("5.0", result.Output.Path, "select cast(rdb$description as varchar(50) character set utf8) from rdb$relations where rdb$relation_name = 'T'"));
     }
 
+    /// <summary>The same name, typed by two programs. The old engine sees different bytes.</summary>
+    [Theory]
+    [InlineData("3.0"), InlineData("5.0")]
+    public async Task Texts_that_are_the_same_once_corrected_are_found_before_the_work_starts(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table k (code varchar(10) character set utf8 not null primary key); insert into k values ('ESPANAXY'); insert into k values ('ESPAÑAXY');", create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target) with { DataCharset = "WIN1252" });
+
+        Assert.Null(result.Output);
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal(("K has several rows with the same CODE, which must be unique", "CODE = ESPAÑAXY: 2 rows"), (problem.Title, Assert.Single(problem.Items)));
+        Assert.Contains("only the same now that the character set is right", problem.Advice);
+    }
+
+    /// <summary>Its owner may have done that because of these very rows.</summary>
+    [Fact]
+    public async Task A_unique_index_that_was_switched_off_is_no_obstacle_and_stays_off()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer not null primary key, code varchar(10) character set utf8, name varchar(20) character set utf8);
+            create unique index ux on t (code); create index ix on t (name); commit;
+            alter index ux inactive; commit;
+            insert into t values (1, 'same', 'ESPANAXY'); insert into t values (2, 'same', 'x');
+            """, create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["1", "UX"], await _folder.Values("5.0", result.Output!.Path,
+            ["select count(*) from rdb$indices where coalesce(rdb$index_inactive, 0) = 1", "select trim(rdb$index_name) from rdb$indices where coalesce(rdb$index_inactive, 0) = 1"]));
+    }
+
     /// <summary>A statement holds 64 KB, so these cannot be written into one.</summary>
     [Fact]
     public async Task Texts_of_many_pages_are_corrected()

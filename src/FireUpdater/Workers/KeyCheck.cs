@@ -17,8 +17,10 @@ internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progr
 {
     private const int Shown = 20;
 
+    /// <param name="IsWanted">The new database will have it. A correction of text switches indexes off until then.</param>
+    /// <param name="HasIndex">It can be used now.</param>
     /// <param name="Columns">Or the one expression of an index that is calculated.</param>
-    private sealed record Key(string Table, string? Parent, bool Unique, bool Active, bool IsCalculated, List<string> Columns)
+    private sealed record Key(string Table, string? Parent, bool Unique, bool IsWanted, bool HasIndex, bool IsCalculated, List<string> Columns)
     {
         public List<string> Selected => IsCalculated ? Columns : Columns.ConvertAll(Sql.Quote);
     }
@@ -36,19 +38,19 @@ internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progr
             while (rows.Read())
             {
                 if (!keys.TryGetValue(rows.RawName(0), out var key))
-                    keys[rows.RawName(0)] = key = new Key(rows.RawName(1), rows.IsNull(2) ? null : rows.RawName(2), rows.Number(3) == 1, rows.Number(4) == 0, rows.IsNull(5), []);
+                    keys[rows.RawName(0)] = key = new Key(rows.RawName(1), rows.IsNull(2) ? null : rows.RawName(2), rows.Number(3) == 1, !request.Lines.Contains(Display(rows.RawName(0))), rows.Number(4) == 0, rows.IsNull(5), []);
                 // Firebird 2.0 cannot make a VARCHAR of a blob.
                 key.Columns.Add(key.IsCalculated ? Encoding.Latin1.GetString(database.ReadBlob(rows.BlobId(6))) : rows.RawName(5));
             }
 
         var broken = new List<BrokenKey>();
-        Parallel.ForEach(keys.Values.Where(key => key.Active), new ParallelOptions { MaxDegreeOfParallelism = request.Threads }, Open, (key, _, database) =>
+        Parallel.ForEach(keys.Values.Where(key => key.IsWanted), new ParallelOptions { MaxDegreeOfParallelism = request.Threads }, Open, (key, _, database) =>
         {
             progress($"keys of {Display(key.Table)}", 0);
             try { if (key.Unique) Add(database, key, null, Duplicates(key)); }
             catch (FirebirdException) when (key.IsCalculated) { }
             // Without an active index on the other side this would read that whole table for every row.
-            if (key.Parent is { } name && keys.TryGetValue(name, out var parent) && parent.Active && HasOrphans(database, key, parent)) Add(database, key, parent, Orphans(key, parent));
+            if (key.Parent is { } name && keys.TryGetValue(name, out var parent) && parent.HasIndex && HasOrphans(database, key, parent)) Add(database, key, parent, Orphans(key, parent));
             return database;
         }, database => database.Dispose());
         return broken.OrderBy(key => key.Table, StringComparer.Ordinal).ThenBy(key => key.Parent, StringComparer.Ordinal).ThenBy(key => key.Columns[0], StringComparer.Ordinal).ToList();
