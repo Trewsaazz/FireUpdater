@@ -976,6 +976,23 @@ public sealed class ProblemTests : IDisposable
         Assert.False(HeaderPage.Read(result.Output.Path).ReadOnly);
     }
 
+    /// <summary>The same in the old Firebird: whoever reads that column there gets the error too.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("4.0")]
+    public async Task A_formula_that_fails_for_a_row_is_no_obstacle(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, "create table t (id integer not null primary key, part integer, share computed by (100 / part)); insert into t (id, part) values (1, 4); insert into t (id, part) values (2, 0);", create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var note = Assert.Single(result.Differences, difference => difference.What == "Computed columns of T");
+        Assert.Equal(Severity.Note, note.Severity);
+        Assert.Contains("could not be calculated before the upgrade either", note.Detail);
+        Assert.Equal("25", await _folder.Value("5.0", result.Output!.Path, "select share from t where id = 1"));
+    }
+
     [Fact]
     public async Task A_view_that_takes_for_ever_does_not_hold_up_the_upgrade()
     {

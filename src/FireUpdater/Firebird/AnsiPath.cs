@@ -17,8 +17,9 @@ internal static partial class AnsiPath
         catch (EncoderFallbackException) { return null; }
     }
 
+    /// <summary>Only a path on a server can fail here: files are copied to a folder with a usable name first.</summary>
     public static byte[] Encode(string path) => TryEncode(path) ??
-        throw new UserException($"Firebird cannot open a path with these characters: {path}", "Use --work with a folder whose name has only plain letters.");
+        throw new UserException($"This Windows cannot pass on these letters to a server: {path}", "Give the database an alias on the server, in its databases.conf (aliases.conf up to 2.5), and use SERVER:ALIAS.");
 
     public static byte[] EncodeLogin(string userOrPassword) => TryEncode(userOrPassword) ??
         throw new UserException("The user name or password has letters that this Windows cannot pass on to Firebird.", "Use another user, or a password with plain letters.");

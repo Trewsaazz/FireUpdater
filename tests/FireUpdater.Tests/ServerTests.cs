@@ -440,6 +440,14 @@ public sealed class ServerTests : IDisposable
         Assert.Empty(await Verifier.Run(output, output, options with { User = "SYSDBA", Password = PrivateServer.Password }, _folder, TestFolder.Cancel));
     }
 
+    [Fact]
+    public async Task A_path_on_a_server_with_letters_of_another_language_needs_an_alias()
+    {
+        var path = new[] { @"C:\Данные\x.fdb", @"C:\données ÿ\x.fdb" }.First(path => AnsiPath.TryEncode(path) is null);
+        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options("localhost/1:" + path) with { User = "SYSDBA", Password = "x" }));
+        Assert.Contains("alias", error.Advice);
+    }
+
     /// <summary>An older database, one of a newer server, or no database at all: the server cannot say that it is there.</summary>
     [Theory]
     [InlineData("Firebird-5.0", "5.0"), InlineData("Firebird-4.0", "4.0"), InlineData("Firebird-3.0", "3.0")]

@@ -106,6 +106,7 @@ public sealed class ProgramTests : IDisposable
     [InlineData("does not give out its passwords", "users", "localhost:x.fdb", "--keep-passwords")]
     [InlineData("There is no aliases.conf, databases.conf or firebird.conf", "settings", ".")]
     [InlineData("KLINGON is not a character set FireUpdater can convert from", "check", "a.fdb", "--text-charset", "KLINGON")]
+    [InlineData("There is no table or column NOTES.TXT", "check", "a.fdb", "--text-charset", "WIN1252;NOTES.TXT=DOS850")]
     [InlineData("KLINGON is not a character set FireUpdater can convert from", "upgrade", "a.fdb", "--names-charset", "KLINGON")]
     public async Task What_cannot_work_is_refused_at_once(string expected, params string[] arguments)
     {
