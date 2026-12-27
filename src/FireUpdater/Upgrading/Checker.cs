@@ -102,6 +102,14 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(options.Target.IsAtLeast(Engine.V40) ? ProblemKind.Blocks : ProblemKind.Attention, "Some text is not valid in the character set of its column", asian,
                 "Firebird 4.0 and later refuse these rows. Correct them in the original, then run this again.");
 
+        var accented = source.Tables.SelectMany(table => table.AccentedAscii.Select(column => $"{table.Name}.{column.Key}: {Words.Count(column.Value, "row")}")).ToList();
+        if (accented.Count > 0)
+            Add(session.CanRepair ? ProblemKind.Automatic : source.IsBefore30 ? ProblemKind.Blocks : ProblemKind.Attention, $"{Words.Count(accented.Count, "column in ASCII holds", "columns in ASCII hold")} accented letters", accented,
+                "Firebird 3.0 and later refuse such letters in ASCII. " + (session.CanRepair
+                    ? "In the new database, the columns that are in ASCII have no character set (NONE). Every byte stays, and programs read and write them as before. "
+                        + "Procedures and triggers that keep such a text in a variable or parameter in ASCII will refuse it: declare those with CHARACTER SET NONE."
+                    : source.IsBefore30 ? "Copy the database file from the server and upgrade the file: there FireUpdater can deal with it." : "They stay as they are, and nothing changes: they can be read, but not stored again."));
+
         var undeclared = source.Tables.SelectMany(table => table.UndeclaredText.Select(column => $"{table.Name}.{column.Key}: {Words.Count(column.Value, "row")}")).ToList();
         if (undeclared.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(undeclared.Count, "column holds", "columns hold")} accented letters without saying in which character set", undeclared,

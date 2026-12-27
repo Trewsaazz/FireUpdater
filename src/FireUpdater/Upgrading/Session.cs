@@ -157,6 +157,12 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     private static List<string> WithSplitLetters(Fingerprint source) =>
         source.Tables.Where(table => table.SplitLetters.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.SplitLetters.Keys])).ToList();
 
+    /// <summary>Lets the new Firebird take accented letters in columns that are in ASCII.</summary>
+    public async Task FreeAscii(Fingerprint source, CancellationToken cancel)
+    {
+        if (CanRepair && source.Tables.Any(table => table.AccentedAscii.Count > 0)) await Repair(WorkerTask.RepairAscii, [], cancel);
+    }
+
     private async Task Repair(WorkerTask task, List<string> lines, CancellationToken cancel)
     {
         HeaderPage.MakeCopyWritable(SourceRequest.Database, Header!.OdsMajor);

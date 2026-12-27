@@ -84,6 +84,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
 
             await session.JoinLetters(source, cancel);
+            await session.FreeAscii(source, cancel);
             try { await ConvertAndVerify(session, work, result, source, output, null, cancel); }
             catch when (output.IsServer)
             {
@@ -270,6 +271,8 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
                 result.Repairs.Add($"{Words.Count(source.RepairedNames, "name, comment or piece of code", "names, comments and pieces of code")} corrected from {_options.NameCharset}");
             var texts = source.Tables.Sum(table => table.RepairedText.Values.Sum());
             if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset!.Replace(";", ", ")}");
+            var freed = source.Tables.Sum(table => table.AccentedAscii.Count);
+            if (freed > 0 && session.CanRepair) result.Repairs.Add($"{Words.Count(freed, "column", "columns")} in ASCII with accented letters set to no character set");
             if (converted.HasInactiveIndexes)
             {
                 var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);

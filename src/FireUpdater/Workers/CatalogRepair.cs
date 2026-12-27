@@ -115,8 +115,11 @@ internal abstract class CatalogRepair(WorkerRequest request)
         return constraints;
     }
 
-    protected void PutBack(List<Constraint> constraints)
+    /// <param name="inactive">Leaves their indexes for the new Firebird to build.</param>
+    protected void PutBack(List<Constraint> constraints, bool inactive = false)
     {
+        if (inactive)
+            foreach (var (_, row) in constraints.SelectMany(constraint => constraint.Parts).Where(part => part.Table == "RDB$INDICES")) row.Values["RDB$INDEX_INACTIVE"] = "1";
         foreach (var kind in constraints.GroupBy(Order).OrderBy(kind => kind.Key))
         {
             using var database = Open();

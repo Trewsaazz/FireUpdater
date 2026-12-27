@@ -290,7 +290,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
 
     private sealed class RowHasher(Database database, TextCharsets? charsets, bool onlyWrong)
     {
-        private const int Octets = 1, UnicodeFss = 3, Utf8 = 4;
+        private const int Octets = 1, PlainAscii = 2, UnicodeFss = 3, Utf8 = 4;
         private readonly ArrayBufferWriter<byte> _row = new(4096);
         private readonly byte[] _segment = new byte[65535];
 
@@ -370,13 +370,16 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         private void WriteBlob(long id, Field field, Encoding? encoding, TableFingerprint result)
         {
             var isUnicode = field.IsText && field.Charset is UnicodeFss or Utf8;
+            var (isAscii, isAccented) = (field.IsText && field.Charset == PlainAscii, false);
             var check = new Utf8Check();
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var length = database.ReadBlob(id, _segment, piece =>
             {
                 hash.AppendData(piece.Span);
                 if (isUnicode) check.Add(piece.Span);
+                if (isAscii && !isAccented) isAccented = !Ascii.IsValid(piece.Span);
             });
+            if (isAccented) Count(result.AccentedAscii, field.Name);
             if (isUnicode && (!check.IsValid || encoding is not null && !onlyWrong))
             {
                 var text = Examine(database.ReadBlob(id), field, encoding, result);
@@ -422,7 +425,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 }
             }
             else if (!TextRepair.IsValidAsian(field.Charset, bytes)) CountRow(result, result.BrokenAsianText, field.Name);
-            else if (field.Charset == 0 && !Ascii.IsValid(bytes)) Count(result.UndeclaredText, field.Name);
+            else if (field.Charset is 0 or PlainAscii && !Ascii.IsValid(bytes)) Count(field.Charset == 0 ? result.UndeclaredText : result.AccentedAscii, field.Name);
             return bytes;
         }
 

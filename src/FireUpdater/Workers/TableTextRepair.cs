@@ -42,9 +42,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
             foreach (var trigger in triggers) Switch(database, "RDB$TRIGGERS", "RDB$TRIGGER_INACTIVE", trigger, 0);
             database.Commit();
         }
-        foreach (var (table, row) in keys.SelectMany(key => key.Parts))
-            if (table == "RDB$INDICES") row.Values["RDB$INDEX_INACTIVE"] = "1";
-        PutBack(keys);
+        PutBack(keys, inactive: true);
         return changed;
     }
 

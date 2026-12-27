@@ -76,6 +76,7 @@ internal static class Comparer
 
     private static void CompareObjects(Fingerprint source, Fingerprint target, IReadOnlyCollection<string> replacedFunctions, Action<Severity, string, string> add)
     {
+        var freed = 0;
         foreach (var name in replacedFunctions) add(Severity.Note, $"Function {name}", "was in an old external library and has been replaced");
 
         foreach (var (key, before) in source.Objects)
@@ -103,11 +104,13 @@ internal static class Comparer
                 }
                 else if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
                     add(Severity.Note, what, "sorts by the Unicode version of the new Firebird, which can order rare characters differently");
+                else if (old != now && column == "RDB$CHARACTER_SET_ID" && old == "2" && now is "" or "0" && source.Tables.Any(table => table.AccentedAscii.Count > 0)) freed++;
                 else if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
         }
 
-        var isBefore30 = source.EngineVersion.Contains("V2.", StringComparison.Ordinal);
+
+        if (freed > 0) add(Severity.Note, Words.Count(freed, "column or domain in ASCII", "columns and domains in ASCII"), "have no character set now, because there are accented letters in them");
         var newPermissions = 0;
         foreach (var key in target.Objects.Keys.Where(key => !source.Objects.ContainsKey(key)))
         {
@@ -124,8 +127,8 @@ internal static class Comparer
         // later versions one for character sets and collations. A restore grants it to everyone, who could use them before.
         bool IsNewKindOfPermission(SortedDictionary<string, string> permission) => permission.GetValueOrDefault("RDB$PRIVILEGE") switch
         {
-            "G" => isBefore30 || permission.GetValueOrDefault("RDB$OBJECT_TYPE") is "11" or "17",
-            "X" => isBefore30 && permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15",
+            "G" => source.IsBefore30 || permission.GetValueOrDefault("RDB$OBJECT_TYPE") is "11" or "17",
+            "X" => source.IsBefore30 && permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15",
             _ => false,
         };
 

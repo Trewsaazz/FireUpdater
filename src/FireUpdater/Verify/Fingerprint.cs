@@ -30,6 +30,8 @@ internal sealed class Fingerprint
     /// <summary>What people were allowed on system tables, without what every database allows. No restore keeps it.</summary>
     public SortedSet<string> SystemPermissions { get; set; } = new(StringComparer.Ordinal);
 
+    public bool IsBefore30 => EngineVersion.Contains("V2.", StringComparison.Ordinal);
+
     /// <summary>System table rows: "TABLE key" to column to value. Long values are hashed.</summary>
     public SortedDictionary<string, SortedDictionary<string, string>> Objects { get; set; } = new(StringComparer.Ordinal);
 
@@ -98,6 +100,12 @@ internal sealed class TableFingerprint
     /// <summary>Columns that hold more than ASCII, but do not say in which character set.</summary>
     public Dictionary<string, long> UndeclaredText { get; set; } = [];
 
+    /// <summary>
+    /// Columns in ASCII that hold more than that. Firebird 2.5 and older store any byte there. Since 3.0 a CHAR with such a
+    /// letter cannot be read, a blob cannot be restored, and nothing like it can be stored again. See <see cref="Workers.AsciiRepair"/>.
+    /// </summary>
+    public Dictionary<string, long> AccentedAscii { get; set; } = [];
+
     /// <summary>For the first three above: the primary keys of the first rows, by column.</summary>
     public Dictionary<string, List<string>> WrongRows { get; set; } = [];
 
@@ -122,7 +130,7 @@ internal sealed class TableFingerprint
         Hash = RowSum.Add(Hash, other.Hash);
         foreach (var (column, hash) in other.ColumnHashes ?? []) ColumnHashes![column] = RowSum.Add(ColumnHashes[column], hash);
         foreach (var (mine, others) in new[] { (ForbiddenNulls, other.ForbiddenNulls), (MalformedText, other.MalformedText), (BrokenAsianText, other.BrokenAsianText),
-            (UndeclaredText, other.UndeclaredText), (RepairedText, other.RepairedText), (CorrectText, other.CorrectText), (SplitLetters, other.SplitLetters) })
+            (UndeclaredText, other.UndeclaredText), (AccentedAscii, other.AccentedAscii), (RepairedText, other.RepairedText), (CorrectText, other.CorrectText), (SplitLetters, other.SplitLetters) })
             foreach (var (column, count) in others) mine[column] = mine.GetValueOrDefault(column) + count;
         foreach (var (column, rows) in other.WrongRows) WrongRows[column] = [.. WrongRows.GetValueOrDefault(column, []).Concat(rows).Take(MostWrongRows)];
         Samples = [.. Samples.Concat(other.Samples).GroupBy(sample => sample.Where).SelectMany(column => column.Take(MostSamples))];

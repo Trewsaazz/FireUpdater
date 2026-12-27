@@ -96,4 +96,74 @@ public sealed class CharsetTests : IDisposable
 
         static bool IsLetter(char letter) => letter is >= '\u3041' and <= '\u30FA' or >= '\u3400' and <= '\u9FFF' or >= '\uAC00' and <= '\uD7A3' or >= '\uF900' and <= '\uFAFF';
     }
+
+    /// <summary>
+    /// Old versions store any byte in ASCII. The new ones cannot read such a CHAR, restore such a blob, or store such a
+    /// text again, so these columns get no character set.
+    /// </summary>
+    [Theory]
+    [InlineData("3.0", 3, true), InlineData("4.0", 1, true), InlineData("5.0", 3, true), InlineData("5.0", 3, false)]
+    public async Task Accented_letters_in_ASCII_arrive_and_can_still_be_stored(string target, int dialect, bool isAccented)
+    {
+        string Bytes(string text) => $"_none x'{Convert.ToHexString(Encoding.Latin1.GetBytes(isAccented ? text : text.Replace('ñ', 'n')))}'";
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, $"""
+            create domain word as varchar(20) default 'x' check (value <> 'no');
+            create table t (id integer not null primary key, v varchar(20) unique, c char(10), b blob sub_type text, d word, both_ computed by (v || c), other varchar(5) character set win1252);
+            create table child (id integer not null primary key, v varchar(20) references t (v));
+            create view w (v, c) as select v, c || _none '!' from t;
+            create index ix_c on t (c, d);
+            create descending index ix_e on t computed by (upper(c));
+            set term ^;
+            create procedure p (a varchar(20)) returns (o varchar(20)) as begin o = a; suspend; end^
+            set term ;^
+            insert into t (id, v, c, b, d, other) values (1, {Bytes("niño")}, {Bytes("añ")}, {Bytes("blob ñ")}, {Bytes("ñ")}, 'plain');
+            insert into t (id, v, c, b, d) values (2, 'plain', null, '', 'x');
+            insert into child values (1, {Bytes("niño")});
+            """, create: "default character set ascii", dialect: dialect);
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(isAccented, result.Problems.Any(problem => problem is { Kind: ProblemKind.Automatic, Title: "4 columns in ASCII hold accented letters" or "5 columns in ASCII hold accented letters" }));
+        // The bytes, because no version turns these into another character set.
+        var columns = new[] { "v", "c", "b", "d", "both_", "v || c", "upper(v)" }.Select(value => $"select cast({value} as varchar(60) character set octets) from t where id = 1").Append("select cast(v || c as varchar(60) character set octets) from w where octet_length(v) = 4").ToList();
+        Assert.Equal(await _folder.Values("2.5", source, columns), await _folder.Values(target, result.Output!.Path, columns));
+        Assert.Equal(isAccented ? ["0", "0", "53"] : new[] { "2", "2", "53" }, await _folder.Values(target, result.Output.Path, new[] { "V", "D", "OTHER" }.Select(name => $"select cast(f.rdb$character_set_id as integer) from rdb$fields f join rdb$relation_fields r on r.rdb$field_source = f.rdb$field_name where r.rdb$relation_name = 'T' and r.rdb$field_name = '{name}'")));
+        if (!isAccented) return;
+
+        // What the program of the user does the next day.
+        await _folder.Sql(target, result.Output.Path, $"insert into t (id, v, c, b, d) values (3, {Bytes("ñandú")}, {Bytes("é")}, {Bytes("é")}, {Bytes("é")}); insert into child values (2, {Bytes("ñandú")});", dialect: dialect);
+        Assert.Equal("1", await _folder.Value(target, result.Output.Path, "select count(*) from t where v = (select v from child where id = 2)"));
+        var again = await Verifier.Run(Location.Parse(source), Location.Parse(result.Output.Path), new UpgradeOptions(Location.Parse(source), Engine.V50), _folder, TestFolder.Cancel);
+        Assert.Equal(["Table CHILD", "Table T"], again.Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).Order());
+    }
+
+    /// <summary>The engine itself lists them, so a new one is included without work.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    public async Task Every_collation_of_every_character_set_arrives(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, "", create: "page_size 16384");
+        // Values gives at most a hundred rows for each query.
+        var collations = await _folder.Values(engine, source, new[] { "< 20", "between 20 and 49", "> 49" }.Select(part => $"""
+            select trim(c.rdb$character_set_name) || ' collate ' || trim(l.rdb$collation_name) || iif(c.rdb$bytes_per_character = 1 and c.rdb$character_set_id not in (0, 2), ' ', '')
+            from rdb$collations l join rdb$character_sets c on c.rdb$character_set_id = l.rdb$character_set_id where c.rdb$character_set_id {part}
+            """));
+        Assert.True(collations.Count > 140, $"{collations.Count}");
+        // Sets of one byte a letter get all bytes, the others only those that are a letter alone.
+        await _folder.Sql(engine, source, "set term ^;\n" + string.Concat(collations.Select((collation, i) => $"""
+            create table t{i:000} (id integer not null primary key, v varchar(20) character set {collation}, f char(3) character set {collation})^ commit^
+            create index i{i:000} on t{i:000} (v)^ create descending index d{i:000} on t{i:000} (f, v)^ commit^
+            execute block as declare n integer = 33; begin while (n < {(collation.EndsWith(' ') ? 256 : 127)}) do begin insert into t{i:000} values (:n, 'a' || ascii_char(:n) || 'B ', ascii_char(:n)); n = n + 7; when any do n = n + 7; end end^ commit^
+
+            """)) + "set term ;^");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(collations.Count, result.Tables);
+        Assert.Empty(result.Problems);
+    }
 }
