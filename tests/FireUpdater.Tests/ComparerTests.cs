@@ -184,6 +184,64 @@ public sealed class ComparerTests : IDisposable
         Expect(Severity.Error, "Collation C", after => after.Objects["RDB$COLLATIONS C"]["RDB$SPECIFIC_ATTRIBUTES"] = "COLL-VERSION=153.88");
     }
 
+    /// <summary>What an upgrade changes itself is let through, and what only looks like it is not.</summary>
+    [Fact]
+    public void Only_the_expected_differences_pass()
+    {
+        const char s = ObjectReader.Separator;
+        static Dictionary<string, string> Row(params string[] pairs) => pairs.Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
+        static Fingerprint With(string version, params (string Key, Dictionary<string, string> Row)[] objects)
+        {
+            var all = new Fingerprint { Dialect = 3, Owner = "JOE", EngineVersion = version };
+            foreach (var (key, row) in objects)
+            {
+                all.Objects[key] = new(row, StringComparer.Ordinal);
+                all.ObjectColumns.UnionWith(row.Keys.Select(column => $"{key[..key.IndexOf(' ')]}.{column}"));
+            }
+            return all;
+        }
+        static bool Passes(Fingerprint before, Fingerprint after, params string[] replaced) => Comparer.Compare(before, after, replaced).All(difference => difference.Severity != Severity.Error);
+        const string old = "WI-V2.5.9", recent = "WI-V3.0.14";
+
+        // A new permission: only those that a restore gives, and only to whom it gives them.
+        static (string, Dictionary<string, string>) Permission(string user, string privilege, string type) =>
+            ($"RDB$USER_PRIVILEGES {user}{s}8{s}{privilege}{s}G{s}{type}{s}", Row($"RDB$USER={user}", $"RDB$PRIVILEGE={privilege}", $"RDB$OBJECT_TYPE={type}", "RDB$RELATION_NAME=G"));
+        foreach (var (version, user, privilege, type, passes) in new[]
+        {
+            (old, "PUBLIC", "G", "14", true), (old, "JOE", "G", "14", true), (old, "ANN", "G", "14", false), (old, "PUBLIC", "X", "15", true), (old, "ANN", "X", "15", false),
+            (old, "PUBLIC", "X", "5", false), (old, "PUBLIC", "S", "0", false), (recent, "PUBLIC", "G", "17", true), (recent, "PUBLIC", "G", "14", false), (recent, "PUBLIC", "X", "15", false),
+        })
+            Assert.True(passes == Passes(With(version), With("", Permission(user, privilege, type))), $"{version} {user} {privilege} {type}");
+
+        // A replaced function: its own rows, and nothing beside them.
+        var library = With(old, ("RDB$FUNCTIONS LPAD", Row("RDB$MODULE_NAME=ib_udf")), ("RDB$FUNCTION_ARGUMENTS LPAD" + s + "0", Row("RDB$FIELD_SOURCE=")));
+        (string, Dictionary<string, string>)[] built = [("RDB$FUNCTIONS LPAD", Row("RDB$MODULE_NAME=")), ("RDB$FUNCTION_ARGUMENTS LPAD" + s + "0", Row("RDB$FIELD_SOURCE=RDB$7")), ("RDB$FUNCTION_ARGUMENTS LPAD" + s + "1", Row("RDB$FIELD_SOURCE=RDB$8")), ("RDB$FIELDS RDB$7", Row("RDB$FIELD_TYPE=37")), ("RDB$FIELDS RDB$8", Row("RDB$FIELD_TYPE=8"))];
+        Assert.True(Passes(library, With("", built), "LPAD"));
+        Assert.False(Passes(library, With("", built)));
+        Assert.False(Passes(library, With("", built), "RPAD"));
+        Assert.False(Passes(library, With("", [.. built, ("RDB$FUNCTIONS OTHER", Row("RDB$MODULE_NAME="))]), "LPAD"));
+        Assert.False(Passes(library, With("", [.. built, ("RDB$FIELDS RDB$9", Row("RDB$FIELD_TYPE=8"))]), "LPAD"));
+
+        // Columns that are declared in another way: only where the text asks for it, and only so far.
+        static Fingerprint Column(string charset, string letters, string bytes, Action<TableFingerprint>? text = null)
+        {
+            var all = With(old, ("RDB$RELATION_FIELDS T" + s + "C", Row("RDB$FIELD_SOURCE=RDB$1")), ("RDB$FIELDS RDB$1", Row($"RDB$CHARACTER_SET_ID={charset}", $"RDB$CHARACTER_LENGTH={letters}", $"RDB$FIELD_LENGTH={bytes}")));
+            all.Tables.Add(new TableFingerprint { Name = "T", Rows = 1, Hash = "1" });
+            text?.Invoke(all.Tables[0]);
+            return all;
+        }
+        Assert.True(Passes(Column("2", "9", "9", text => text.AccentedAscii["C"] = 1), Column("0", "9", "9")));
+        Assert.False(Passes(Column("2", "9", "9"), Column("0", "9", "9")));
+        Assert.False(Passes(Column("2", "9", "9", text => text.AccentedAscii["C"] = 1), Column("4", "9", "9")));
+        Assert.False(Passes(Column("53", "9", "9", text => text.AccentedAscii["C"] = 1), Column("0", "9", "9")));
+        Assert.True(Passes(Column("3", "9", "27", text => text.Longest["C"] = 12), Column("3", "12", "36")));
+        Assert.True(Passes(Column("4", "9", "36", text => text.Longest["C"] = 12), Column("4", "12", "48")));
+        Assert.False(Passes(Column("3", "9", "27"), Column("3", "12", "36")));
+        Assert.False(Passes(Column("3", "9", "27", text => text.Longest["C"] = 12), Column("3", "13", "39")));
+        Assert.False(Passes(Column("3", "9", "27", text => text.Longest["C"] = 12), Column("3", "12", "48")));
+        Assert.False(Passes(Column("3", "9", "27", text => text.Longest["D"] = 12), Column("3", "12", "36")));
+    }
+
     /// <summary>No SQL can write an array, so the file is changed.</summary>
     [Fact]
     public async Task One_letter_in_an_array_counts()

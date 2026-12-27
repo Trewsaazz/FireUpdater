@@ -422,4 +422,33 @@ public sealed class ProgramTests : IDisposable
     [Theory]
     [InlineData("\"C:\\my data\\x.fdb\""), InlineData("& 'C:\\my data\\x.fdb'"), InlineData(" C:\\my data\\x.fdb ")]
     public void A_dragged_file_is_understood(string text) => Assert.Equal(@"C:\my data\x.fdb", GuidedScreen.Clean(text));
+
+    /// <summary>Scripts read it. Something may be added here, but nothing changed or taken away.</summary>
+    [Fact]
+    public void The_json_report_keeps_its_form()
+    {
+        var problems = Enum.GetValues<ProblemKind>().Select(kind => new Problem(kind, "title", ["item"], "advice") { Question = kind == ProblemKind.NeedsAnswer ? new CharsetQuestion(false, "WIN1252", [new MalformedText("T.C", [0xF1], true)]) : null }).ToList();
+        var result = new UpgradeResult
+        {
+            Source = Location.Parse("C:\\a.fdb"), Target = "5.0", Output = Location.Parse("C:\\a.fb50.fdb"), Verified = true, SourceVersion = "2.5", Problems = problems, Repairs = ["repair"],
+            Differences = [new Difference(Severity.Error, "what", "detail"), new Difference(Severity.Warning, "what", "detail"), new Difference(Severity.Note, "what", "detail")], TableRows = [new TableRows("T", 1, true)],
+        };
+
+        var report = JsonSerializer.SerializeToElement(Reporting.Report.Content(result), Reporting.Report.Json);
+
+        Assert.Equal("""
+            differences.detail:String, differences.severity:String, differences.what:String, estimatedSecondsLeft:Number, output:String, problems.advice:String, problems.items:String, problems.kind:String, problems.question.option:String,
+            problems.question.previews.WIN1252:String, problems.question.suggestion:String, problems.question:Null, problems.title:String, repairs:String, rows:Number, seconds:Number, source:String, sourceVersion:String, started:String,
+            tableRows.identical:True, tableRows.name:String, tableRows.rows:Number, tables:Number, target:String, verified:True
+            """.ReplaceLineEndings(" "), string.Join(", ", Paths(report, "").Where(path => !path.Contains(".previews.") || path.Contains("WIN1252")).Distinct().Order(StringComparer.Ordinal)));
+        Assert.Equal(["blocks", "needsAnswer", "automatic", "attention"], report.GetProperty("problems").EnumerateArray().Select(problem => problem.GetProperty("kind").GetString()));
+        Assert.Equal(["error", "warning", "note"], report.GetProperty("differences").EnumerateArray().Select(difference => difference.GetProperty("severity").GetString()));
+
+        static IEnumerable<string> Paths(JsonElement element, string path) => element.ValueKind switch
+        {
+            JsonValueKind.Object => element.EnumerateObject().SelectMany(property => Paths(property.Value, path == "" ? property.Name : $"{path}.{property.Name}")),
+            JsonValueKind.Array => element.EnumerateArray().SelectMany(item => Paths(item, path)),
+            _ => [$"{path}:{element.ValueKind}"],
+        };
+    }
 }

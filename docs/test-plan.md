@@ -169,7 +169,7 @@ be found.
       error. Written as a loop, so that a new Firebird column is included without work
 - [x] The smallest change in every type of section 2, in the first, a middle and the last row
 - [x] Two values swapped between rows, two rows swapped between tables, one row twice and another missing
-- [ ] Each difference that `Comparer` lets pass, next to a real one that looks like it
+- [x] Each difference that `Comparer` lets pass, next to a real one that looks like it
 - [x] A comment that is only `0`
 - [x] The settings around the data, and one letter in an array
 - [ ] Mistakes put into our own code, in `Verify/`, `HeaderPage` and the repairs. Each one that no test notices is a missing
@@ -259,7 +259,7 @@ be found.
 - [ ] Without Unicode, without colour, and with a screen reader
 - [x] Every command and option in the user guide exists, and every command is in the guide
 - [ ] Every message of the program appears in a test, and says what happened, where, and what to do
-- [ ] The JSON report keeps its form between versions, because scripts read it
+- [x] The JSON report keeps its form between versions, because scripts read it
 
 ## 14. Windows
 

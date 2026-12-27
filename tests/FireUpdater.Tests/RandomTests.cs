@@ -119,7 +119,11 @@ public sealed class RandomTests
         File.Copy(result.Output!.Path, folder.File("fires.fdb"));
         await Gbak(folder, target, "-b", "-g", "fires.fdb", "fires.fbk");
         await Gbak(folder, target, "-b", "-g", "plain.fdb", "plain2.fbk");
-        Assert.Equal(await Backup(folder.File("plain2.fbk"), "plain.fdb"), await Backup(folder.File("fires.fbk"), "fires.fdb"));
+        var (plain, fires) = (await Backup(folder.File("plain2.fbk"), "plain.fdb"), await Backup(folder.File("fires.fbk"), "fires.fdb"));
+        if (plain.AsSpan().SequenceEqual(fires)) return;
+        var at = plain.AsSpan().CommonPrefixLength(fires);
+        string Around(byte[] bytes) => string.Concat(Encoding.Latin1.GetString(bytes[Math.Max(0, at - 300)..Math.Min(bytes.Length, at + 100)]).Select(letter => letter is >= ' ' and <= '~' ? letter : '.'));
+        Assert.Fail($"to {target}: the backups of {plain.Length} and {fires.Length} bytes differ from byte {at}:\n{Around(plain)}\n{Around(fires)}");
     }
 
     private static async Task Gbak(TestFolder folder, Engine engine, params string[] arguments)
@@ -128,8 +132,8 @@ public sealed class RandomTests
         Assert.True(result.ExitCode == 0, $"gbak of {engine}: {string.Join("\n", result.Output)}");
     }
 
-    /// <summary>The sum of a backup file without the name of the database and the time, which are in its first part.</summary>
-    private static async Task<string> Backup(string file, string name)
+    /// <summary>A backup file without the name of the database and the time, which are in its first part.</summary>
+    private static async Task<byte[]> Backup(string file, string name)
     {
         var bytes = await File.ReadAllBytesAsync(file, TestFolder.Cancel);
         var start = Encoding.Latin1.GetString(bytes, 0, 1024);
@@ -137,7 +141,7 @@ public sealed class RandomTests
         var time = start.IndexOf(name, StringComparison.OrdinalIgnoreCase) + name.Length + 2;
         Assert.True(start[time - 1] == 24, "This is not how a backup starts.");
         start = start.Remove(time, 24).Replace(name, "", StringComparison.OrdinalIgnoreCase);
-        return $"{bytes.Length} bytes, {Convert.ToHexString(SHA256.HashData([.. Encoding.Latin1.GetBytes(start), .. bytes[1024..]]))}";
+        return [.. Encoding.Latin1.GetBytes(start), .. bytes[1024..]];
     }
 
     private static async Task<string> Dump(TestFolder folder, string engine, string file, RandomDatabase database)

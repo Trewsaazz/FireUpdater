@@ -106,30 +106,32 @@ internal static class Comparer
                 }
                 else if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
                     add(Severity.Note, what, "sorts by the Unicode version of the new Firebird, which can order rare characters differently");
-                else if (old != now && column == "RDB$CHARACTER_SET_ID" && old == "2" && now is "" or "0" && source.Tables.Any(table => table.AccentedAscii.Count > 0)) freed++;
+                else if (old != now && table == "RDB$FIELDS" && column == "RDB$CHARACTER_SET_ID" && old == "2" && now is "" or "0" && source.Tables.Any(table => table.AccentedAscii.Count > 0)) freed++;
                 else if (old != now && table == "RDB$FIELDS" && needed.TryGetValue(name, out var length) && now == (column switch { "RDB$CHARACTER_LENGTH" => $"{length.Letters}", "RDB$FIELD_LENGTH" => $"{length.Bytes}", _ => null })) widened.Add(name);
                 else if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
         }
 
-
         if (widened.Count > 0) add(Severity.Note, Words.Count(widened.Count, "column or domain", "columns and domains"), "are as long as the longest text in them now, which was longer than declared");
         if (freed > 0) add(Severity.Note, Words.Count(freed, "column or domain in ASCII", "columns and domains in ASCII"), "have no character set now, because there are accented letters in them");
         var newPermissions = 0;
+        var parameterTypes = new Lazy<HashSet<string>>(() => target.Objects.Where(row => row.Key.StartsWith("RDB$FUNCTION_ARGUMENTS ", StringComparison.Ordinal) && IsReplacedFunction("RDB$FUNCTION_ARGUMENTS", Split(row.Key).Name))
+            .Select(row => row.Value.GetValueOrDefault("RDB$FIELD_SOURCE", "")).ToHashSet(StringComparer.Ordinal));
         foreach (var key in target.Objects.Keys.Where(key => !source.Objects.ContainsKey(key)))
         {
             var (table, name) = Split(key);
             if (table == "RDB$USER_PRIVILEGES" && IsNewKindOfPermission(target.Objects[key])) newPermissions++;
             // The built-in versions of old functions come with their own parameter types and one helper function.
-            else if (replacedFunctions.Count > 0 && (table is "RDB$FUNCTIONS" or "RDB$FUNCTION_ARGUMENTS" || (table == "RDB$FIELDS" && name.StartsWith("RDB$", StringComparison.Ordinal)))) { }
-            else if (replacedFunctions.Count > 0 && table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME") == "BOOLEANISLEAPYEAR") { }
+            else if (IsReplacedFunction(table, name) || (table == "RDB$FIELDS" && parameterTypes.Value.Contains(name))) { }
+            else if (table == "RDB$USER_PRIVILEGES" && target.Objects[key].GetValueOrDefault("RDB$OBJECT_TYPE") == "15" && replacedFunctions.Contains(target.Objects[key].GetValueOrDefault("RDB$RELATION_NAME", ""))) { }
             else add(Severity.Error, $"{ObjectReader.Describe(table)} {name.Replace(ObjectReader.Separator, '.')}", "was not in the source");
         }
         if (newPermissions > 0) add(Severity.Note, "Permissions", $"were added in {newPermissions:N0} places that needed none before Firebird 3.0");
 
         // Firebird 3.0 brought permission to use a domain, exception or generator and to run an external function, and
-        // later versions one for character sets and collations. A restore grants it to everyone, who could use them before.
-        bool IsNewKindOfPermission(SortedDictionary<string, string> permission) => permission.GetValueOrDefault("RDB$PRIVILEGE") switch
+        // later versions one for character sets and collations. A restore grants it to the owner and to everyone, who could
+        // use them before.
+        bool IsNewKindOfPermission(SortedDictionary<string, string> permission) => permission.GetValueOrDefault("RDB$USER") is { } user && (user == "PUBLIC" || user == target.Owner) && permission.GetValueOrDefault("RDB$PRIVILEGE") switch
         {
             "G" => source.IsBefore30 || permission.GetValueOrDefault("RDB$OBJECT_TYPE") is "11" or "17",
             "X" => source.IsBefore30 && permission.GetValueOrDefault("RDB$OBJECT_TYPE") == "15",
