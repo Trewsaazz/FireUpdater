@@ -72,11 +72,14 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     /// A virus scanner, or the engine of a process that has just ended, can hold a file for a moment. Matches
     /// Firebird's own words only, because Windows adds its part in the user's language. In brackets follows what failed:
     /// open, create, or force write, for which the engine opens a file once more. When it can only read the file by then, it
-    /// speaks of a permission. The last one is about memory that all Firebird programs of a computer share, when one starts it
-    /// up while another is just ending.
+    /// speaks of a permission.
     /// </summary>
     public static bool IsBusyFile(string message) =>
-        message.Contains("\"CreateFile (", StringComparison.Ordinal) || message.Contains(NoWriting, StringComparison.Ordinal) || message.Contains("by another engine instance in another Windows session", StringComparison.Ordinal);
+        message.Contains("\"CreateFile (", StringComparison.Ordinal) || message.Contains(NoWriting, StringComparison.Ordinal) || message.Contains("by another engine instance in another Windows session", StringComparison.Ordinal) || IsBusyMemory(message);
+
+    /// <summary>The memory that all Firebird programs of a computer share, when one starts it up while another is just ending. Servers have it too.</summary>
+    public static bool IsBusyMemory(string message) =>
+        message.Contains("Shared memory area is probably already created", StringComparison.Ordinal) || message.Contains("sh_mem_length_mapped is 0", StringComparison.Ordinal);
 
     public const int BusyRetries = 40, BusyPause = 250;
 
@@ -138,8 +141,9 @@ internal sealed unsafe class Database : IDisposable
                     Thread.Sleep(FirebirdException.LostPause);
                     continue;
                 }
-                // A file that does not exist gives the same message, and waiting does not help.
-                if (attempt == FirebirdException.BusyRetries || !FirebirdException.IsBusyFile(error.Message) || !File.Exists(name)) throw error;
+                // A file that does not exist gives the message of a busy one, and waiting does not help.
+                var isBusy = FirebirdException.IsBusyMemory(error.Message) || FirebirdException.IsBusyFile(error.Message) && File.Exists(name);
+                if (attempt == FirebirdException.BusyRetries || !isBusy) throw error;
                 Thread.Sleep(FirebirdException.BusyPause);
             }
         }

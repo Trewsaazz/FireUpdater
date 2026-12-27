@@ -202,6 +202,7 @@ public sealed class InterruptionTests : IDisposable
         // Both are over in a moment.
         Assert.True(FirebirdException.IsBusyFile("Database is probably already opened by another engine instance in another Windows session"));
         Assert.True(FirebirdException.IsBusyFile("Shared memory area is probably already created by another engine instance in another Windows session"));
+        Assert.True(FirebirdException.IsBusyMemory("operating system directive shmem_data->sh_mem_length_mapped is 0 failed\nThe operation completed successfully."));
         Assert.Null(FirebirdException.Unanswered("gbak: ERROR:table T is not defined"));
     }
 

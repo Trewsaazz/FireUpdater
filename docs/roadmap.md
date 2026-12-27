@@ -420,6 +420,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       tried once more now, which is safe, because nothing has happened on that connection yet.
 - [x] **8.65 A `gbak` that something ends.** When only the restoring one was ended during the check, the database got the
       blame: "refuses the structure of this database". It says now that the engine stopped, and to run this again.
+- [x] **8.66 Shared memory of a Classic server.** When one process of it starts while another is just ending, Firebird can
+      answer "sh_mem_length_mapped is 0 failed. The operation completed successfully." It is tried again now, as for a file.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 
