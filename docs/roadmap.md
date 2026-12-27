@@ -418,6 +418,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       accented names changed the text too, and the upgrade stopped with "invalid request BLR".
 - [x] **8.64 A connection that is lost while it is made.** One bad moment of a network ended an upgrade of hours. It is
       tried once more now, which is safe, because nothing has happened on that connection yet.
+- [x] **8.65 A `gbak` that something ends.** When only the restoring one was ended during the check, the database got the
+      blame: "refuses the structure of this database". It says now that the engine stopped, and to run this again.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

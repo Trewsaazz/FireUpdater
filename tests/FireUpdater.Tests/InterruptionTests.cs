@@ -34,12 +34,17 @@ public sealed class InterruptionTests : IDisposable
         var source = _folder.Fixture("fb21-employee");
         var before = TestFolder.Hash(source);
 
-        await Upgrade(source, (process, name) =>
+        // On a busy computer the run can be done before it is killed.
+        for (var isDone = true; isDone;)
         {
-            if (name != step) return;
-            Thread.Sleep(150); // into the step
-            process.Kill();
-        });
+            foreach (var finished in Directory.EnumerateFiles(_folder.Path, "*.fb50.*")) File.Delete(finished);
+            isDone = (await Upgrade(source, (process, name) =>
+            {
+                if (name != step) return;
+                Thread.Sleep(150); // into the step
+                process.Kill();
+            })).Code == ExitCodes.Done;
+        }
 
         Assert.DoesNotContain(_folder.Contents, name => name.Contains(".fb50", StringComparison.Ordinal));
         Assert.Equal(before, TestFolder.Hash(source));
@@ -81,7 +86,8 @@ public sealed class InterruptionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Read", "fireupdater"), InlineData("Check", "gbak"), InlineData("Convert", "gbak"), InlineData("Verify", "fireupdater")]
+    [InlineData("Read", "fireupdater.exe"), InlineData("Check", "2.5/gbak.exe"), InlineData("Check", "5.0/gbak.exe")]
+    [InlineData("Convert", "2.5/gbak.exe"), InlineData("Convert", "5.0/gbak.exe"), InlineData("Verify", "fireupdater.exe")]
     public async Task An_engine_that_is_killed_is_reported_and_leaves_nothing(string step, string program)
     {
         var source = _folder.Fixture("fb21-employee");
@@ -95,7 +101,7 @@ public sealed class InterruptionTests : IDisposable
             run = await Upgrade(source, (process, name) =>
             {
                 for (var wait = Stopwatch.StartNew(); name == step && !killed && wait.ElapsedMilliseconds < 1000;)
-                    foreach (var child in Process.GetProcessesByName(program).Where(child => ParentOf(child) == process.Id))
+                    foreach (var child in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(program)).Where(child => ParentOf(child) == process.Id && FileOf(child).EndsWith(program, StringComparison.OrdinalIgnoreCase)))
                     {
                         child.Kill();
                         killed = true;
@@ -108,6 +114,12 @@ public sealed class InterruptionTests : IDisposable
         Assert.Equal(ExitCodes.Failed, code);
         Assert.False(string.IsNullOrEmpty(lines[^1].GetProperty("error").GetString()));
         Assert.Equal(["fb21-employee.fdb"], _folder.Contents);
+    }
+
+    private static string FileOf(Process process)
+    {
+        try { return process.MainModule?.FileName.Replace('\\', '/') ?? ""; }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { return ""; } // it has just started or ended
     }
 
     /// <summary>Some checks use several connections at once, where .NET wraps the error of one in another.</summary>
@@ -140,11 +152,18 @@ public sealed class InterruptionTests : IDisposable
             execute block as declare i integer = 0; begin while (i < 1000) do begin i = i + 1;
                 insert into t values ({round * 1000} + :i, 'row ' || :i, rpad('', 900, 'x')); update t set name = 'changed', note = 'short' where id = :i; end end^
             commit^
+            {(round == 0 ? "shell echo done>first.txt^" : "")}
 
             """));
         await File.WriteAllTextAsync(_folder.File("work.sql"), $"set term ^;\n{work}", TestFolder.Cancel);
-        using (var end = new CancellationTokenSource(2500))
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Tool.Run(new Engine(engine), "isql", ["-q", "-i", "work.sql", source], _folder.Path, "SYSDBA", null, null, end.Token));
+        using (var end = new CancellationTokenSource())
+        {
+            var writing = Tool.Run(new Engine(engine), "isql", ["-q", "-i", "work.sql", source], _folder.Path, "SYSDBA", null, null, end.Token);
+            while (!File.Exists(_folder.File("first.txt")) && !writing.IsCompleted) await Task.Delay(50, TestFolder.Cancel);
+            await Task.Delay(1000, TestFolder.Cancel); // into one of the next
+            await end.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writing);
+        }
 
         var result = await _folder.Upgrade(_folder.Options(source));
 

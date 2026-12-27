@@ -350,8 +350,12 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
                 follow(line);
             }),
             work.Folder, (from, to) => LegacyFunctions.CallBuiltIns(from, to, adapted), cancel, beforeRetry: () => { if (!isServer) File.Delete(work.File(database)); });
+        // By itself gbak ends with 0, 1 or 2. Any other end says nothing about the database.
+        if (written is { ExitCode: < 0 or > 2 }) throw WorkerProcess.Stopped(SourceEngine.Version, written.ExitCode);
+
         if (written is { ExitCode: not 0 })
             throw new UserException("Firebird could not back up the database.", string.Join(Environment.NewLine, [.. written.Problems.Take(20), .. written.Problems.Any(FirebirdException.TellsDamage) ? [FirebirdException.DamageAdvice] : Array.Empty<string>()]));
+        if (restored.ExitCode is < 0 or > 2) throw WorkerProcess.Stopped(options.Target.Version, restored.ExitCode);
         // 2 means that the data is in, but an index could not be built.
         return new ConvertResult(restored.ExitCode is 0 or 2, restored.ExitCode == 2, restored.Problems.Take(50).ToList());
     }

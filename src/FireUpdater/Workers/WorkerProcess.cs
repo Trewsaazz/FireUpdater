@@ -56,12 +56,13 @@ internal static class WorkerProcess
             throw error.IsDamage ? new UserException($"The database file is damaged: {error.Message}", FirebirdException.DamageAdvice) : error;
         }
         if (done) return result!;
-        var stopped = $"The Firebird {request.Engine} engine stopped unexpectedly (exit code {process.ExitCode}).";
+        var stopped = Stopped(request.Engine, process.ExitCode);
         // Only .NET ends with this code, so the mistake is in this program. With any other, Firebird's own code crashed or something ended it.
-        throw process.ExitCode == unchecked((int)0xE0434352)
-            ? new UserException(stopped, ErrorLog.Write($"{request.Task}\n{await errors}"))
-            : new UserException(stopped, $"Something may have ended it, or the memory ran out: run this again. If it stops at the same place, the file is probably damaged. {FirebirdException.DamageAdvice}");
+        throw process.ExitCode == unchecked((int)0xE0434352) ? new UserException(stopped.Message, ErrorLog.Write($"{request.Task}\n{await errors}")) : stopped;
     }
+
+    public static UserException Stopped(string engine, int exitCode) => new($"The Firebird {engine} engine stopped unexpectedly (exit code {exitCode}).",
+        $"Something may have ended it, or the memory ran out: run this again. If it stops at the same place, the file is probably damaged. {FirebirdException.DamageAdvice}");
     /// <summary>Null for a line that a crash cut off, or that Firebird's own code printed. Without a result, the run fails anyway.</summary>
     internal static WorkerMessage? Read(string line)
     {
