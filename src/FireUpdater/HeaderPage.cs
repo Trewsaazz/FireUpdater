@@ -64,7 +64,7 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
             throw new UserException($"{Path.GetFileName(path)} is older than Firebird 1.0 (on-disk structure {major}).",
                 "Back it up with its own gbak, and give the backup to FireUpdater.");
         if (major > 13)
-            throw new UserException($"{Path.GetFileName(path)} was made by a Firebird newer than 5.0 (on-disk structure {major}).");
+            throw new UserException($"{Path.GetFileName(path)} was made by a Firebird newer than 5.0 (on-disk structure {major}).", "Look for a newer FireUpdater.");
 
         var flags = At(FlagsOffset);
         if ((flags & ActiveShadow) != 0)

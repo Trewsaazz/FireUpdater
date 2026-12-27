@@ -13,7 +13,7 @@ internal sealed record BackupFile(string Path, int Format)
         <= 9 => Engine.V25,
         10 => Engine.V30,
         11 => Engine.V40,
-        _ => throw new UserException($"{System.IO.Path.GetFileName(Path)} was made by a Firebird newer than 5.0 (backup format {Format})."),
+        _ => throw new UserException($"{System.IO.Path.GetFileName(Path)} was made by a Firebird newer than 5.0 (backup format {Format}).", "Look for a newer FireUpdater."),
     };
 
     /// <summary>Null when the file is something else.</summary>

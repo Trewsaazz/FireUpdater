@@ -91,6 +91,18 @@ public sealed class ProgramTests : IDisposable
     [InlineData("cannot be the name", "upgrade", "a.fdb", "--out", "nul")]
     [InlineData("There is no file", "verify", "a.fdb", "none.fdb")]
     [InlineData("is a file", "upgrade", ".", "--out", "a.fdb")]
+    [InlineData("already exists", "upgrade", "a.fdb", "--out", "a.fdb")]
+    [InlineData("Create it first", "upgrade", "a.fdb", "--out", "none\\b.fdb")]
+    [InlineData("Create it first", "upgrade", "a.fdb", "--work", "none")]
+    [InlineData("\"2.5\" is not a version FireUpdater can upgrade to", "upgrade", "a.fdb", "--to", "2.5")]
+    [InlineData("\"6.0\" is not a version FireUpdater can upgrade to", "check", "a.fdb", "--to", "6.0")]
+    [InlineData("No database was given", "check", "")]
+    [InlineData("already exists", "support", "a.fdb", "--out", "a.fdb")]
+    [InlineData("A support file is about one database", "support", ".")]
+    [InlineData("a.fdb has no user accounts", "users", "a.fdb")]
+    [InlineData("already exists", "users", "a.fdb", "--out", "a.fdb")]
+    [InlineData("does not give out its passwords", "users", "localhost:x.fdb", "--keep-passwords")]
+    [InlineData("There is no aliases.conf, databases.conf or firebird.conf", "settings", ".")]
     public async Task What_cannot_work_is_refused_at_once(string expected, params string[] arguments)
     {
         _folder.Fixture("fb20-clean", "a.fdb");
@@ -101,6 +113,17 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains(expected, output);
         Assert.DoesNotContain("tables", output);
         Assert.Equal(["a.fdb"], _folder.Contents);
+    }
+
+    [Fact]
+    public async Task A_folder_without_databases_is_said_to_be_one()
+    {
+        await File.WriteAllTextAsync(_folder.File("notes.txt"), "nothing", TestFolder.Cancel);
+
+        var (code, output) = await Run("upgrade", ".");
+
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("There are no databases in .", output);
     }
 
     [Fact]
@@ -203,17 +226,17 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Theory]
-    [InlineData(42, 0x0400, "nbackup"), InlineData(42, 0x0001, "shadow"), InlineData(18, 0x0002, "newer or older")]
+    [InlineData(42, 0x0400, "nbackup"), InlineData(42, 0x0001, "shadow"), InlineData(18, 9, "older than Firebird 1.0"), InlineData(18, 14, "newer than 5.0")]
     public void Files_that_cannot_be_copied_safely_are_refused(int offset, int bits, string why)
     {
         var file = _folder.Fixture("fb20-clean");
         var bytes = File.ReadAllBytes(file);
-        if (offset == 18) (bytes[18], bytes[19]) = (9, 0x80);
+        if (offset == 18) (bytes[18], bytes[19]) = ((byte)bits, 0x80);
         else { bytes[offset] |= (byte)bits; bytes[offset + 1] |= (byte)(bits >> 8); }
         File.WriteAllBytes(file, bytes);
 
         var error = Assert.Throws<UserException>(() => HeaderPage.Read(file));
-        Assert.Contains(why == "newer or older" ? "older than Firebird 1.0" : why, error.Message);
+        Assert.Contains(why, error.Message);
     }
 
     [Fact]

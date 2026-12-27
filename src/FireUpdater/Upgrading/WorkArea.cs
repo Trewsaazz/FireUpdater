@@ -12,7 +12,7 @@ internal sealed partial class WorkArea : IDisposable
     /// <param name="forFirebird">False for a folder in which no Firebird program works.</param>
     public WorkArea(string parent, bool forFirebird = true)
     {
-        if (!Directory.Exists(parent)) throw new UserException($"There is no folder {parent}.");
+        if (!Directory.Exists(parent)) throw new UserException($"There is no folder {parent}.", "Create it first, or choose another one with --work.");
         if (forFirebird && !IsUsable(parent))
             throw new UserException($"Firebird cannot work in {parent}.", "Use --work with a folder on a disk of this computer, with a short name and plain letters.");
         var folder = new DirectoryInfo(Path.Combine(parent, $"fireupdater-{Guid.NewGuid():N}"[..20]));

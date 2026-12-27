@@ -23,7 +23,7 @@ internal sealed record Engine(string Version)
         '2' => V25,
         '3' => V30,
         '4' or '5' => V50,
-        _ => throw new UserException($"Firebird {version} databases are not supported.", "FireUpdater reads Firebird 2.0 to 5.0."),
+        _ => throw new UserException($"Firebird {version} databases are not supported.", "FireUpdater reads Firebird 1.5 to 5.0. Look for a newer FireUpdater when the database is newer."),
     };
 
     /// <summary>The exact release that is shipped, such as "5.0.5".</summary>
