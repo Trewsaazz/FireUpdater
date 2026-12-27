@@ -58,6 +58,8 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 What is compared: every row, generators and the counters of identity columns, and every column that a system table has in
 both versions, compiled code included. A restore copies compiled code byte for byte, and `LegacyFunctions` turns its own
 changes back before comparing. What belongs to the engine is told by its system flag, not by its name.
+Computed columns are calculated and compared. On a server that could change the original, because raising a generator is
+never undone: `SideEffects` finds the columns and CHECK rules that can do it, and those do not run there.
 Between two files the views are opened and compared too, each for at most ten seconds. A difference there is a remark
 and not an error, since nothing in a view is stored. A view can run code, so the result is marked read-only until the
 comparison is over.

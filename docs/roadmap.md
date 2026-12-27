@@ -329,6 +329,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       read whole to check it. It is checked in pieces now. *Seen*
 - [x] **8.30 Dates outside the years 1 to 9999,** which 1.x and 2.0 stored, were called a damaged file. Now the columns
       are named, with the number of rows and a statement that finds them. *Seen*
+- [x] **8.31 Reading a server could raise a generator of the original.** A computed column or a CHECK with `GEN_ID`, by
+      itself or in a procedure or function, was calculated to compare it, and raising a generator is never undone. Such
+      code is found first now and does not run on a server. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

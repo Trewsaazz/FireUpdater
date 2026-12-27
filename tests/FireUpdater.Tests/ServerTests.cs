@@ -52,6 +52,51 @@ public sealed class ServerTests : IDisposable
         Assert.True(result.ExitCode == 0, string.Join("\n", result.Output));
     }
 
+    /// <summary>Raising a generator is never undone, not even by a transaction that may only read.</summary>
+    [Theory]
+    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]
+    public async Task Nothing_raises_a_generator_of_the_server(string kit)
+    {
+        using var server = new PrivateServer(kit);
+        var version = kit[9..12];
+        var engine = version == "2.0" ? "2.5" : version;
+        var sql = $$"""
+            create generator g; set generator g to 5; create generator h; commit;
+            set term ^;
+            create procedure next_one returns (x integer) as begin x = gen_id(h, 1); suspend; end^
+            {{(version[0] >= '3' ? "create function next_two returns integer as begin return gen_id(h, 1); end^ create function next_three returns integer as begin return next_two(); end^ create function plain returns integer as begin return 3; end^" : "")}}
+            set term ;^
+            create domain low as integer check (value < 100 + gen_id(h, 1));
+            create domain high as integer check (value < 100 + (select x from next_one));
+            create table counted (id integer not null primary key, a low, c high, b integer check (b < 100 + gen_id(h, 1)), twice computed by (id * 2), n computed by (gen_id(g, 1)){{(version == "2.0" ? "" : ", m computed by ((select x from next_one))")}}{{(version[0] >= '3' ? ", o computed by (next_three())" : "")}}, p computed by (n + 1));
+            create table other (id integer not null primary key, q computed by ((select sum(p) from counted)));
+            create table harmless (id integer not null primary key, twice computed by (id * {{(version[0] >= '3' ? "plain()" : "3")}}));
+            commit;
+            insert into counted (id, a, b, c) values (1, 1, 1, 1); insert into counted (id, a, b, c) values (2, 2, 2, 2); insert into other (id) values (1); insert into harmless (id) values (4);
+            commit;
+            set generator h to 0;
+            """;
+        if (version == "2.0")
+        {
+            File.Copy(_folder.Fixture("fb20-clean"), server.PathOf("sales.fdb"));
+            await RunOn(server, "sales.fdb", sql);
+        }
+        else
+        {
+            await _folder.Sql(engine, _folder.File("source.fdb"), sql, create: "");
+            File.Copy(_folder.File("source.fdb"), server.PathOf("sales.fdb"));
+        }
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["Computed columns of COUNTED", "Computed columns of OTHER"], result.Differences.Where(difference => difference.What.StartsWith("Computed")).Select(difference => difference.What));
+        const string counters = "select gen_id(g, 0) || '/' || gen_id(h, 0) from rdb$database";
+        Assert.Equal("5/0", await _folder.Value("5.0", _folder.File("sales.fb50.fdb"), counters));
+        File.Copy(server.PathOf("sales.fdb"), _folder.File("after.fdb"));
+        Assert.Equal("5/0", await _folder.Value(engine, _folder.File("after.fdb"), counters));
+    }
+
     /// <summary>gbak would write the shadow again where the original has it, and give the database to the login.</summary>
     [Fact]
     public async Task The_shadow_is_left_alone_and_a_new_owner_is_said()

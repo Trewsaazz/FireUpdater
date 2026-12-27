@@ -55,27 +55,29 @@ internal sealed partial class RuleCheck(WorkerRequest request, Action<string, lo
     private static List<Rule> ReadRules(Database database)
     {
         var rules = new List<Rule>();
+        var effects = new SideEffects(database);
         // Each CHECK of a table is kept as two triggers with the same text: before insert (1) and before update.
         Read("""
-            select c.rdb$relation_name, t.rdb$trigger_source from rdb$relation_constraints c
+            select c.rdb$relation_name, t.rdb$trigger_source, t.rdb$trigger_name from rdb$relation_constraints c
             join rdb$check_constraints k on k.rdb$constraint_name = c.rdb$constraint_name
             join rdb$triggers t on t.rdb$trigger_name = k.rdb$trigger_name
             where c.rdb$constraint_type = 'CHECK' and t.rdb$trigger_type = 1 and t.rdb$trigger_source is not null
-            """, 1, (rows, text) => new Rule(rows.RawName(0), text, text));
+            """, 1, rows => effects.InTrigger(rows.RawName(2)), (rows, text) => new Rule(rows.RawName(0), text, text));
         Read("""
-            select rf.rdb$relation_name, rf.rdb$field_name, f.rdb$validation_source from rdb$relation_fields rf
+            select rf.rdb$relation_name, rf.rdb$field_name, f.rdb$validation_source, f.rdb$field_name from rdb$relation_fields rf
             join rdb$fields f on f.rdb$field_name = rf.rdb$field_source
             join rdb$relations r on r.rdb$relation_name = rf.rdb$relation_name
             where coalesce(r.rdb$system_flag, 0) = 0 and r.rdb$view_blr is null and r.rdb$external_file is null
                 and f.rdb$validation_source is not null and f.rdb$computed_blr is null and coalesce(f.rdb$dimensions, 0) = 0
-            """, 2, (rows, text) => new Rule(rows.RawName(0), $"{text} of {rows.RawName(1)}", ValueWord().Replace(text, match =>
+            """, 2, rows => effects.InDomain(rows.RawName(3)), (rows, text) => new Rule(rows.RawName(0), $"{text} of {rows.RawName(1)}", ValueWord().Replace(text, match =>
                 match.Value.Equals("value", StringComparison.OrdinalIgnoreCase) ? Sql.Name(rows.RawName(1), database.Dialect) : match.Value)));
         return rules;
 
-        void Read(string sql, int source, Func<Database.Statement, string, Rule> make)
+        void Read(string sql, int source, Func<Database.Statement, bool> canChange, Func<Database.Statement, string, Rule> make)
         {
             using var rows = database.Query(sql);
-            while (rows.Read()) rules.Add(make(rows, CheckWord().Replace(Encoding.Latin1.GetString(database.ReadBlob(rows.BlobId(source))).Trim(), "")));
+            while (rows.Read())
+                if (!canChange(rows)) rules.Add(make(rows, CheckWord().Replace(Encoding.Latin1.GetString(database.ReadBlob(rows.BlobId(source))).Trim(), "")));
         }
     }
 

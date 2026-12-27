@@ -228,7 +228,7 @@ be found.
 - [ ] By alias, IPv6, name and another port. Behind a firewall, and with a server that does not answer
 - [ ] A connection that breaks in each step, and one that is slow
 - [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup
-- [ ] A computed column that raises a generator does not change the source
+- [x] A computed column or a rule that raises a generator does not change the source
 - [ ] An encrypted database read through its server
 
 ## 12. Users

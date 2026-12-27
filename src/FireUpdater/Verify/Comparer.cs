@@ -55,6 +55,8 @@ internal static class Comparer
         {
             if (!remaining.Remove(before.Name, out var after)) add(severity, $"{kind} {before.Name}", "is missing");
             else if (before.Error == FingerprintReader.TooSlow || after.Error == FingerprintReader.TooSlow) add(Severity.Note, $"{kind} {before.Name}", "was not compared, because it takes too long to open");
+            else if (before.Error == FingerprintReader.CanChange || after.Error == FingerprintReader.CanChange)
+                add(Severity.Note, $"{kind} {before.Name}", "were not compared, because calculating them can raise a generator, and a database on a server must not change by being read");
             else if (before.Error is not null) add(Severity.Note, $"{kind} {before.Name}", $"could not be calculated before the upgrade either: {before.Error}");
             else if (after.Error is not null) add(severity, $"{kind} {before.Name}", $"cannot be calculated: {after.Error}");
             else if (before.Rows != after.Rows) add(severity, $"{kind} {before.Name}", $"has {after.Rows:N0} rows instead of {before.Rows:N0}");

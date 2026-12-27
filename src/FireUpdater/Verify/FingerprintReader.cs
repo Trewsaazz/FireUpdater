@@ -131,6 +131,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         var queue = new Queue<Table>(Share(first, tables).Concat(views));
         var isView = views.ToHashSet();
         var viewTime = new Stopwatch();
+        var effects = new SideEffects(first);
         var failures = new List<Exception>();
 
         void Work(Database database)
@@ -152,11 +153,9 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 var stored = table.Fields.Where(field => !field.Computed).ToList();
                 var computed = table.Fields.Where(field => field.Computed).ToList();
                 if (stored.Count > 0 && !TryReadTable(database, hasher, table, stored)) continue;
-                if (computed.Count > 0) Store(_result.Computed, ReadComputed(hasher, table, computed));
+                if (computed.Count > 0) Store(_result.Computed, effects.InColumnsOf(table.Raw) ? new TableFingerprint { Name = table.Name, Error = CanChange } : ReadComputed(hasher, table, computed));
             }
         }
-
-
 
         var threads = Enumerable.Range(1, Math.Max(0, request.Threads - 1)).Select(_ => new Thread(() =>
         {
@@ -226,6 +225,9 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
 
     /// <summary>The error of a view that was given up, which says nothing against the view.</summary>
     public const string TooSlow = "takes too long";
+
+    /// <summary>The same for computed columns that were not read, see <see cref="SideEffects"/>.</summary>
+    public const string CanChange = "can change the database";
 
     /// <summary>A view can take hours, or fail for lack of a library. Neither is lost data.</summary>
     private TableFingerprint ReadView(Database database, RowHasher hasher, Table view)
