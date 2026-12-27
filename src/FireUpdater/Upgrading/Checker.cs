@@ -14,10 +14,13 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         }
         // The engine cannot read a table whose own name is wrong, and that is no damage.
         var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key)).ToDictionary();
+        var forbidden = damaged.Where(table => FirebirdException.IsForbidden(table.Value)).ToDictionary();
+        foreach (var table in forbidden.Keys) damaged.Remove(table);
+        if (forbidden.Count > 0) Add(ProblemKind.Blocks, $"{Words.Count(forbidden.Count, "table")} cannot be read with this login", Unreadable(forbidden), FirebirdException.RightsAdvice);
         if (damaged.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
             Add(ProblemKind.Blocks, UnreadableTitle(damaged.Count), Unreadable(damaged), !session.CanRepair && source.RepairedNames > 0 && damaged.Values.All(reason => reason.Contains("Malformed string", StringComparison.Ordinal))
                     ? "The names of these tables, or of their columns, were stored in another character set, and this server cannot read such tables. Copy the database file from the server and upgrade the file: there FireUpdater corrects the names first."
-                    : "All other tables can be read. If the login has no permission for these, use the owner or SYSDBA. Otherwise the file is damaged. " + FirebirdException.DamageAdvice);
+                    : "All other tables can be read. The file is damaged. " + FirebirdException.DamageAdvice);
         if (source.ImpossibleDates.Count > 0)
             Add(ProblemKind.Blocks, $"{Words.Count(source.ImpossibleDates.Count, "table has", "tables have")} dates outside the years 1 to 9999", source.ImpossibleDates.Select(table => $"{table.Key}: {table.Value}").ToList(),
                 "Old versions stored such dates. Newer ones refuse to read them, and their gbak does too. Correct or empty them in the original, then run this again. This finds them: "

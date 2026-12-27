@@ -228,7 +228,7 @@ be found.
 - [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
 - [x] A password with letters outside Western Europe (8.17)
 - [ ] Every combination of login method and encryption
-- [ ] Without SYSDBA: as owner, with RDB$ADMIN, and with too few rights
+- [x] Without SYSDBA: as owner, and with too few rights. With RDB$ADMIN alone it is refused with the same advice, by hand
 - [ ] By alias, IPv6, name and another port. Behind a firewall, and with a server that does not answer
 - [ ] A connection that breaks in each step, and one that is slow
 - [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup

@@ -153,6 +153,45 @@ public sealed class ServerTests : IDisposable
         Assert.Empty(await Verifier.Run(there, there, new UpgradeOptions(there, Engine.V50) { User = "READER", Password = "reader" }, _folder, TestFolder.Cancel));
     }
 
+    /// <summary>The owner is enough. Anybody else is told whom to ask, and not that the database is damaged.</summary>
+    [Theory]
+    [InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0")]
+    public async Task The_owner_can_upgrade_and_a_stranger_is_told_who_can(string kit)
+    {
+        var isOld = kit == "Firebird-2.5.9";
+        var plugin = isOld ? "" : " using plugin Srp";
+        var users = $"create user JOE password 'joe'{plugin};\ncreate user ANN password 'ann'{plugin};\ncommit;\n";
+        using var server = new PrivateServer(kit, isOld ? "" : users + "grant create database to user JOE;\ncommit;\n");
+        // The 2.5 server has no other way in than through a database.
+        if (isOld) await Isql($"create database '{server.Host}:{server.PathOf("any.fdb")}' user 'SYSDBA' password '{PrivateServer.Password}';\n{users}");
+        var there = $"{server.Host}:{server.PathOf("sales.fdb")}";
+        await Isql($"create database '{there}' user 'JOE' password 'joe' page_size 8192;\ncreate table t (id integer); create table secret (id integer); create generator g; insert into secret values (1); grant select on t to public;\ncommit;\n");
+        UpgradeOptions As(string user) => From(server, "sales.fdb") with { User = user, Password = user.ToLowerInvariant(), Output = new Location(null, _folder.File("sales.fb50.fdb")) };
+
+        if (isOld)
+        {
+            var result = await _folder.Upgrade(As("ANN"));
+            var problem = Assert.Single(result.Problems);
+            Assert.Equal(("1 table cannot be read with this login", ProblemKind.Blocks, "SECRET"), (problem.Title, problem.Kind, Assert.Single(problem.Items).Split(':')[0]));
+            Assert.Contains("the login that owns the database, or SYSDBA", problem.Advice);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(As("ANN")));
+            Assert.StartsWith("This login has too few rights: no permission for", error.Message);
+            Assert.Contains("the login that owns the database, or SYSDBA", error.Advice);
+        }
+        Assert.False(File.Exists(_folder.File("sales.fb50.fdb")));
+        var own = await _folder.Upgrade(As("JOE"));
+        Assert.True(own.Verified, UpgradeTests.Describe(own));
+
+        async Task Isql(string sql)
+        {
+            await File.WriteAllTextAsync(_folder.File("script.sql"), sql, TestFolder.Cancel);
+            server.RunHere(isOld ? "bin/isql.exe" : "isql.exe", "-q", "-bail", "-i", _folder.File("script.sql"));
+        }
+    }
+
     private async Task<string> NewDatabase()
     {
         var file = _folder.File("source.fdb");

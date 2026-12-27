@@ -25,6 +25,10 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     public const string DamageAdvice = "Only a person can decide what to do about a damaged file, because a repair can lose rows: go back to an older backup, or repair a copy with the old Firebird's gfix -validate -full and gfix -mend, "
         + "and compare what is left.";
 
+    public static bool IsForbidden(string message) => message.Contains("no permission for ", StringComparison.Ordinal);
+
+    public const string RightsAdvice = "Use the login that owns the database, or SYSDBA: --user, and --to-user for the new server.";
+
     /// <summary>
     /// A virus scanner, or the engine of a process that has just ended, can hold a file for a moment. Matches
     /// Firebird's own words only, because Windows adds its part in the user's language.

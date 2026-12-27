@@ -52,6 +52,7 @@ internal static class WorkerProcess
         {
             if (FirebirdException.Unanswered(failure.Error!) is { } unanswered) throw unanswered;
             var error = new FirebirdException(failure.Error!, failure.Code);
+            if (FirebirdException.IsForbidden(error.Message)) throw new UserException($"This login has too few rights: {error.Message}", FirebirdException.RightsAdvice);
             throw error.IsDamage ? new UserException($"The database file is damaged: {error.Message}", FirebirdException.DamageAdvice) : error;
         }
         if (done) return result!;

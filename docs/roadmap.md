@@ -349,6 +349,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       from 2.0 also grows when it is corrected, and stopped the upgrade when its column was full. *Seen*
 - [x] **8.37 One name with an account for each login method.** With `--keep-passwords` only the newer account was written,
       so programs that sign in the old way were locked out, and nothing said so. Both are written now. *Seen*
+- [x] **8.38 A login with too few rights is told so.** From a 3.0 server it was a bare message of Firebird about a generator,
+      and from 2.5 the advice spoke of a damaged file. Both say now which login can do it. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.
