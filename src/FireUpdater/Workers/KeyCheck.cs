@@ -29,15 +29,16 @@ internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progr
         var keys = new Dictionary<string, Key>(StringComparer.Ordinal);
         using (var database = Open())
         using (var rows = database.Query("""
-            select i.rdb$index_name, i.rdb$relation_name, i.rdb$foreign_key, coalesce(i.rdb$unique_flag, 0), coalesce(i.rdb$index_inactive, 0), s.rdb$field_name, cast(i.rdb$expression_source as varchar(8000))
+            select i.rdb$index_name, i.rdb$relation_name, i.rdb$foreign_key, coalesce(i.rdb$unique_flag, 0), coalesce(i.rdb$index_inactive, 0), s.rdb$field_name, i.rdb$expression_source
             from rdb$indices i left join rdb$index_segments s on s.rdb$index_name = i.rdb$index_name
-            where coalesce(i.rdb$system_flag, 0) = 0 and (s.rdb$field_name is not null or i.rdb$expression_source is not null and char_length(i.rdb$expression_source) <= 8000) order by i.rdb$index_name, s.rdb$field_position
+            where coalesce(i.rdb$system_flag, 0) = 0 and (s.rdb$field_name is not null or i.rdb$expression_source is not null) order by i.rdb$index_name, s.rdb$field_position
             """))
             while (rows.Read())
             {
                 if (!keys.TryGetValue(rows.RawName(0), out var key))
                     keys[rows.RawName(0)] = key = new Key(rows.RawName(1), rows.IsNull(2) ? null : rows.RawName(2), rows.Number(3) == 1, rows.Number(4) == 0, rows.IsNull(5), []);
-                key.Columns.Add(rows.RawName(key.IsCalculated ? 6 : 5));
+                // Firebird 2.0 cannot make a VARCHAR of a blob.
+                key.Columns.Add(key.IsCalculated ? Encoding.Latin1.GetString(database.ReadBlob(rows.BlobId(6))) : rows.RawName(5));
             }
 
         var broken = new List<BrokenKey>();

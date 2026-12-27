@@ -208,7 +208,7 @@ public sealed class ServerTests : IDisposable
 
     /// <summary>Nothing can be corrected in the database of a server, so every step has to live with such text.</summary>
     [Theory]
-    [InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9")]
+    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9")]
     public async Task Code_with_accents_from_another_character_set_is_no_obstacle_on_a_server(string kit)
     {
         using var server = new PrivateServer(kit);
