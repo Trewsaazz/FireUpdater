@@ -13,10 +13,13 @@ public sealed class ProgramTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
+    private readonly Dictionary<string, string> _environment = [];
+
     private async Task<(int Code, string Output)> Run(params string[] arguments)
     {
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "fireupdater.exe"), arguments)
             { WorkingDirectory = _folder.Path, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, StandardOutputEncoding = System.Text.Encoding.UTF8, CreateNoWindow = true };
+        foreach (var (name, value) in _environment) info.Environment[name] = value;
         info.Environment["GITHUB_ACTIONS"] = "true"; // makes Spectre write colours into files unless the program prevents it
         using var process = Process.Start(info)!;
         process.StandardInput.Close();
@@ -149,6 +152,54 @@ public sealed class ProgramTests : IDisposable
 
         var error = Assert.Throws<UserException>(() => HeaderPage.Read(file));
         Assert.Contains(why == "newer or older" ? "older than Firebird 1.0" : why, error.Message);
+    }
+
+    [Fact]
+    public async Task A_password_is_in_no_command_line_and_in_no_file()
+    {
+        const string password = "Xq7-only-here";
+        using var server = new PrivateServer("Firebird-5.0", $"create user KEEPER password '{password}' using plugin Srp grant admin role;\ncommit;\n");
+        _environment["FIREUPDATER_PASSWORD"] = _environment["FIREUPDATER_TO_PASSWORD"] = password;
+        // Everything that is ever written goes to the folder of this test.
+        _environment["TEMP"] = _environment["TMP"] = Directory.CreateDirectory(_folder.File("temp")).FullName;
+        var there = $"{server.Host}:{server.PathOf("sales.fdb")}";
+        _folder.Fixture("fb20-udf");
+        await _folder.Sql("4.0", server.PathOf("older.fdb"), "create table t (id integer);", create: "");
+
+        using var watched = new CommandLines();
+        List<(int Code, string Output)> runs =
+        [
+            await Run("upgrade", "fb20-udf.fdb", "--out", there, "--to-user", "KEEPER", "--json"),
+            await Run("verify", there, there, "--user", "KEEPER", "--to-user", "KEEPER"),
+            await Run("test", there, "--user", "KEEPER"),
+            await Run("users", there, "--user", "KEEPER"),
+            await Run("support", there, "--user", "KEEPER", "--to", "5.0"),
+            await Run("upgrade", "fb20-udf.fdb", "--to", "4.0", "--out", $"{there}2", "--to-user", "KEEPER"), // the wrong version
+        ];
+        var lines = watched.End();
+
+        Assert.Equal([ExitCodes.Done, ExitCodes.Done], runs.Take(2).Select(run => run.Code));
+        Assert.Equal(ExitCodes.Failed, runs[^1].Code);
+        Assert.Contains(lines, line => line.Contains("gbak", StringComparison.Ordinal) && line.Contains("sales.fdb", StringComparison.Ordinal)); // it does see them
+        Assert.DoesNotContain(lines, line => line.Contains(password, StringComparison.Ordinal));
+        Assert.All(runs, run => Assert.DoesNotContain(password, run.Output));
+        foreach (var file in Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories))
+            Assert.False((await File.ReadAllBytesAsync(file, TestFolder.Cancel)).AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(password)) >= 0, file);
+    }
+
+    /// <summary>An older Firebird on the same computer leaves such variables, and they change what a Firebird program does.</summary>
+    [Theory]
+    [InlineData("fb20-udf"), InlineData("fb15-old"), InlineData("fb21-employee")]
+    public async Task Settings_for_another_Firebird_do_not_matter(string fixture)
+    {
+        _folder.Fixture(fixture);
+        foreach (var name in new[] { "FIREBIRD", "FIREBIRD_LOCK", "FIREBIRD_MSG", "FIREBIRD_TMP", "INTERBASE" }) _environment[name] = @"C:\nowhere";
+        foreach (var name in new[] { "ISC_USER", "ISC_PASSWORD", "ISC_PATH", "ISC_CP", "FB_EXPECTED_DB" }) _environment[name] = "nothing";
+
+        var (code, output) = await Run("upgrade", fixture + ".fdb", "--names-charset", "WIN1252", "--text-charset", "WIN1252");
+
+        Assert.True(code == ExitCodes.Done, output);
+        Assert.Contains("identical", output);
     }
 
     /// <summary>A command in the guide that does not exist is worse than none, and one that is not there cannot be found.</summary>

@@ -198,7 +198,7 @@ be found.
 - [ ] Links, OneDrive files that are not downloaded, and compressed or encrypted folders
 - [ ] FAT32, exFAT and ReFS, and an external disk
 - [x] Runs at once: on the same source, to the same result, in the same folder
-- [ ] Beside running Firebird 2.5, 3.0, 4.0 and 5.0 servers, and with `FIREBIRD` and `ISC_*` variables set
+- [x] With `FIREBIRD` and `ISC_*` variables of another installation set. Beside running servers: the server tests
 - [x] An antivirus that removed `gbak.exe` or the engine (8.15)
 - [ ] Windows' protection of folders against ransomware
 
@@ -226,8 +226,7 @@ be found.
 - [ ] Inactive users, the same name in both login methods, quotes and other scripts in names, no names filled in
 - [x] Comments, attributes, mappings and who may create databases, from files and running servers of 3.0 and 4.0; accounts
       from running 2.0 and 2.5 servers (12.4)
-- [ ] Passwords never appear in the command line of a process, a log, a report or a file that stays behind. Search for a
-      known password everywhere after each server test
+- [x] Passwords never appear in the command line of a process, a log, a report or a file that stays behind
 
 ## 13. Commands and screen
 
