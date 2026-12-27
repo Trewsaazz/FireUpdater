@@ -95,6 +95,8 @@ internal sealed class UpgradeCommand : AsyncCommand<UpgradeSettings>
         var view = Runner.View(settings.Json);
         try
         {
+            if (settings.ToUser is not null && (settings.Out is null || !Location.Parse(settings.Out).IsServer))
+                throw new UserException("--to-user is for a result on a server.", "Say where with --out SERVER:PATH, or leave --to-user out.");
             var options = settings.ToOptions();
             if (Directory.Exists(settings.Source)) return await FolderRun.Run([settings.Source], settings.Out, options, checkOnly: false, view, cancel);
             if (settings.Out is not null)

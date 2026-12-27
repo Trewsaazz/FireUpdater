@@ -91,6 +91,8 @@ public sealed class ProgramTests : IDisposable
     [InlineData("cannot be the name", "upgrade", "a.fdb", "--out", "nul")]
     [InlineData("There is no file", "verify", "a.fdb", "none.fdb")]
     [InlineData("is a file", "upgrade", ".", "--out", "a.fdb")]
+    [InlineData("go to a folder, not to a server", "upgrade", ".", "--out", "localhost:C:\\new")]
+    [InlineData("--to-user is for a result on a server", "upgrade", "a.fdb", "--to-user", "JOE")]
     [InlineData("already exists", "upgrade", "a.fdb", "--out", "a.fdb")]
     [InlineData("Create it first", "upgrade", "a.fdb", "--out", "none\\b.fdb")]
     [InlineData("Create it first", "upgrade", "a.fdb", "--work", "none")]

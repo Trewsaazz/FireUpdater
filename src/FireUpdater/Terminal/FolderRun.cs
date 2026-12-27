@@ -38,6 +38,8 @@ internal static partial class FolderRun
     public static async Task<int> Run(string[] sources, string? output, UpgradeOptions options, bool checkOnly, IProgressView view, CancellationToken cancel,
         Func<CharsetQuestion, string?>? ask = null, Func<int, TimeSpan, bool>? confirm = null)
     {
+        if (output is not null && Location.Parse(output).IsServer)
+            throw new UserException("The databases of a folder go to a folder, not to a server.", "Give a folder with --out and copy the results to the server, or upgrade them one by one with --out SERVER:PATH.");
         if (File.Exists(output)) throw new UserException($"{output} is a file.", "Give a folder for the results with --out.");
         var suffix = $".fb{options.Target.Version.Replace(".", "")}";
         var isJson = view is JsonView;
