@@ -135,4 +135,54 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
 
         Assert.Contains(differences, difference => difference.Severity == Severity.Error && difference.What.Contains(where));
     }
+
+    /// <summary>One table for each type, so that a type that is not compared cannot hide behind another. All of them are changed at once.</summary>
+    [Fact]
+    public async Task The_smallest_change_counts_in_every_type_and_every_row()
+    {
+        const int rows = 501;
+        var large = "cast(rpad('', 8000, 'b') as blob sub_type text)" + string.Concat(Enumerable.Repeat(" || rpad('', 8000, 'b')", 9));
+        (string Type, string Value, string Changed)[] types =
+        [
+            ("smallint", "2", "3"), ("integer", "-2", "-1"), ("bigint", "9223372036854775806", "9223372036854775807"), ("int128", "170141183460469231731687303715884105726", "170141183460469231731687303715884105727"),
+            ("numeric(4, 2)", "0.02", "0.03"), ("numeric(9, 9)", "0.000000002", "0.000000003"), ("numeric(18, 18)", "0.000000000000000002", "0.000000000000000003"), ("numeric(38, 38)", "'0.00000000000000000000000000000000000002'", "'0.00000000000000000000000000000000000003'"),
+            ("float", "1", "1.0000001"), ("double precision", "1e0", "1.0000000000000002e0"), ("double precision", "0e0", "-0e0"), ("double precision", "0e0", "power(2e0, -1074)"),
+            ("decfloat(16)", "1.000000000000000", "1.000000000000001"), ("decfloat(34)", "cast('1' as decfloat(34))", "cast('1.0' as decfloat(34))"), ("boolean", "false", "true"), ("boolean", "false", "null"),
+            ("date", "date '0001-01-01'", "date '0001-01-02'"), ("time", "time '23:59:59.9998'", "time '23:59:59.9999'"), ("timestamp", "timestamp '9999-12-31 23:59:59.9998'", "timestamp '9999-12-31 23:59:59.9999'"),
+            ("time with time zone", "time '12:00:00.0000 UTC'", "time '12:00:00.0001 UTC'"), ("timestamp with time zone", "timestamp '2020-01-01 12:00 Europe/Madrid'", "timestamp '2020-01-01 12:00 Europe/Paris'"),
+            ("char(10)", "'b'", "'c'"), ("char(10) character set octets", "x'00'", "x'01'"), ("varchar(10)", "'b'", "'b '"), ("varchar(10)", "''", "null"), ("varchar(10) character set octets", "x'00'", "x'0000'"),
+            ("varchar(10) character set win1252", "'Ñ'", "'Ð'"), ("varchar(10) character set utf8", "'é'", "'è'"), ("varchar(8000)", "rpad('', 8000, 'b')", "rpad('', 7999, 'b') || 'c'"),
+            ("blob sub_type text", "'b'", "'c'"), ("blob sub_type binary", "x'00'", "x'01'"), ("blob sub_type binary", "''", "null"), ("blob sub_type -7 segment size 80", "cast(x'00' as blob sub_type binary)", "cast(x'01' as blob sub_type binary)"),
+            ("blob sub_type text", $"{large} || 'b'", $"{large} || 'c'"),
+        ];
+        // The long ones are not worth 501 rows each.
+        int Rows(string value) => value.Contains("8000") ? 3 : rows;
+        await _folder.Sql("4.0", _folder.File("source.fdb"), "set term ^;\n" + string.Concat(types.Select((type, i) =>
+            $"create table t{i:00} (id integer not null primary key, v {type.Type})^\ncommit^\nexecute block as declare n integer = 0; begin while (n < {Rows(type.Value)}) do begin n = n + 1; insert into t{i:00} values (:n, {type.Value}); end end^\n"))
+            + """
+            create table one (a integer, b integer)^ create table two (a integer, b integer)^ commit^
+            insert into one values (1, 1)^ insert into one values (1, 1)^ insert into one values (2, 2)^ insert into one values (3, 4)^ insert into two values (5, 5)^ insert into two values (6, 6)^
+            set term ;^
+            """, create: "default character set utf8");
+        var before = Location.Parse(_folder.File("source.fdb"));
+        var result = await _folder.Upgrade(_folder.Options(before.Path));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+
+        async Task<List<string>> Different(string change)
+        {
+            var copy = _folder.File("changed.fdb");
+            File.Copy(result.Output!.Path, copy, overwrite: true);
+            await _folder.Sql("5.0", copy, change);
+            return [.. (await Verifier.Run(before, Location.Parse(copy), new UpgradeOptions(before, Engine.V50), _folder, TestFolder.Cancel)).Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).Order()];
+        }
+        Assert.Empty(await Different(""));
+        foreach (var part in new[] { 0, 1, 2 })
+            Assert.Equal(types.Select((_, i) => $"Table T{i:00}"), await Different(string.Join("\n", types.Select((type, i) => $"update t{i:00} set v = {type.Changed} where id = {(part == 0 ? 1 : part == 1 ? Rows(type.Value) / 2 + 1 : Rows(type.Value))};"))));
+
+        // The same values and as many rows, but not in the same places.
+        Assert.Equal(["Table ONE"], await Different("update one set a = 4, b = 3 where a = 3;"));
+        Assert.Equal(["Table ONE"], await Different("update one set a = 2, b = 2 where a = 1 rows 1;"));
+        Assert.Equal(["Table ONE"], await Different("update one set b = case a when 1 then 2 when 2 then 1 else b end where a = 2 or a = 1;"));
+        Assert.Equal(["Table ONE", "Table TWO"], await Different("update one set a = 5, b = 5 where a = 2; update two set a = 2, b = 2 where a = 5;"));
+    }
 }

@@ -237,8 +237,9 @@ internal sealed class RandomDatabase
         foreach (var column in table.Columns.Skip(1).Where(column => !column.Type.StartsWith("blob", StringComparison.Ordinal) && !column.Type.Contains('[') && column.Length <= 60 && Chance(30)))
             Add($"create {Pick("", "descending ")}index {Name("I")} on {table.Name} ({column.Name}{(Chance(30) ? ", ID" : "")})");
         if (Chance(40)) Add($"create index {Name("I")} on {table.Name} computed by ({Pick("ID * 2", "ID || 'x'")})");
-        // Since 2.1, UPPER refuses some letters of BIG_5, and DOS437 has no capital for some of its own.
-        if (table.Columns.Find(column => column.Text is not (null or "OCTETS" or "BIG_5" or "DOS437") && column.Length <= 60) is { } word && Chance(50)) Add($"create index {Name("I")} on {table.Name} computed by (upper({word.Name}))");
+        // Since 2.1, UPPER refuses some letters of BIG_5, and DOS437 has no capital for some of its own. A 2.0 server crashes
+        // on a calculated index of a short text with accents and a collation, because it reserves too little for the key.
+        if (table.Columns.Find(column => column.Text is not (null or "OCTETS" or "BIG_5" or "DOS437") && column.Length <= 60 && (Has("2.1") || column.Text != "ISO8859_1")) is { } word && Chance(50)) Add($"create index {Name("I")} on {table.Name} computed by (upper({word.Name}))");
 
         var some = table.Columns.Where(column => !column.Type.Contains('[') && Chance(60)).DefaultIfEmpty(table.Columns[0]).ToList();
         var view = Name("V");

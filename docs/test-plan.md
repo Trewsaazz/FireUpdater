@@ -84,7 +84,7 @@ from 2.0 are refused, as they should be.
 - [ ] Text in two old character sets in one database, one table, and one column (10.4)
 - [x] Accented text in columns of character set NONE (10.5)
 - [x] Rows that break a CHECK of a table or a domain, in dialect 1 and 3 (10.6)
-- [ ] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
+- [x] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
 - [ ] Malformed text in arrays. In defaults, exception messages and the source of views it was tried by hand with 2.0
 - [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
@@ -121,7 +121,7 @@ from 2.0 are refused, as they should be.
 - [x] Reserved words in tables, views, triggers, procedures and checks
 - [x] Every function of ib_udf and fbudf under its usual and another name, with NULL, limits and invalid values, against
       the old library. Not the mathematics that is built in today, and the names of days
-- [ ] The same functions called from every kind of code, including code without source
+- [x] The same functions called from every kind of code, including code without source
 - [ ] A text in code or data that looks like a call of such a function stays as it is. Tried by hand, also in comments and
       texts of a procedure, a view and a default
 - [ ] Every word that became reserved since 2.0, as each kind of name. The 52, 22 and 3 since 2.5, 3.0 and 4.0 were tried by
@@ -163,8 +163,8 @@ be found.
 - [x] 29 changes to values, rows, a generator, permissions, an index, comments, columns, procedures and tables
 - [x] One test that goes through **every column of every system table** that is compared, changes it, and expects an
       error. Written as a loop, so that a new Firebird column is included without work
-- [ ] One changed bit in every type of section 2, in the first, a middle and the last row
-- [ ] Two values swapped between rows, two rows swapped between tables, one row twice and another missing
+- [x] The smallest change in every type of section 2, in the first, a middle and the last row
+- [x] Two values swapped between rows, two rows swapped between tables, one row twice and another missing
 - [ ] Each difference that `Comparer` lets pass, next to a real one that looks like it
 - [x] A comment that is only `0`
 - [x] The settings around the data, and one letter in an array
@@ -191,7 +191,7 @@ be found.
 - [ ] Closing the window, signing out, a restart for Windows updates, sleep and hibernation (11.4)
 - [ ] The disk or the network share disappears
 - [x] An engine that does nothing is mentioned (11.6)
-- [ ] An engine that writes nonsense to its output
+- [x] An engine that writes nonsense to its output, or is cut off in the middle of a line
 - [x] After a kill the next run works, and says what it removed (12.7)
 - [ ] The same after each of the others
 

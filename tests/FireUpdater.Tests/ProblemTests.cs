@@ -376,6 +376,48 @@ public sealed class ProblemTests : IDisposable
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {calls.Count}:\n{string.Join("\n", wrong.Take(30))}");
     }
 
+    /// <summary>SIN becomes the built-in function, by a change in the compiled code, and MOD one written in SQL. Many vendors remove their source.</summary>
+    [Theory]
+    [InlineData("2.5", false), InlineData("2.5", true), InlineData("3.0", false), InlineData("3.0", true)]
+    public async Task Library_functions_are_replaced_in_every_kind_of_code(string engine, bool withoutSource)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, $"""
+            declare external function sin double precision returns double precision by value entry_point 'IB_UDF_sin' module_name 'ib_udf';
+            declare external function mod integer, integer returns double precision by value entry_point 'IB_UDF_mod' module_name 'ib_udf';
+            create domain small as double precision check (value is null or sin(value) < 0.99 and mod(value * 10, 7) <> 6);
+            create table t (id integer not null primary key, x small, y double precision, c computed by (sin(x) + mod(id, 2)), constraint ck check (sin(id) > -0.99 and mod(id, 5) <> 4));
+            create index ix on t computed by (sin(x) + mod(id, 2));
+            create view v (total) as select sum(sin(x) + mod(id, 3)) from t having sin(max(id)) < 2 and mod(count(*), 2) < 2;
+            set term ^;
+            create trigger tr for t before insert as begin new.y = sin(new.x) + mod(new.id, 3); end^
+            create procedure p (a integer) returns (z double precision) as begin for select sin(x) + mod(id, :a) from t where sin(x) < 2 and mod(id, 2) < 2 order by sin(x) into z do suspend; end^
+            {(engine == "3.0" ? "create function f (a integer) returns double precision as begin return sin(a) + mod(a, 2); end^ create package k as begin function g (a integer) returns double precision; end^ create package body k as begin function g (a integer) returns double precision as begin return f(a) + sin(a) + mod(a, 2); end end^" : "")}
+            set term ;^
+            insert into t (id, x) values (1, 0.5);
+            insert into t (id, x) values (2, 1.1);
+            commit;
+            {(withoutSource ? """
+                update rdb$procedures set rdb$procedure_source = null where rdb$procedure_name = 'P';
+                update rdb$triggers set rdb$trigger_source = null where rdb$system_flag = 0;
+                update rdb$relations set rdb$view_source = null where rdb$relation_name = 'V';
+                """ + (engine == "3.0" ? "update rdb$functions set rdb$function_source = null where rdb$function_name = 'F';" // it refuses to change the others
+                    : "update rdb$fields set rdb$computed_source = null, rdb$validation_source = null where rdb$system_flag = 0 or rdb$system_flag is null; update rdb$indices set rdb$expression_source = null where rdb$index_name = 'IX';") : "")}
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.DoesNotContain(result.Problems, problem => problem.Title.Contains("could not adapt"));
+        string[] queries = ["select sum(c) from t", "select sum(y) from t", "select total from v", "select sum(z) from p(4)", "select count(*) from t where sin(x) + mod(id, 2) > 1", .. engine == "3.0" ? ["select f(3) from rdb$database", "select k.g(3) from rdb$database"] : Array.Empty<string>()];
+        Assert.Equal(await _folder.Values(engine, source, queries), await _folder.Values("5.0", result.Output!.Path, queries));
+        // The rules and the trigger still work for new rows.
+        foreach (var refused in new[] { "9, 0.5", "11, 0.5", "3, 1.5", "3, 0.6" }) // MOD and SIN of the table's rule, and of the domain's
+            await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql("5.0", result.Output.Path, $"insert into t (id, x) values ({refused});"));
+        await _folder.Sql("5.0", result.Output.Path, "insert into t (id, x) values (3, 0.5);");
+        Assert.Equal(["0.4794", "1.4794"], (await _folder.Values("5.0", result.Output.Path, ["select y from t where id = 3", "select c from t where id = 3"])).Select(value => value[..6]));
+    }
+
     /// <summary>Dialect 1 takes no names in quotes and no BIGINT, so the replacements were refused there.</summary>
     [Theory]
     [InlineData("4.0"), InlineData("5.0")]

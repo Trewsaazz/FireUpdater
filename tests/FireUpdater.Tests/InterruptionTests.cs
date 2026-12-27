@@ -168,6 +168,13 @@ public sealed class InterruptionTests : IDisposable
     }
 
     [Fact]
+    public void What_an_engine_prints_itself_is_not_taken_for_an_answer()
+    {
+        Assert.Equal("Verify", WorkerProcess.Read("""{"Step":"Verify","Rows":3}""")?.Step);
+        foreach (var line in new[] { "", "null", "{\"Step\":\"Ver", "internal gds software consistency check", "[1]", "\0" }) Assert.Null(WorkerProcess.Read(line));
+    }
+
+    [Fact]
     public async Task An_engine_that_does_nothing_is_noticed()
     {
         // A worker waits for its request, and here none comes.

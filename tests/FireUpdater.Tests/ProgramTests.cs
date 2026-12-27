@@ -240,7 +240,7 @@ public sealed class ProgramTests : IDisposable
         ];
         var lines = watched.End();
 
-        Assert.Equal([ExitCodes.Done, ExitCodes.Done], runs.Take(2).Select(run => run.Code));
+        Assert.True(runs.Take(2).All(run => run.Code == ExitCodes.Done), string.Join("\n", runs.Take(2).Select(run => $"{run.Code}: {run.Output}")));
         Assert.Equal(ExitCodes.Failed, runs[^1].Code);
         Assert.Contains(lines, line => line.Contains("gbak", StringComparison.Ordinal) && line.Contains("sales.fdb", StringComparison.Ordinal)); // it does see them
         Assert.DoesNotContain(lines, line => line.Contains(password, StringComparison.Ordinal));

@@ -128,6 +128,8 @@ The report lists what applies to your database. These come up most:
   ones that give the same answers, also for amounts that are rounded. Only mathematics such as `SIN` and `BIN_AND` give
   NULL for NULL now, where the library calculated with 0. The report names the ones your database has.
 - **Functions from other vendors** need a 64-bit version of their library on the new server.
+- **Times with a time zone.** Every moment stays the same. Firebird 5.0 knows newer clock rules than 4.0, so a future time in
+  a country that changed its rules can show as another hour there.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
 - **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.
   `fireupdater test` tells which of the two, and what to write where.

@@ -40,7 +40,7 @@ internal static class WorkerProcess
         WorkerMessage? failure = null;
         while (await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line)
         {
-            var message = JsonSerializer.Deserialize<WorkerMessage>(line)!;
+            if (Read(line) is not { } message) continue;
             if (message.Error is not null) failure = message;
             else if (message.Result is { } element) { result = element.Deserialize<T>(); done = true; }
             else progress?.Invoke(message.Step ?? "", message.Rows);
@@ -60,6 +60,13 @@ internal static class WorkerProcess
             ? new UserException(stopped, ErrorLog.Write($"{request.Task}\n{await errors}"))
             : new UserException(stopped, $"Something may have ended it, or the memory ran out: run this again. If it stops at the same place, the file is probably damaged. {FirebirdException.DamageAdvice}");
     }
+    /// <summary>Null for a line that a crash cut off, or that Firebird's own code printed. Without a result, the run fails anyway.</summary>
+    internal static WorkerMessage? Read(string line)
+    {
+        try { return JsonSerializer.Deserialize<WorkerMessage>(line); }
+        catch (JsonException) { return null; }
+    }
+
     private static Process Start(ProcessStartInfo start)
     {
         try { return Process.Start(start)!; }
