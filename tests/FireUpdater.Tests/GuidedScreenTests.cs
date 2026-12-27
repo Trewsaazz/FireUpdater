@@ -56,6 +56,32 @@ public sealed class GuidedScreenTests : IDisposable
         Assert.Equal(["in.fdb", "new ones", "temporary"], _folder.Contents);
     }
 
+    [Theory]
+    [InlineData(true), InlineData(false)]
+    public async Task Columns_that_need_a_missing_library(bool goesOn)
+    {
+        var source = _folder.File("in.fdb");
+        await _folder.Sql("2.5", source, """
+            declare external function size_of cstring(200) returns integer by value entry_point 'IB_UDF_strlen' module_name 'ib_udf';
+            create table t (id integer not null primary key, n computed by (size_of(id))); insert into t (id) values (1); commit;
+            alter external function size_of module_name 'vendor';
+            """, create: "");
+        using var screen = Open(120, source);
+
+        await screen.Answer("Upgrade to which version?", Enter);
+        await screen.Answer("Where should the new database go?", Enter);
+        await screen.Answer("Go on with these columns empty?", goesOn ? Enter : Down + Enter);
+        if (goesOn)
+        {
+            await screen.Answer("Upgrade to Firebird 5.0 now?", Enter);
+            await screen.See("identical");
+        }
+        else await screen.See("Nothing was changed or created.");
+        Assert.Equal(goesOn ? ExitCodes.Done : ExitCodes.NeedsDecision, await screen.Close());
+
+        Assert.Equal(goesOn, File.Exists(_folder.File("in.fb50.fdb")));
+    }
+
     [Fact]
     public async Task Text_from_two_systems()
     {

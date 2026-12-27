@@ -181,7 +181,8 @@ be found.
 - [x] The settings around the data, and one letter in an array
 - [ ] Mistakes put into our own code, in `Verify/`, `HeaderPage` and the repairs. Each one that no test notices is a missing
       test. 32 in `Verify/` were tried by script: ten of them were missing tests, which exist now and notice all ten. Of
-      15 in `HeaderPage` four were missing tests, which exist now
+      15 in `HeaderPage` four were missing tests, which exist now, and of 26 in `LegacyFunctions` six; one of those tests
+      found a mistake (8.51). Open: the repairs
 
 ## 8. Random databases
 

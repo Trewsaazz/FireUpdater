@@ -22,6 +22,9 @@ internal class SourceSettings : CommandSettings
     [CommandOption("--text-charset <CHARSET>"), Description("The same for the text in Unicode columns. Tables and columns can have their own: WIN1252;LOG.NOTE=DOS850")]
     public string? TextCharset { get; init; }
 
+    [CommandOption("--empty-library-columns"), Description("Go on without the formulas that need a library that is not here. These columns are empty then, and the report has the commands that bring the formulas back")]
+    public bool EmptyLibraryColumns { get; init; }
+
     [CommandOption("--work <FOLDER>"), Description("Where temporary files go. By default next to the result")]
     public string? Work { get; init; }
 
@@ -45,7 +48,7 @@ internal class SourceSettings : CommandSettings
         {
             User = User ?? (source.IsServer ? "SYSDBA" : null),
             Password = source.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", User ?? "SYSDBA", source.Host!) : null,
-            NameCharset = NamesCharset?.ToUpperInvariant(), DataCharset = TextCharset?.ToUpperInvariant(),
+            NameCharset = NamesCharset?.ToUpperInvariant(), DataCharset = TextCharset?.ToUpperInvariant(), EmptyLibraryColumns = EmptyLibraryColumns,
             WorkFolder = Work is null ? null : Path.GetFullPath(Work),
         };
     }

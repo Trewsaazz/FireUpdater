@@ -21,6 +21,9 @@ internal sealed record Problem(ProblemKind Kind, string Title, List<string> Item
 {
     /// <summary>Which question to ask, for <see cref="ProblemKind.NeedsAnswer"/>.</summary>
     public CharsetQuestion? Question { get; init; }
+
+    /// <summary>Goes away with <see cref="UpgradeOptions.EmptyLibraryColumns"/>.</summary>
+    public bool CanEmptyColumns { get; init; }
 }
 
 /// <summary>Text was stored without its character set, and only a person can tell which reading is right.</summary>

@@ -16,7 +16,7 @@ internal sealed record SavePoint(string Key, string? NameCharset, string? DataCh
     {
         program = typeof(SavePoint).Module.ModuleVersionId, // any other build may compare in another way
         files = HeaderPage.FilesOf(options.Source.Path).Select(path => new FileInfo(path)).Select(file => new { file.FullName, file.Length, file.LastWriteTimeUtc }),
-        options.Target.Version, output = options.Output!.Path, options.NameCharset, options.DataCharset,
+        options.Target.Version, output = options.Output!.Path, options.NameCharset, options.DataCharset, options.EmptyLibraryColumns,
     });
 
     public static bool IsIn(WorkArea work) => File.Exists(work.File(Name));

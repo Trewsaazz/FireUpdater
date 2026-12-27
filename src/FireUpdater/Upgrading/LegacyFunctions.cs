@@ -36,6 +36,10 @@ internal static class LegacyFunctions
     public static bool CanReplace(ExternalFunction function, Engine target) =>
         IsStandard(function) && (Replaceable(target).Contains(function.Name) || IsBuiltIn(function) || Replacement(function) is not null);
 
+    /// <summary>Those whose code will not be there after the upgrade.</summary>
+    public static List<ExternalFunction> WithoutReplacement(IEnumerable<ExternalFunction> functions, Engine target) =>
+        functions.Where(function => !IsStandard(function) || target.IsAtLeast(Engine.V40) && !CanReplace(function, target)).ToList();
+
     /// <summary>
     /// Functions that Firebird's script leaves out and whose built-in namesake gives the same result in the same type.
     /// Stored code is pointed at the built-in one (see <see cref="CallBuiltIns"/>), and the old declaration goes.

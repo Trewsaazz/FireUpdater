@@ -80,7 +80,9 @@ still lets system tables be written.
   columns in ASCII lose their character set when some hold accented letters, and columns in UNICODE_FSS become as long as
   their longest text, because before 4.0 only the bytes counted. That happens before `TableTextRepair`, whose text takes
   more bytes, and pages get larger when an index key needs it. Keys are taken off meanwhile. `Comparer` expects exactly
-  these differences and notes them.
+  these differences and notes them. On request (`--empty-library-columns`) it also takes out formulas that need a library
+  that is not here. Firebird opens no table with such a column. The column keeps its type, `Session.Emptied` has the
+  commands that bring the formula back, and all that follows sees a database without the problem.
 - `SplitLetters` deals with letters beyond the first 65,536, such as emoji. When Firebird converts text to UNICODE_FSS it
   stores them as two halves, and then no `gbak` restores them. They are made whole in the working copy, of every version,
   and the new Firebird stores them once more after the restore, which splits them again. The bytes end up the same.

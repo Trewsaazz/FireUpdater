@@ -16,6 +16,9 @@ internal sealed record UpgradeOptions(Location Source, Engine Target)
     /// <summary>The same for the data in UNICODE_FSS columns.</summary>
     public string? DataCharset { get; init; }
 
+    /// <summary>Goes on without columns whose formula needs a library that is not here: they are NULL in the result.</summary>
+    public bool EmptyLibraryColumns { get; init; }
+
     /// <summary>Where the temporary files go; next to the result when not given.</summary>
     public string? WorkFolder { get; init; }
 }
@@ -49,6 +52,9 @@ internal sealed class UpgradeResult
     public List<TableRows> TableRows { get; set; } = [];
 
     public bool IsBlocked => Problems.Any(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer);
+
+    /// <summary><see cref="UpgradeOptions.EmptyLibraryColumns"/> would settle all that is in the way.</summary>
+    public bool NeedsOnlyEmptyColumns => IsBlocked && Problems.All(problem => problem.CanEmptyColumns || problem.Kind is not (ProblemKind.Blocks or ProblemKind.NeedsAnswer));
 }
 
 internal sealed record TableRows(string Name, long Rows, bool Identical);

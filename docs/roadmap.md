@@ -433,10 +433,10 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
       For Firebird 1.x their own `gbak` is still needed
 - [x] **10.10 Damaged databases:** list every table that cannot be read, not only the first, and explain the engine's
       many words for damage. Repair stays a person's decision
-- [ ] **10.11 Upgrade tables whose computed columns need a missing library,** without removing the columns first (8.44). The
-      restore already brings all rows. Only reading them needs the library, on both sides. Two ways: let the user give a
-      folder with 64-bit libraries, or let the function point to a harmless one while reading (`ALTER EXTERNAL FUNCTION`).
-      To decide first: a library runs its own code, and a strange database must not be able to choose which one is loaded
+- [x] **10.11 Upgrade tables whose computed columns need a missing library,** without removing the columns first (8.44). On
+      request the working copy loses these formulas, and the columns stay, as NULL. All rows are compared, the new database
+      opens without the library, and the report has the commands that bring the formulas back. No strange library is ever
+      loaded. For files and backups of 2.x, whose system tables can be changed; from 3.0 on the columns still have to go first
 
 **Done when** each has a fixture that upgrades and verifies, or stops with a message that says what to do.
 

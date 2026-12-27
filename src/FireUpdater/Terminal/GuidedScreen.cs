@@ -43,7 +43,7 @@ internal static class GuidedScreen
                 return await Runner.TestConnection(new Location(host, path), AskForUser(), view, cancel);
             }
             var options = AskForPlace(kind == AServer ? AskForServer() : AskForFile(dropped.FirstOrDefault()));
-            var upgrader = new Upgrader(options, view)
+            Upgrader With(UpgradeOptions options) => new(options, view)
             {
                 Ask = AskForCharset,
                 Confirm = result =>
@@ -53,7 +53,14 @@ internal static class GuidedScreen
                 },
             };
             console.WriteLine();
+            var upgrader = With(options);
             var result = await upgrader.Upgrade(cancel);
+            if (result.NeedsOnlyEmptyColumns)
+            {
+                ResultView.ShowProblems(console, result.Problems, inReport: false);
+                if (Choose("Go on with these columns empty? The report will have the commands that bring them back.", ["Yes", "No, stop here"]) != "Yes") return Runner.Show(view, result, showProblems: false);
+                result = await With(upgrader.Options with { EmptyLibraryColumns = true }).Upgrade(cancel);
+            }
             if (result.Output is null && !result.IsBlocked)
             {
                 console.WriteLine("  Stopped. Nothing was changed or created.");

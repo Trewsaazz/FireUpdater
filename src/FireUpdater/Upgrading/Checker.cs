@@ -244,15 +244,21 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 + (emptied.Count == 0 ? "" : $"Only for NULL, {string.Join(", ", emptied)} {(emptied.Count == 1 ? "gives" : "give")} NULL now, where the old library calculated with 0: look for code that relies on it. ")
                 + "Impossible calculations, such as MOD(X, 0) or LN(0), give an error, where the libraries of some old versions gave infinity. Stored data is not affected.");
 
-        var left = (dropsUdfs ? standard.Except(replaced) : []).Concat(source.Functions.Except(standard)).ToList();
+        if (session.Emptied.Count > 0)
+            Add(ProblemKind.Attention, $"{Words.Count(session.Emptied.Count, "column is", "columns are")} empty in the new database, as you asked", session.Emptied,
+                "Their formula needs a library that is not here. What uses these columns gets NULL. Once a 64-bit version of the library is installed on the new server and allowed in its firebird.conf (UdfAccess), these commands bring the formulas back.");
+        var left = LegacyFunctions.WithoutReplacement(source.Functions, options.Target);
         List<string> columns = [.. left.SelectMany(function => function.UsedBy.Where(user => user.StartsWith(ObjectReader.InColumn, StringComparison.Ordinal))
             .Select(user => $"{user[ObjectReader.InColumn.Length..]} calls {function.Name} ({function.Module})")).Concat(source.PluginColumns).Order(StringComparer.Ordinal)];
         // Whatever else keeps Firebird from finding one.
         columns.AddRange(source.UnreadableTables.Where(table => FirebirdException.IsMissingLibrary(table.Value) && !columns.Any(column => column.StartsWith(table.Key + '.', StringComparison.Ordinal))).Select(table => $"{table.Key}: {table.Value}"));
-        if (columns.Count > 0)
-            Add(ProblemKind.Blocks, $"{Words.Count(columns.Count, "column is", "columns are")} calculated with a library that is not here", columns,
-                "Firebird does not even open such a table when the library is missing, so its rows cannot be compared. Nothing is damaged. On the old server, in the original or in a copy, remove these columns (ALTER TABLE T DROP N), and run this again. "
-                + "Add them to the new database when a 64-bit version of the library is installed on its server.");
+        // An answer about the names comes first.
+        var canEmpty = session.CanRepair && !options.EmptyLibraryColumns;
+        if (columns.Count > 0 && !(options.EmptyLibraryColumns && session.CanRepair && source.MalformedNames.Count > 0))
+            _problems.Add(new Problem(ProblemKind.Blocks, $"{Words.Count(columns.Count, "column is", "columns are")} calculated with a library that is not here", columns,
+                "Firebird does not open such a table without the library, so its rows cannot be compared. Nothing is damaged. "
+                + (canEmpty ? "Run this again with --empty-library-columns: these columns are empty in the new database, everything else is compared, and the report has the commands that bring the formulas back. Or remove them first, on the old server: ALTER TABLE T DROP N"
+                    : "On the old server, in the original or in a copy, remove these columns (ALTER TABLE T DROP N), and run this again. Add them to the new database when a 64-bit version of the library is installed on its server.")) { CanEmptyColumns = canEmpty });
         if (left.Count == 0) return;
         var used = left.Where(function => function.UsedBy.Count > 0).ToList();
         var inIndexes = used.Where(function => function.IsInIndex).ToList();
@@ -287,7 +293,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
         var compiled = await session.Run<CompileResult>(trial with { Task = WorkerTask.Compile }, cancel);
         // Code that calls an external function cannot be judged here, where the library is missing. That was reported above.
-        var unavailable = source.Functions.Where(function => !LegacyFunctions.IsStandard(function) || (options.Target.IsAtLeast(Engine.V40) && !LegacyFunctions.CanReplace(function, options.Target))).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unavailable = LegacyFunctions.WithoutReplacement(source.Functions, options.Target).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var errors = compiled.Errors.Where(error => !unavailable.Contains(error.Item)).ToList();
         if (errors.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",

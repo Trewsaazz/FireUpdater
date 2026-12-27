@@ -114,6 +114,12 @@ them a value in the original and run the upgrade again.
 **"Has several rows with the same ..., which must be unique",** or rows that point to something that does not exist. A
 damaged index in the old database let them in. Correct the rows in the original and run the upgrade again.
 
+**"Columns are calculated with a library that is not here."** Firebird does not even open such a table without the library
+(a UDF, such as those of FreeAdhocUDF). With `--empty-library-columns`, or "Yes" on the guided screen, these columns are
+NULL in the new database. Everything else is there and is compared. The report has the commands that bring the formulas back,
+once a 64-bit version of the library is installed on the new server. This works for files and backups of 2.x. For 3.0 and
+later, and for a database on a server, remove the columns on the old server first.
+
 **"Transactions were prepared, but never finished."** A change over two databases at once was cut off halfway. The
 message says how to keep or undo it with the old Firebird's `gfix`.
 

@@ -4,7 +4,7 @@ namespace FireUpdater.Workers;
 
 /// <summary>
 /// Changes how columns of a working copy are declared, so that the new Firebird takes what the old one let into them:
-/// accented letters in ASCII, and more letters than declared in UNICODE_FSS. The rows are not touched. Each line has a
+/// accented letters in ASCII, more letters than declared in UNICODE_FSS, and formulas that need a missing library. The rows are not touched. Each line has a
 /// domain, which a column without one has too, and what to set in RDB$FIELDS.
 /// </summary>
 /// <remarks>The engine refuses to change a column of a key, so keys are taken off meanwhile. The new Firebird builds them.</remarks>
@@ -24,7 +24,12 @@ internal sealed class ColumnRepair(WorkerRequest request) : CatalogRepair(reques
         }
         var keys = TakeOffConstraints(database, constraint => tables.Contains(constraint.Main.Text("RDB$RELATION_NAME")) && constraint.Main.Text("RDB$INDEX_NAME") != "");
         database.Commit();
-        foreach (var (domain, set) in changes) database.Execute($"update rdb$fields set {set} where rdb$field_name = {domain}");
+        foreach (var (domain, set) in changes)
+        {
+            database.Execute($"update rdb$fields set {set} where rdb$field_name = {domain}");
+            // What another formula used. The engine only keeps this up to date for its own commands.
+            if (set.StartsWith("rdb$computed_blr", StringComparison.Ordinal)) database.Execute($"delete from rdb$dependencies where rdb$dependent_type = 3 and rdb$dependent_name = {domain}");
+        }
         database.Commit();
         PutBack(keys, inactive: true);
         return changes.Count;

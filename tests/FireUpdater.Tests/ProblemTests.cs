@@ -443,6 +443,7 @@ public sealed class ProblemTests : IDisposable
         Add("ib_udf", "n_rtrim", "IB_UDF_rtrim", "cstring(80) null", "returns " + text, texts);
         Add("ib_udf", "n_lpad", "IB_UDF_lpad", "cstring(80) null, integer, cstring(5) null", "returns " + text, texts, sizes, fillers);
         Add("ib_udf", "substr", "IB_UDF_substr", "cstring(80), smallint, smallint", "returns " + text, texts, places, places);
+        Add("ib_udf", "u_rtrim", "IB_UDF_rtrim", "cstring(80) character set utf8", "returns cstring(80) character set utf8 free_it", texts); // not that of the database
         Add("ib_udf", "ltrim", "IB_UDF_ltrim", "cstring(300)", "returns cstring(300) free_it", [.. texts, "rpad('', 299, 'long ')"]);
 
         string[] amounts = ["null", "0", "0.3", "0.4999", "0.49999", "0.5", "-0.3", "-0.5", "-0.51", "-1.4999", "-1.5", "2.5", "12.345", "7", "-7", "-1.0000", "999999999.9999", "-999999999.9999"];
@@ -611,6 +612,42 @@ public sealed class ProblemTests : IDisposable
         Assert.All(code.Items, item => Assert.DoesNotContain("FU$", item));
         var names = Assert.Single(result.Problems, problem => problem.Title.Contains("reserved word"));
         Assert.Equal(["column T.BOOLEAN", "column T.OFFSET", "column T.OVER"], names.Items.Order());
+    }
+
+    [Theory]
+    [InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
+    public async Task Columns_that_need_a_missing_library_can_be_emptied_and_brought_back(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, SizeOf + """
+            create table t (id integer not null primary key, v varchar(20), "Its size" computed by (size_of(v)), twice computed by (cast(size_of(v) * 2 as numeric(9, 2))), plus computed by (id + 1));
+            create table plain (id integer);
+            create view w as select id, "Its size" as n from t;
+            set term ^; create procedure p returns (n integer) as begin for select "Its size" from t into :n do suspend; end^ set term ;^
+            insert into t (id, v) values (1, 'abc'); insert into t (id, v) values (2, null);
+            insert into plain values (1);
+            commit;
+            alter external function size_of module_name 'vendor';
+            """, create: "default character set utf8");
+        var hash = TestFolder.Hash(source);
+        var refused = await _folder.Check(_folder.Options(source, target));
+        Assert.True(refused.NeedsOnlyEmptyColumns);
+        Assert.Contains("--empty-library-columns", Assert.Single(refused.Problems, problem => problem.Kind == ProblemKind.Blocks).Advice);
+
+        var result = await _folder.Upgrade(_folder.Options(source, target) with { EmptyLibraryColumns = true });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(3, result.Rows);
+        Assert.Equal(hash, TestFolder.Hash(source));
+        var commands = Assert.Single(result.Problems, problem => problem.Title == "2 columns are empty in the new database, as you asked").Items;
+        Assert.Equal(["ALTER TABLE \"T\" ALTER \"Its size\" COMPUTED BY (size_of(v));", "ALTER TABLE \"T\" ALTER \"TWICE\" COMPUTED BY (cast(size_of(v) * 2 as numeric(9, 2)));"], commands.Order(StringComparer.Ordinal));
+        string[] queries = ["select list(coalesce(\"Its size\", '-') || '/' || coalesce(twice, '-') || '/' || plus) from t", "select list(coalesce(n, '-')) from w", "select list(coalesce(n, '-')) from p"];
+        Assert.Equal(["-/-/2,-/-/3", "-,-", "-,-"], await _folder.Values(target, result.Output!.Path, queries.Select(query => query.Replace("select list(", "select cast(list(").Replace(") from", ") as varchar(100)) from"))));
+        if (target != "3.0") return;
+
+        // As if the library was installed there.
+        await _folder.Sql(target, result.Output.Path, $"alter external function size_of module_name 'ib_udf'; commit;\n{string.Join("\n", commands)}");
+        Assert.Equal(["3/6.00/2,0/0.00/3", "3,0", "3,0"], await _folder.Values(target, result.Output.Path, queries.Select(query => query.Replace("select list(", "select cast(list(").Replace(") from", ") as varchar(100)) from"))));
     }
 
     /// <summary>A replacement would call itself, for ever. By its usual name, DPOWER, it is replaced.</summary>

@@ -30,11 +30,14 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     /// <summary>Only between two files. On a server, a view that runs code could change something.</summary>
     public bool ReadViews { get; init; }
 
+    /// <summary>The commands that give columns their formula back, which was taken out of the working copy.</summary>
+    public List<string> Emptied { get; init; } = [];
+
     /// <summary>The same source, read with other answers.</summary>
     public Session With(UpgradeOptions changed) => new(changed, work, view)
     {
         SourceRequest = SourceRequest, SourceEngine = SourceEngine, Owner = Owner, SourcePageSize = SourcePageSize,
-        CanRepair = CanRepair, Header = Header, ReadViews = ReadViews, Rows = Rows, Indexes = Indexes,
+        CanRepair = CanRepair, Header = Header, ReadViews = ReadViews, Rows = Rows, Indexes = Indexes, Emptied = Emptied,
     };
 
     /// <summary>
@@ -191,6 +194,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
 
     public async Task<Fingerprint> ReadSource(CancellationToken cancel)
     {
+        if (options.EmptyLibraryColumns && CanRepair) await EmptyLibraryColumns(cancel);
         var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
         if (!CanRepair && await AdaptCollations(source, cancel) is > 0 and var adapted)
         {
@@ -205,6 +209,26 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
             await Repair(WorkerTask.RepairText, wrong, cancel);
         }
         return source;
+    }
+
+    /// <summary>Without the library Firebird does not even open the table. The columns stay, with their type, and are NULL.</summary>
+    private async Task EmptyLibraryColumns(CancellationToken cancel)
+    {
+        const string isNull = "cast(x'052D4C' as blob sub_type 0)"; // blr_version5, blr_null, blr_eoc
+        var source = await ReadSource(cancel, request => request with { StructureOnly = true });
+        // The commands are for a person, who needs the names as they will be. An answer about them comes first.
+        if (source.MalformedNames.Count > 0) return;
+        var users = LegacyFunctions.WithoutReplacement(source.Functions, options.Target).SelectMany(function => function.UsedBy).ToHashSet(StringComparer.Ordinal);
+        var lines = new List<string>();
+        foreach (var (key, row) in source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_FIELDS ", StringComparison.Ordinal)))
+        {
+            var names = key["RDB$RELATION_FIELDS ".Length..].Split(ObjectReader.Separator);
+            // A formula without source cannot be given back.
+            if (!users.Contains($"{ObjectReader.InColumn}{names[0]}.{names[1]}") || source.Objects[$"RDB$FIELDS {row["RDB$FIELD_SOURCE"]}"].GetValueOrDefault("RDB$COMPUTED_SOURCE") is not { } formula) continue;
+            lines.Add($"{row["RDB$FIELD_SOURCE"]}{WorkerRequest.Separator}rdb$computed_blr = {isNull}, rdb$computed_source = '(null)'");
+            Emptied.Add($"ALTER TABLE {Sql.Name(names[0], source.Dialect)} ALTER {Sql.Name(names[1], source.Dialect)} COMPUTED BY {formula.Trim()};");
+        }
+        if (lines.Count > 0) await Repair(WorkerTask.RepairColumns, lines, cancel);
     }
 
     /// <summary>Only in a working copy. A server has a library of its own, and its administrator has to do this there.</summary>
