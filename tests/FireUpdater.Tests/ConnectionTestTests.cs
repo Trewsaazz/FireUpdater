@@ -53,6 +53,30 @@ public sealed class ConnectionTestTests : IDisposable
         Assert.Contains("Legacy_UserManager", Assert.Single(other.Obstacles).Advice);
     }
 
+    /// <summary>As it comes out of the zip: the kit has no SYSDBA, and the helper of these tests makes one.</summary>
+    [Theory]
+    [InlineData("Firebird-3.0", "security3.fdb"), InlineData("Firebird-5.0", "security5.fdb")]
+    public async Task A_new_server_without_users_is_explained(string kit, string users)
+    {
+        using var server = new PrivateServer(kit);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(Directory.EnumerateFiles(Path.Combine(PrivateServer.Root(), "third_party", "download"), kit + "*.zip").Order().Last()))
+            System.IO.Compression.ZipFileExtensions.ExtractToFile(zip.Entries.Single(entry => entry.Name.Equals(users, StringComparison.OrdinalIgnoreCase)), server.PathOf(users), overwrite: true);
+
+        var obstacle = Assert.Single((await Try(server, "x")).Obstacles);
+
+        Assert.Equal("Nobody can sign in at this server yet", obstacle.Title);
+        // The advice, to the letter.
+        var lines = obstacle.Advice.Split('\n')[1..];
+        Assert.Equal("isql -user SYSDBA security.db", lines[0]);
+        await File.WriteAllLinesAsync(server.PathOf("typed.sql"), lines[1..], TestFolder.Cancel);
+        server.Stop();
+        server.RunHere("isql.exe", "-bail", "-user", "SYSDBA", "-i", "typed.sql", "security.db");
+        server.StartAgain();
+        await _folder.Sql(kit[^3..], server.PathOf("new.fdb"), "create table t (id integer);", create: "");
+        var outcome = await Try(server, server.PathOf("new.fdb"), password: "A PASSWORD OF YOUR OWN");
+        Assert.True(outcome.SignsIn, string.Join('\n', outcome.Obstacles));
+    }
+
     [Fact]
     public async Task A_server_that_is_not_there_is_said()
     {

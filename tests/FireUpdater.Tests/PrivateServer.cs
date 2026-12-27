@@ -121,6 +121,13 @@ internal sealed class PrivateServer : IDisposable
     /// <summary>As a crash or a power cut there.</summary>
     public void Stop() => _process!.Kill(entireProcessTree: true);
 
+    public void StartAgain()
+    {
+        _process!.WaitForExit();
+        _process.Start();
+        Assert.True(Listens(int.Parse(Host.Split('/')[1])), "The server did not start again.");
+    }
+
     public void Dispose()
     {
         // Only shown when the test fails.

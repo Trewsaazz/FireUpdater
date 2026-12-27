@@ -404,6 +404,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       the result was ready. It is tried first now.
 - [x] **8.58 The engine's name in old settings.** `fireupdater settings` passed on `Providers = Remote, Engine12, Loopback`,
       with which a server of 4.0 or 5.0 opens no database. It writes the name that the new server has.
+- [x] **8.59 A new server without users.** One that was unpacked from a zip has no SYSDBA, and says "Install incomplete".
+      The program says what to type.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

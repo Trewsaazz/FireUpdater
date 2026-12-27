@@ -84,6 +84,7 @@ internal static partial class ConnectionTest
         335544472 when isOld => new($"Programs with an old client library cannot sign in as {user}", $"{AllowOld}\nThen give the account a password for the old way: create user {user} password '...' using plugin Legacy_UserManager;"),
         335544472 => new("The name or the password is wrong, or the server does not know this account", "Accounts are not in a database. Move them from the old server with: fireupdater users. An account that was moved with its old password needs Legacy_Auth in AuthServer, in the server's firebird.conf."),
         FirebirdException.LoginMethods when !isOld => new("The server allows no way to sign in that this program knows", FirebirdException.LoginMethodsAdvice),
+        FirebirdException.NoUsers => new("Nobody can sign in at this server yet", FirebirdException.NoUsersAdvice),
         335545064 or 335545065 or 335545066 or 335544421 or 335544726 when isOld => new("Programs with an old client library are turned away, because they cannot encrypt the connection", AllowOld),
         335545064 or 335545065 or 335545066 => new("The server and this computer do not agree on encrypting the connection", "Set WireCrypt = Enabled in the server's firebird.conf, and restart it."),
         335544344 => new("The server cannot open this database", $"The path is as the server sees it, and an alias has to be in its databases.conf. The account of the Firebird service needs permission to read and write the file. The server says: {error.Message.ReplaceLineEndings(" ")}"),
