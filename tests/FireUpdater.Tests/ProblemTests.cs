@@ -194,7 +194,7 @@ public sealed class ProblemTests : IDisposable
 
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         Assert.Empty(answers);
-        Assert.Empty(titles);
+        Assert.Equal(["Programs that use this column must connect with a character set now"], titles); // and no question any more
         Assert.Equal("ESPAÒAXY", await _folder.Value("5.0", result.Output!.Path, "select name from t"));
         Assert.Equal("COMMÒNTXY", await _folder.Value("5.0", result.Output.Path, "select cast(rdb$description as varchar(50) character set utf8) from rdb$relations where rdb$relation_name = 'T'"));
     }
@@ -959,7 +959,7 @@ public sealed class ProblemTests : IDisposable
         Patch(source, "(upper(code))"u8, "(apper(code))");
         Patch(source, "CODEX-TWO"u8, "CODEX-ONE");
 
-        var result = await _folder.Upgrade(_folder.Options(source));
+        var result = await _folder.Upgrade(_folder.Options(source), isForeseen: false);
 
         Assert.False(result.Verified);
         Assert.Contains(result.Problems, problem => problem.Items.Any(item => item.Contains("UX_CODE")));

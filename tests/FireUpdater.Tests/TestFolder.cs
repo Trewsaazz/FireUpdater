@@ -28,7 +28,20 @@ internal sealed class TestFolder : IDisposable, IProgressView
 
     public UpgradeOptions Options(string source, string target = "5.0") => new(Location.Parse(source), Engine.ForTarget(target));
 
-    public Task<UpgradeResult> Upgrade(UpgradeOptions options) => Run(options, new Upgrader(options, this).Upgrade);
+    /// <param name="isForeseen">False for the few things that no check can know beforehand. The test says why.</param>
+    public async Task<UpgradeResult> Upgrade(UpgradeOptions options, bool isForeseen = true)
+    {
+        if (!ChecksFirst || !isForeseen) return await Run(options, new Upgrader(options, this).Upgrade);
+        var foretold = (await Check(options)).Problems.Where(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer).Select(problem => problem.Title).ToList();
+        Steps.Clear();
+        var result = await Run(options, new Upgrader(options, this).Upgrade);
+        Assert.Equal(foretold, result.Problems.Where(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer).Select(problem => problem.Title));
+        Assert.True(result.Verified || foretold.Count > 0, $"The check saw nothing in the way. {UpgradeTests.Describe(result)}");
+        return result;
+    }
+
+    /// <summary>Takes twice as long: every upgrade is checked first, and has to end as the check said.</summary>
+    private static readonly bool ChecksFirst = Environment.GetEnvironmentVariable("FIREUPDATER_CHECK_FIRST") is not null;
 
     public Task<UpgradeResult> Check(UpgradeOptions options) => Run(options, new Upgrader(options, this).Check);
 

@@ -256,7 +256,8 @@ public sealed partial class LimitsTests : IDisposable
         var source = _folder.File("letters.fdb");
         await _folder.Sql("2.5", source, "create table t (id integer not null primary key, a varchar(10) character set utf8 collate unicode_ci); commit; insert into t values (1, 'Ⱥ'); insert into t values (2, 'ⱥ'); commit; create unique index t_a on t (a);", create: "");
 
-        var result = await _folder.Upgrade(_folder.Options(source));
+        // Not foreseen: see KeyCheck.
+        var result = await _folder.Upgrade(_folder.Options(source), isForeseen: false);
 
         Assert.False(result.Verified);
         Assert.Contains(result.Problems, problem => problem.Title == "1 index could not be built" && problem.Items[0].Contains("T_A"));
