@@ -18,6 +18,11 @@
     <InternalsVisibleTo Include="FireUpdater.Tests" />
   </ItemGroup>
 
+  <!-- What has to be in those folders. Written by fetch-engines.ps1. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(EnginesDir)files.txt" LogicalName="engine-files" Visible="false" />
+  </ItemGroup>
+
   <!-- The Firebird engines, next to the program in engines/<version>/. -->
   <Target Name="FetchEngines" BeforeTargets="PrepareForBuild">
     <!-- Started from PowerShell 7, Windows PowerShell would inherit its module path and miss its own commands. -->
@@ -25,7 +30,7 @@
   </Target>
   <Target Name="ListEngineFiles" AfterTargets="FetchEngines" BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <_EngineFile Include="$(EnginesDir)**\*" Exclude="$(EnginesDir)*\.complete" />
+      <_EngineFile Include="$(EnginesDir)**\*" Exclude="$(EnginesDir)*\.complete;$(EnginesDir)files.txt" />
       <None Include="@(_EngineFile)" Link="engines\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
       <!-- Firebird 2.5 needs the Visual C++ 2005 runtime. Windows looks for it beside the program that loads the
            engine, so machines without that runtime installed find this copy. -->

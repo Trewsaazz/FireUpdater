@@ -6,6 +6,7 @@ using FireUpdater.Terminal;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
+Running.WithoutErrorWindows();
 if (args is [WorkerProcess.Argument]) WorkerProcess.Serve();
 
 Console.OutputEncoding = Encoding.UTF8;

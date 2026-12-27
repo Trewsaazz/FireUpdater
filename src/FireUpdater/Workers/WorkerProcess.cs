@@ -23,7 +23,7 @@ internal static class WorkerProcess
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false), CreateNoWindow = true,
         };
-        FirebirdEnvironment.Apply(start, Path.Combine(AppContext.BaseDirectory, "engines", request.Engine), scratch);
+        FirebirdEnvironment.Apply(start, new Engine(request.Engine).Folder, scratch);
         using var process = Start(start);
         using var registration = cancel.Register(() => Stop(process));
         using var watch = Running.Watch(process, text => progress?.Invoke(text, 0));
@@ -90,7 +90,7 @@ internal static class WorkerProcess
         try
         {
             var request = JsonSerializer.Deserialize<WorkerRequest>(Console.In.ReadLine()!)!;
-            Isc.Load(Path.Combine(AppContext.BaseDirectory, "engines", request.Engine));
+            Isc.Load(new Engine(request.Engine).Folder);
             var result = WorkerTasks.Run(request, (step, rows) => Send(new WorkerMessage(step, rows)));
             Send(new WorkerMessage(Result: JsonSerializer.SerializeToElement(result)));
         }

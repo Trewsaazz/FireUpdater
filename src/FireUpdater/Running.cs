@@ -40,6 +40,15 @@ internal static partial class Running
         catch (System.ComponentModel.Win32Exception) { return null; }
     }
 
+    /// <summary>
+    /// A Firebird program that crashes would open a window and wait for a click, and at night nobody is there. The programs
+    /// started from here take this over.
+    /// </summary>
+    public static void WithoutErrorWindows() => SetErrorMode(0x8003);
+
+    [LibraryImport("kernel32")]
+    private static partial uint SetErrorMode(uint mode);
+
     /// <summary>Keeps the computer from going to sleep by itself until this is disposed.</summary>
     public static IDisposable KeepAwake()
     {

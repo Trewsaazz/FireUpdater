@@ -252,29 +252,36 @@ public sealed class FileTests : IDisposable
     [Fact]
     public async Task A_program_that_a_virus_scanner_removed_is_named()
     {
-        // This program with all its files but one.
-        void Copy(string from, string to)
+        foreach (var folder in (string[])["", "engines/2.5", "engines/5.0"])
         {
-            Directory.CreateDirectory(to);
-            foreach (var file in Directory.EnumerateFiles(from).Where(file => !file.EndsWith(@"5.0\gbak.exe", StringComparison.Ordinal))) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+            var from = Path.Combine(AppContext.BaseDirectory, folder);
+            foreach (var file in Directory.EnumerateFiles(from, "*", folder == "" ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories))
+            {
+                var to = Path.Combine(_folder.File("app"), folder, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
         }
-        Copy(AppContext.BaseDirectory, _folder.File("app"));
-        foreach (var part in new[] { "2.5", "2.5/intl", "5.0", "5.0/intl", "5.0/plugins", "5.0/tzdata" })
-            if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "engines", part))) Copy(Path.Combine(AppContext.BaseDirectory, "engines", part), _folder.File("app/engines/" + part));
+        _folder.Fixture("fb20-clean");
+        async Task<string> Check()
+        {
+            var (code, output) = await Start(_folder.File("app/fireupdater.exe"), "check", _folder.File("fb20-clean.fdb"));
+            Assert.True(code == (output.Contains("can be upgraded") ? ExitCodes.Done : ExitCodes.Failed), output);
+            return output;
+        }
+        Assert.Contains("can be upgraded", await Check()); // the engines that this database does not need may be missing
 
-        var (code, output) = await Start(_folder.File("app/fireupdater.exe"), "check", _folder.Fixture("fb20-clean"));
-
-        Assert.Equal(ExitCodes.Failed, code);
-        Assert.Contains("gbak.exe of Firebird 5.0 cannot be started", output);
-
-        // Without the engine itself, the program that loads it ends early.
-        File.Delete(_folder.File("app/engines/2.5/fbembed.dll"));
-        File.Delete(_folder.File("app/engines/2.5/fbclient.dll"));
-        (code, output) = await Start(_folder.File("app/fireupdater.exe"), "check", _folder.File("fb20-clean.fdb"));
-        Assert.Equal(ExitCodes.Failed, code);
-        Assert.DoesNotContain("   at ", output); // no stack trace
-        var log = output[output.LastIndexOf(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase)..].Trim();
-        Assert.Contains("Exception", await File.ReadAllTextAsync(log, TestFolder.Cancel));
-        File.Delete(log);
+        // Another Firebird on the computer can have a file with that name, which Windows would take.
+        foreach (var file in (string[])[@"5.0\gbak.exe", @"5.0\fbclient.dll", @"5.0\plugins\engine13.dll", @"2.5\fbembed.dll", @"2.5\intl\fbintl.dll"])
+        {
+            var path = _folder.File(@"app\engines\" + file);
+            File.Move(path, path + ".away");
+            Assert.Contains($"{path} is missing", await Check());
+            await File.WriteAllTextAsync(path, "half", TestFolder.Cancel);
+            Assert.Contains($"{path} is not whole", await Check());
+            File.Move(path + ".away", path, overwrite: true);
+        }
+        await File.AppendAllTextAsync(_folder.File("app/engines/5.0/firebird.conf"), "# a remark of the user\n", TestFolder.Cancel);
+        Assert.Contains("can be upgraded", await Check());
     }
 }

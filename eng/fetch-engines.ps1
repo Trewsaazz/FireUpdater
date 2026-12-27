@@ -155,3 +155,12 @@ DefaultDbCachePages = 8192
     $wanted | Set-Content $stamp -Encoding ascii
     Write-Host "Firebird $($kit.Version) is ready in third_party/engines/$($kit.Version)"
 }
+
+# Goes into the program, which looks whether everything is there before it uses an engine.
+$list = foreach ($kit in $kits) {
+    foreach ($file in Get-ChildItem (Join-Path $engines $kit.Version) -Recurse -File | Where-Object { $_.Extension -ne '.txt' -and $_.Name -ne '.complete' }) {
+        "$($file.FullName.Substring($engines.Length + 1))|$($file.Length)"
+    }
+}
+$listFile = Join-Path $engines 'files.txt'
+if (-not (Test-Path $listFile) -or (Compare-Object @(Get-Content $listFile) $list)) { $list | Set-Content $listFile -Encoding ascii }

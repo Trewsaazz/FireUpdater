@@ -13,7 +13,29 @@ internal sealed partial record Engine(string Version)
 
     public static readonly Engine[] Targets = [V30, V40, V50];
 
-    public string Folder => Path.Combine(AppContext.BaseDirectory, "engines", Version);
+    /// <summary>
+    /// Looks whether everything is there each time. Windows would take a missing file from another Firebird on this computer,
+    /// or end the program without a word, and then the database would get the blame.
+    /// </summary>
+    public string Folder
+    {
+        get
+        {
+            var engines = Path.Combine(AppContext.BaseDirectory, "engines");
+            foreach (var (name, size) in Files.Value.Where(file => file.Name.StartsWith(Version + '\\', StringComparison.Ordinal)))
+                if (new FileInfo(Path.Combine(engines, name)) is var file && (!file.Exists || file.Length != size && file.Extension != ".conf"))
+                    throw new UserException($"FireUpdater is not complete: {file.FullName} is {(file.Exists ? "not whole" : "missing")}.",
+                        "Unpack the whole zip file into a folder of its own, and start the program there. If the file is gone again after that, a virus scanner takes it away: tell the scanner to allow that folder.");
+            return Path.Combine(engines, Version);
+        }
+    }
+
+    /// <summary>What the build put there.</summary>
+    private static readonly Lazy<List<(string Name, long Size)>> Files = new(() =>
+    {
+        using var list = new StreamReader(typeof(Engine).Assembly.GetManifestResourceStream("engine-files")!);
+        return list.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('|')).Select(line => (line[0], long.Parse(line[1]))).ToList();
+    });
 
     /// <summary>Compares as numbers; every version has one digit on each side.</summary>
     public bool IsAtLeast(Engine other) => string.CompareOrdinal(Version, other.Version) >= 0;
