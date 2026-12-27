@@ -160,16 +160,24 @@ public sealed class ServerTests : IDisposable
         return file;
     }
 
-    [Fact]
-    public async Task What_can_only_be_repaired_in_a_file_says_so()
+    [Theory]
+    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.5.9")]
+    public async Task What_can_only_be_repaired_in_a_file_says_so(string kit)
     {
-        using var server = new PrivateServer("Firebird-2.0.7");
+        using var server = new PrivateServer(kit);
         File.Copy(_folder.Fixture("fb20-accents"), server.PathOf("sales.fdb"));
 
         var result = await _folder.Upgrade(From(server, "sales.fdb") with { NameCharset = "WIN1252", Output = new Location(null, _folder.File("sales.fb50.fdb")) });
 
         Assert.Null(result.Output);
         Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Advice.Contains("Copy the database file from the server"));
+        Assert.DoesNotContain(result.Problems, problem => problem.Advice.Contains("damaged"));
+        if (kit == "Firebird-2.0.7") return;
+        Assert.Contains(result.Problems, problem => problem.Items.Contains("País: Malformed string"));
+
+        await _folder.Sql("2.5", server.PathOf("ascii.fdb"), "create table t (v varchar(9) character set ascii); insert into t values (_none x'F1');", create: "");
+        result = await _folder.Upgrade(From(server, "ascii.fdb") with { Output = new Location(null, _folder.File("ascii.fb50.fdb")) });
+        Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.V: 1 row") && problem.Advice.Contains("Copy the database file from the server"));
     }
 
     [Fact]

@@ -15,7 +15,9 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         // The engine cannot read a table whose own name is wrong, and that is no damage.
         var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key)).ToDictionary();
         if (damaged.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
-            Add(ProblemKind.Blocks, UnreadableTitle(damaged.Count), Unreadable(damaged), "All other tables can be read. If the login has no permission for these, use the owner or SYSDBA. Otherwise the file is damaged. " + FirebirdException.DamageAdvice);
+            Add(ProblemKind.Blocks, UnreadableTitle(damaged.Count), Unreadable(damaged), !session.CanRepair && source.RepairedNames > 0 && damaged.Values.All(reason => reason.Contains("Malformed string", StringComparison.Ordinal))
+                    ? "The names of these tables, or of their columns, were stored in another character set, and this server cannot read such tables. Copy the database file from the server and upgrade the file: there FireUpdater corrects the names first."
+                    : "All other tables can be read. If the login has no permission for these, use the owner or SYSDBA. Otherwise the file is damaged. " + FirebirdException.DamageAdvice);
         if (source.ImpossibleDates.Count > 0)
             Add(ProblemKind.Blocks, $"{Words.Count(source.ImpossibleDates.Count, "table has", "tables have")} dates outside the years 1 to 9999", source.ImpossibleDates.Select(table => $"{table.Key}: {table.Value}").ToList(),
                 "Old versions stored such dates. Newer ones refuse to read them, and their gbak does too. Correct or empty them in the original, then run this again. This finds them: "
@@ -65,7 +67,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 "A name can have 31 bytes, and an accented letter takes two once its character set is right. Give these a shorter name in the original, or in a copy of it, then run this again.");
         else if (options.NameCharset is not null && !session.CanRepair && source is { RepairedNames: > 0, NamesAlreadyUtf8: > 0 })
             Add(ProblemKind.Attention, $"Names, comments and code are read as {options.NameCharset}", [],
-                $"{Words.Count(source.NamesAlreadyUtf8, "one was", "of them were")} right already and will now be wrong. To repair only the wrong ones, copy the database file from the server and upgrade the file.");
+                $"{(source.NamesAlreadyUtf8 == 1 ? "One of them was" : $"{source.NamesAlreadyUtf8:N0} of them were")} right already and will now be wrong. To repair only the wrong ones, copy the database file from the server and upgrade the file.");
     }
 
     private void CheckData()
