@@ -377,7 +377,10 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.47 `verify` with old names.** It said that tables cannot be read, and not that it needs `--names-charset`.
 - [x] **8.48 Databases made with another version of the ICU library,** as on many Linux servers. As soon as a table used a
       Unicode collation, it could not be read, and the database was called "probably damaged". Now the working copy is
-      adapted, and on a server the message says what to do.
+      adapted, and on a server the message says what to do. Collations with the rules of a language (`LOCALE=`), which
+      Firebird 2.5 and 3.0 for Windows do not know, are named, and read through the server they came from. The report says
+      when `gfix -icu` may be needed on the new server. Tried by hand with databases, backups and a server of Firebird 3.0
+      and 4.0 on Ubuntu, and with the result on a 5.0.5 there.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

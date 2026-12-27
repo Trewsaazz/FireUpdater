@@ -345,12 +345,33 @@ public sealed class CharsetTests : IDisposable
         Assert.Equal(4, result.Rows);
         Assert.Contains(result.Repairs, repair => repair.Contains("taken over from another version of the ICU library"));
         Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Contains(result.Problems, problem => problem.Advice.Contains("run this there once"));
         Assert.Equal(["1", "1", "1"], await _folder.Values("5.0", result.Output!.Path, ["select id from t where name = _utf8 'ANA'", "select count(*) from connected",
             $"select id from t where {(engine == "2.5" ? "other = _utf8 'x9'" : "num < _utf8 'x10'")}"]));
 
         // Comparing two files adapts its copies too.
         var file = Location.Parse(source);
         Assert.DoesNotContain(await Verifier.Run(file, result.Output, _folder.Options(source), _folder, TestFolder.Cancel), difference => difference.Severity == Severity.Error);
+    }
+
+    /// <summary>Found with a real database from Linux: 3.0 for Windows knows no languages, and called its backup damaged.</summary>
+    [Fact]
+    public async Task A_collation_with_a_language_is_read_through_its_server()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("3.0", source, "create collation german for utf8 from unicode 'NUMERIC-SORT=1'; create table t (id integer not null primary key, name varchar(20) collate german); commit; insert into t values (1, 'Ana');", create: "default character set utf8");
+        Assert.Equal(0, (await Tool.Run(Engine.V30, "gbak", ["-b", source, "source.fbk"], _folder.Path, null, null, null, TestFolder.Cancel)).ExitCode);
+        ProblemTests.Patch(source, "NUMERIC-SORT=1"u8, "LOCALE=de_DE_X");
+        ProblemTests.Patch(_folder.File("source.fbk"), "NUMERIC-SORT=1"u8, "LOCALE=de_DE_X");
+
+        var problem = Assert.Single((await _folder.Upgrade(_folder.Options(source))).Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Contains("rules of a language", problem.Title);
+        Assert.Equal(["GERMAN"], problem.Items);
+        Assert.Contains("SERVER:DATABASE", problem.Advice);
+        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(_folder.Options(_folder.File("source.fbk"))));
+        Assert.Contains("rules of a language", error.Message);
+        var file = Location.Parse(source);
+        Assert.Contains("rules of a language", (await Assert.ThrowsAsync<UserException>(() => Verifier.Run(file, file, _folder.Options(source), _folder, TestFolder.Cancel))).Message);
     }
 
     /// <summary>With a trigger that would write a second row if anyone connected to the copy as a program does.</summary>

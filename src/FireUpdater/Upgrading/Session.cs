@@ -75,6 +75,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
                 count(line);
             }, cancel, beforeRetry: () => File.Delete(copy));
             if (isUnknown) throw new UserException($"This backup holds something that {backup.Engine} does not know.", DamagedBackup);
+            if (unpacked.Problems.Any(line => line.Contains("COLLATION", StringComparison.Ordinal) && line.Contains("is not installed", StringComparison.Ordinal)))
+                throw new UserException($"{Checker.ForeignCollations(isServer: false).Title}.", Checker.ForeignCollations(isServer: false).Advice);
             // 2 means that the rows are in, but an index could not be built.
             if (unpacked.ExitCode != 0)
                 throw new UserException($"{backup.Engine} could not restore this backup.", string.Join(Environment.NewLine, unpacked.Problems.Take(20))

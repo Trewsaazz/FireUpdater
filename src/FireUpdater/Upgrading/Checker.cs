@@ -14,7 +14,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         }
         if (source.ForeignCollations.Count > 0)
         {
-            Add(ProblemKind.Blocks, ForeignCollations, source.ForeignCollations, CollationAdvice);
+            var (title, advice) = ForeignCollations(options.Source.IsServer);
+            Add(ProblemKind.Blocks, title, source.ForeignCollations, advice);
             return _problems;
         }
         // The engine cannot read a table whose own name is wrong, and that is no damage.
@@ -58,10 +59,14 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         return _problems;
     }
 
-    public const string ForeignCollations = "The Unicode collations of this database belong to another version of the ICU library";
-
-    public const string CollationAdvice = "That happens when a database came from another computer. Nothing is damaged, but tables that use them cannot be read. "
-        + "Copy the database file from the server and upgrade the file: there FireUpdater adapts its copy. Or, since 3.0, run gfix -icu DATABASE on the server while nobody is connected.";
+    /// <summary>In a file, only those are left that no adapting helps: Firebird 2.5 and 3.0 for Windows bring an ICU library without languages.</summary>
+    public static (string Title, string Advice) ForeignCollations(bool isServer) => isServer
+        ? ("The Unicode collations of this database belong to another version of the ICU library",
+            "That happens when a database came from another computer. Nothing is damaged, but tables that use them cannot be read. "
+            + "Copy the database file from the server and upgrade the file: there FireUpdater adapts its copy. Or, since 3.0, run gfix -icu DATABASE on the server while nobody is connected.")
+        : ("This database sorts by the rules of a language, which this version of Firebird can only do on Linux",
+            "Nothing is damaged. Its collations were made with LOCALE=, and Firebird 2.5 and 3.0 for Windows know no languages. "
+            + "Let FireUpdater read the database through the server it came from: fireupdater upgrade SERVER:DATABASE");
 
     public static string UnreadableTitle(int tables) => $"{Words.Count(tables, "table has", "tables have")} rows that cannot be read";
 
@@ -293,6 +298,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (compiled.TimeText.Count > 0 && options.Target.IsAtLeast(Engine.V40) && !session.SourceEngine.IsAtLeast(Engine.V40))
             Add(ProblemKind.Attention, $"{Words.Count(compiled.TimeText.Count, "piece of code makes", "pieces of code make")} text out of the current time", compiled.TimeText,
                 $"In {options.Target} this text ends with the time zone, such as \"Europe/Madrid\", and may no longer fit where it goes. Write LOCALTIMESTAMP instead of CURRENT_TIMESTAMP, and LOCALTIME instead of CURRENT_TIME.");
+
+        // A server restores the new database with its own library.
+        if ((source.AdaptedCollations > 0 || source.EngineVersion.StartsWith("LI-", StringComparison.Ordinal)) && options.Output is not { IsServer: true })
+            Add(ProblemKind.Attention, "This database comes from Linux, or from another computer with an ICU library of its own", [],
+                "If the new server is such a computer too, and says that a collation is not installed, run this there once, while nobody is connected: gfix -icu DATABASE");
 
         if (compiled.Hidden.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(compiled.Hidden.Count, "piece of code has", "pieces of code have")} no source", compiled.Hidden,

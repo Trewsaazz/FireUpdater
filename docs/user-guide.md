@@ -127,6 +127,9 @@ statements that take the character set away again. After that, upgrade.
 **"The Unicode collations of this database belong to another version of the ICU library."** Only for a database on a server.
 It came there from another computer, and nothing is damaged. The message says what to do. Files are adapted in the copy.
 
+**"This database sorts by the rules of a language."** It has collations made with `LOCALE=`, on Linux. Firebird 2.5 and 3.0 for
+Windows know no languages, so let FireUpdater read it through its own server: `fireupdater upgrade SERVER:DATABASE`.
+
 **"Dates outside the years 1 to 9999."** Firebird 1.x and 2.0 stored them, mostly after a sum that went wrong, and no
 later version reads them. The message names the columns. Correct or empty those rows in the original.
 

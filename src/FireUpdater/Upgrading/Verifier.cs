@@ -32,7 +32,7 @@ internal static class Verifier
             }
             var fingerprint = await session.ReadSource(cancel);
             if (fingerprint.Limbo.Count > 0) throw new UserException($"{location}: {Checker.LimboTitle(fingerprint.Limbo)}.", Checker.LimboAdvice);
-            if (fingerprint.ForeignCollations.Count > 0) throw new UserException($"{location}: {Checker.ForeignCollations}.", Checker.CollationAdvice);
+            if (fingerprint.ForeignCollations.Count > 0) throw new UserException($"{location}: {Checker.ForeignCollations(location.IsServer).Title}.", Checker.ForeignCollations(location.IsServer).Advice);
             // First: such names are also why the tables cannot be read.
             if (fingerprint.RowsAreMissing) throw new UserException($"{location} has names that were stored without a character set.", "Choose the one they were typed in: --names-charset, for example WIN1252.");
             if (fingerprint.UnreadableTables.Count > 0) throw new UserException($"{location}: {Checker.UnreadableTitle(fingerprint.UnreadableTables.Count)}.", string.Join(Environment.NewLine, Checker.Unreadable(fingerprint.UnreadableTables)));
