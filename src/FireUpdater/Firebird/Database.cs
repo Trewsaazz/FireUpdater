@@ -12,12 +12,20 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     /// <summary>For a connection that could not be made, or that ended (the network errors of iberror.h), and for a file that this engine does not take. Null for all others.</summary>
     public string? Advice => code switch
     {
-        335544421 or 335544721 or 335544722 or 335544726 or 335544727 or 335544741 => "The server may have stopped. See whether it runs and can be reached, then start this again.",
+        _ when IsConnectionLost => "The server may have stopped. See whether it runs and can be reached, then start this again.",
         LoginMethods => LoginMethodsAdvice,
         NoUsers => NoUsersAdvice,
         335544323 or 335544379 => "A Firebird on another kind of computer may have made this file. Make a backup there (gbak -b DATABASE BACKUP), and give that to FireUpdater: a backup can be read on every computer. If the file comes from a PC, it is damaged.",
         _ => null,
     };
+
+    /// <summary>
+    /// The network errors of iberror.h. While a connection is being made nothing has happened yet, so that is tried once
+    /// more: an upgrade of hours makes many connections.
+    /// </summary>
+    public bool IsConnectionLost => code is 335544421 or 335544721 or 335544722 or 335544726 or 335544727 or 335544741;
+
+    public const int LostPause = 1000;
 
     /// <summary>What a server answers that allows none of the ways to sign in that were offered. It tells only its own log why.</summary>
     public const int LoginMethods = 335545106;
@@ -123,6 +131,11 @@ internal sealed unsafe class Database : IDisposable
                 if (error.Code == NotTheOwner && dpb[^3] == NoTriggers)
                 {
                     dpb.RemoveRange(dpb.Count - 3, 3);
+                    continue;
+                }
+                if (attempt == 0 && error.IsConnectionLost)
+                {
+                    Thread.Sleep(FirebirdException.LostPause);
                     continue;
                 }
                 // A file that does not exist gives the same message, and waiting does not help.
@@ -401,7 +414,12 @@ internal sealed unsafe class Database : IDisposable
         uint service = 0;
         fixed (byte* namePointer = name)
         fixed (byte* spbPointer = spb.ToArray())
-            Check(status, Isc.isc_service_attach(status, (ushort)name.Length, namePointer, &service, (ushort)spb.Count, spbPointer));
+            for (var attempt = 0; Isc.isc_service_attach(status, (ushort)name.Length, namePointer, &service, (ushort)spb.Count, spbPointer) != 0; attempt++)
+            {
+                var error = ToException(status);
+                if (attempt > 0 || !error.IsConnectionLost) throw error;
+                Thread.Sleep(FirebirdException.LostPause);
+            }
         return service;
     }
 

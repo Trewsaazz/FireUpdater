@@ -95,7 +95,7 @@ Some old text can only be repaired in a copy of the file: emoji in columns of ch
 ASCII columns, text longer than its column, and an answer for single columns. When the program says so, stop the old server
 and copy the database file, or make a backup with that server's `gbak`, and upgrade the copy or the backup.
 
-If the connection breaks, or a server stops, the run ends and says so. The old database is unchanged. An incomplete new one
+A connection that cannot be made is tried once more. If one breaks later, or a server stops, the run ends and says so. The old database is unchanged. An incomplete new one
 that could not be removed any more is named, so that it can be deleted on the server.
 
 ## When it stops

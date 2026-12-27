@@ -416,6 +416,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       set. Corrected, they broke a unique key, and that was only found at the end. It is found before the work starts now.
 - [x] **8.63 A tab before a name in a text.** In compiled code it looks like the length of that name, so the correction of
       accented names changed the text too, and the upgrade stopped with "invalid request BLR".
+- [x] **8.64 A connection that is lost while it is made.** One bad moment of a network ended an upgrade of hours. It is
+      tried once more now, which is safe, because nothing has happened on that connection yet.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

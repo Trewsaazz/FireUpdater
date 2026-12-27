@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+
 namespace FireUpdater.Tests;
 
 /// <summary>Sources and results on real servers.</summary>
@@ -22,6 +25,57 @@ public sealed class ServerTests : IDisposable
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         Assert.Equal(kit[9..12], result.SourceVersion);
         Assert.Equal("5.0", HeaderPage.Read(_folder.File("sales.fb50.fdb")).Version);
+    }
+
+    /// <summary>An upgrade of hours makes many connections, and one bad moment of a network must not end it.</summary>
+    [Theory]
+    [InlineData("Firebird-2.5.9"), InlineData("Firebird-5.0")]
+    public async Task A_connection_that_is_lost_while_it_is_made_is_tried_once_more(string kit)
+    {
+        using var server = new PrivateServer(kit);
+        var engine = kit[9..12];
+        await _folder.Sql(engine, server.PathOf("a.fdb"), "create table t (id integer);", create: "");
+
+        async Task<string> Ask(WorkerTask task, int lost)
+        {
+            using var relay = Relay(int.Parse(server.Host.Split('/')[1]), lost);
+            var host = $"127.0.0.1/{((IPEndPoint)relay.LocalEndpoint).Port}";
+            var request = new WorkerRequest(task, engine, task == WorkerTask.Rows ? $"{host}:{server.PathOf("a.fdb")}" : host, "SYSDBA", PrivateServer.Password) { Lines = ["select 'there' from rdb$database"] };
+            return task == WorkerTask.Rows
+                ? (await WorkerProcess.Run<List<string[]>>(request, _folder.Path, null, TestFolder.Cancel))[0][0]
+                : await WorkerProcess.Run<string>(request, _folder.Path, null, TestFolder.Cancel);
+        }
+
+        Assert.Equal("there", await Ask(WorkerTask.Rows, lost: 1));
+        Assert.Contains(engine, await Ask(WorkerTask.ServerVersion, lost: 1));
+        foreach (var task in new[] { WorkerTask.Rows, WorkerTask.ServerVersion })
+            Assert.StartsWith("The server may have stopped", (await Assert.ThrowsAsync<FirebirdException>(() => Ask(task, lost: int.MaxValue))).Advice);
+    }
+
+    /// <summary>Passes everything on to a server, except the first connections, which it drops.</summary>
+    private static TcpListener Relay(int port, int lost)
+    {
+        var relay = new TcpListener(IPAddress.Loopback, 0);
+        relay.Start();
+        _ = Accept();
+        return relay;
+
+        async Task Accept()
+        {
+            for (var number = 1; ; number++)
+            {
+                var client = await relay.AcceptTcpClientAsync(TestFolder.Cancel);
+                if (number <= lost) client.Dispose();
+                else _ = Pass(client);
+            }
+        }
+        async Task Pass(TcpClient client)
+        {
+            using var _ = client;
+            using var server = new TcpClient();
+            await server.ConnectAsync(IPAddress.Loopback, port, TestFolder.Cancel);
+            await Task.WhenAny(client.GetStream().CopyToAsync(server.GetStream(), TestFolder.Cancel), server.GetStream().CopyToAsync(client.GetStream(), TestFolder.Cancel));
+        }
     }
 
     /// <summary>A server has an ICU library of its own, and only its administrator may change the original.</summary>
