@@ -67,10 +67,23 @@ internal static class WorkerTasks
         return result;
     }
 
-    /// <summary>Runs each statement in its own transaction and returns the failures.</summary>
+    /// <summary>
+    /// Runs each statement in its own transaction and returns the failures. A database in dialect 1 takes no names in quotes
+    /// and no BIGINT or DATE, so for as long as this takes it is put in dialect 3. The comparison would notice if it stayed.
+    /// </summary>
     private static List<string> Execute(WorkerRequest request)
     {
-        using var database = new Database(request.Database, request.User, request.Password, "UTF8", writable: true);
+        Database Open(int? dialect = null) => new(request.Database, request.User, request.Password, "UTF8", writable: true, turnInto: dialect);
+        const byte databaseDialect = 62;
+        bool isOld;
+        using (var before = Open()) isOld = before.Info(databaseDialect) == 1;
+        try { return Execute(Open(isOld ? 3 : null), request); }
+        finally { if (isOld) Open(1).Dispose(); }
+    }
+
+    private static List<string> Execute(Database open, WorkerRequest request)
+    {
+        using var database = open;
         var failures = new List<string>();
         foreach (var sql in request.Lines)
         {

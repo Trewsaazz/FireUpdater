@@ -43,7 +43,8 @@ internal sealed unsafe class Database : IDisposable
     private readonly bool _writable;
 
     /// <param name="charset">NONE returns text exactly as stored. UTF8 is for running statements.</param>
-    public Database(string name, string? user, string? password, string charset = "NONE", bool writable = false, int dialect = 3)
+    /// <param name="turnInto">Changes the dialect of the database itself.</param>
+    public Database(string name, string? user, string? password, string charset = "NONE", bool writable = false, int dialect = 3, int? turnInto = null)
     {
         _writable = writable;
         Dialect = dialect;
@@ -53,6 +54,7 @@ internal sealed unsafe class Database : IDisposable
         Add(28, AnsiPath.EncodeLogin(string.IsNullOrEmpty(user) ? "SYSDBA" : user));
         if (!string.IsNullOrEmpty(password)) Add(29, AnsiPath.EncodeLogin(password));
         Add(48, Encoding.ASCII.GetBytes(charset));
+        if (turnInto is { } number) Add(65, [(byte)number]);
         // Skip database triggers: one that logs every connection would write to a source on a server, and fail on a
         // read-only copy. Only the owner and SYSDBA may; others connect as any program does.
         Add(NoTriggers, [1]);

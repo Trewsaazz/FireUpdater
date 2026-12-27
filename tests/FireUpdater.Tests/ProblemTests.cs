@@ -376,6 +376,28 @@ public sealed class ProblemTests : IDisposable
         Assert.True(wrong.Count == 0, $"{wrong.Count} of {calls.Count}:\n{string.Join("\n", wrong.Take(30))}");
     }
 
+    /// <summary>Dialect 1 takes no names in quotes and no BIGINT, so the replacements were refused there.</summary>
+    [Theory]
+    [InlineData("4.0"), InlineData("5.0")]
+    public async Task Library_functions_are_replaced_in_dialect_1_too(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            declare external function lpad cstring(80), integer, cstring(1) returns cstring(80) free_it entry_point 'IB_UDF_lpad' module_name 'ib_udf';
+            declare external function div integer, integer returns double precision by value entry_point 'IB_UDF_div' module_name 'ib_udf';
+            declare external function dpower double precision by descriptor, double precision by descriptor, double precision by descriptor returns parameter 3 entry_point 'power' module_name 'fbudf';
+            declare external function addmonth timestamp, integer returns timestamp entry_point 'addMonth' module_name 'fbudf';
+            create table t (id integer not null primary key, code computed by (lpad(id, 6, '0')), half computed by (div(id, 2)), cube computed by (dpower(-id, 3)), due computed by (addmonth('31-JAN-2024', id)));
+            insert into t (id) values (13);
+            """, create: "default character set win1252", dialect: 1);
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.DoesNotContain(result.Problems, problem => problem.Title.Contains("could not adapt") || problem.Title.Contains("cannot be edited"));
+        Assert.Equal(["1", "000013", "6", "-2197", "2025-02-28"], (await _folder.Values(target, result.Output!.Path,
+            ["select mon$sql_dialect from mon$database", "select code from t", "select cast(half as integer) from t", "select cast(cube as integer) from t", "select substring(cast(due as varchar(30)) from 1 for 10) from t"])).Select(value => value.Trim()));
+    }
+
     [Fact]
     public async Task Permissions_on_library_functions_from_3_0_are_understood()
     {

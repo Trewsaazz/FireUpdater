@@ -162,7 +162,7 @@ internal static class LegacyFunctions
         ["isLeapYear"] = "declare y integer; begin y = extract(year from p1); return case when y - y / 4 * 4 = 0 and y - y / 100 * 100 <> 0 or y - y / 400 * 400 = 0 then 1 else 0 end; end",
         ["fbtruncate"] = "begin return -ceil(-p1); end",
         ["fbround"] = "begin return -ceil(-(p1 + 0.5)); end",
-        ["power"] = "begin if (p1 = 0 and p2 < 0) then return null; if (p1 < 0 and p2 = ceil(p2) and p2 between -1e15 and 1e15) then return power(p1, cast(p2 as bigint)); return power(p1, p2); end",
+        ["power"] = "begin if (p1 = 0 and p2 < 0) then return null; if (p1 < 0 and p2 = ceil(p2)) then return power(-p1, p2) * case when p2 / 2 = ceil(p2 / 2) then 1 else -1 end; return power(p1, p2); end",
         ["string2blob"] = "begin return s1; end",
     };
 
