@@ -143,7 +143,8 @@ AuthClient = Srp256, Srp, Legacy_Auth
 WireCrypt = Enabled
 DefaultDbCachePages = 8192
 "@ | Set-Content (Join-Path $target 'firebird.conf') -Encoding ascii
-        if ($kit.Version -eq '5.0') { 'MaxParallelWorkers = 64' | Add-Content (Join-Path $target 'firebird.conf') -Encoding ascii }
+        # For building indexes. It does not change how gbak writes rows: see Session.Convert.
+        if ($kit.Version -eq '5.0') { "ParallelWorkers = 8`r`nMaxParallelWorkers = 64" | Add-Content (Join-Path $target 'firebird.conf') -Encoding ascii }
     }
     else {
         # The tools load fbclient.dll; giving them the embedded library makes them serverless.

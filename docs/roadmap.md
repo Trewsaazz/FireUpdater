@@ -322,6 +322,11 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       second got the message that its result already exists, and the next run called it "already done". *Seen*
 - [x] **8.27 An option with a typing mistake was ignored,** and a name that Windows does not allow for the new file was
       refused only after all the work. Both are said at once now. *Seen*
+- [x] **8.28 Rows came out of a 5.0 result in another order.** With several writers at once, `gbak` mixes them, and an old
+      program that reads without ORDER BY shows that. There is one writer now, which costs about a tenth of the time.
+      *Seen*
+- [x] **8.29 A text of more than 2 GB in one field** stopped the run with an error of the program, because such text was
+      read whole to check it. It is checked in pieces now. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.
@@ -377,7 +382,8 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
       9 seconds for the whole upgrade instead of 13. On a server a table is still read by one, because every reader there
       sees another moment
 - [x] **11.3** Parallel backup of 4.0 sources, and parallel restore to a 5.0 server, if measuring shows a gain. The backup
-      gains half a second on a million rows, so it stays as it is. The restore to a file is parallel
+      gains half a second on a million rows, so it stays as it is. The restore to a file was parallel until 8.28;
+      now only its indexes are
 - [x] **11.4** Keep the computer from going to sleep during a run
 - [x] **11.5** Continue after an interruption from the last finished step: before or after the conversion. Between files only
 - [x] **11.6** Notice an engine that no longer makes progress, and say so

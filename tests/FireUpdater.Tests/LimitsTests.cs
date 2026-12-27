@@ -118,6 +118,34 @@ public sealed partial class LimitsTests : IDisposable
             "select sum(changed) from t", "select count(*) from \"odd	name\" where cast(\"f	f\" as varchar(10) character set utf8) = _utf8 x'F0A09C8E'"]));
     }
 
+    /// <summary>
+    /// No Firebird promises an order without ORDER BY, but programs that never asked for one have always seen the same. Many
+    /// writers at once, as the gbak of 5.0 can, mix the rows.
+    /// </summary>
+    [Theory]
+    [InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
+    public async Task Rows_keep_the_order_in_which_they_are_read(string target)
+    {
+        var source = _folder.File("order.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer not null, name varchar(60));
+            set term ^;
+            execute block as declare i integer = 0; begin while (i < 150000) do begin i = i + 1; insert into t values (:i, 'row ' || :i || uuid_to_char(gen_uuid())); end end^
+            set term ;^
+            commit;
+            delete from t where mod(id, 7) = 0;
+            commit;
+            alter table t add primary key (id);
+            create descending index t_name on t (name);
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        // How often a row is followed by one that did not follow it before.
+        Assert.Equal("0", await _folder.Value(target, result.Output!.Path, "select jumps from (select sum(iif(id > before, 0, 1)) as jumps from (select id, lag(id, 1, 0) over () as before from t))"));
+    }
+
     /// <summary>These letters came with Unicode 4.1, and Firebird 2.5 has 4.0, to which they have nothing to do with each other.</summary>
     [Fact]
     public async Task Values_that_only_the_new_Unicode_version_calls_the_same_are_kept_and_reported()

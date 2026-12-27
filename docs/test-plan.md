@@ -107,9 +107,10 @@ from 2.0 are refused, as they should be.
 - [x] Names with spaces, quotes, dots and `|`, in lower case, that differ only in case, and of more than 31 letters
 - [x] Names with line ends and tabs, and in Japanese, Greek, Russian and Arabic
 - [x] A table whose name begins with `RDB$` (8.3), and code without source (8.2)
-- [ ] Code of 1 MB. 60 KB is covered, 500 KB was tried by hand
+- [ ] Code of 1 MB. 60 KB is covered, 1 MB was tried by hand from 3.0; 2.5 itself takes no more than 64 KB
 - [ ] Settings of the database: sweep, page buffers, forced writes, linger. All were tried by hand from 2.5 and 3.0
-- [ ] 10,000 tables, 50,000 columns and 5,000 procedures
+- [ ] 10,000 tables, 50,000 columns and 5,000 procedures. 3,000 tables with 3,000 triggers were tried by hand: 152 s
+- [x] The rows come in the same order as before when nobody asks for one
 
 ## 5. Old code and functions
 
@@ -167,7 +168,7 @@ be found.
 - [x] A comment that is only `0`
 - [x] The settings around the data, and one letter in an array
 - [ ] Mistakes put into our own code, in `Verify/`, `HeaderPage` and the repairs. Each one that no test notices is a missing
-      test. 32 in `Verify/` were tried by script: ten of them were missing tests, and have one now
+      test. 32 in `Verify/` were tried by script: ten of them were missing tests, which exist now and notice all ten
 
 ## 8. Random databases
 
@@ -175,7 +176,7 @@ be found.
       (`RandomDatabase`). For 2.0, 2.5, 3.0 and 4.0, with names and text in random character sets
 - [x] Random pages of sample databases damaged: a run stops with advice, or everything is there. about 700 tried once, 6 for
       each version with every run, and the same with backups
-- [ ] Compared with plain `gbak` on clean databases: both results must be the same
+- [x] Compared with plain `gbak` on clean databases: a backup of both results is the same, byte for byte
 - [ ] 200 new ones every night: the job is written and has not run yet. One that fails is made as small as possible and becomes a fixture
 
 ## 9. Interruptions
@@ -217,7 +218,8 @@ be found.
 - [x] From 2.0 and 2.5 to a file; from 2.0 to 5.0; from a file to 5.0
 - [x] A change during the run is noticed; a database that appears meanwhile survives
 - [x] Wrong password and wrong version are explained; a user who does not own the database can compare it
-- [ ] From 2.1, 3.0 and 4.0, and to 3.0 and 4.0
+- [x] From 3.0 and 4.0, and to 3.0 and 4.0
+- [ ] From 2.1
 - [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
 - [x] A password with letters outside Western Europe (8.17)
 - [ ] Every combination of login method and encryption

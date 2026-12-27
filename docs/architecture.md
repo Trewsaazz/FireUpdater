@@ -48,7 +48,8 @@ default: its shared memory has machine-wide names, and a private folder fails wh
 4. **Convert.** The source's `gbak` writes a backup and the target's restores it at the same time, under the old owner's
    name (`Tool.RunJoined`), so no backup file takes up space. The restoring one knows by itself when it has everything;
    the other is not waited for, because the `gbak` of 2.5 takes three seconds to end. The empty copy of step 3 is made
-   the same way.
+   the same way. Rows are written by one writer: with several (`-par`) they end up in another order, and programs that
+   read without ORDER BY show that. The 5.0 engine does build indexes with several (`ParallelWorkers`).
 5. **Repair.** For 4.0 and later, the functions of ib_udf and fbudf are replaced (see below). Indexes that needed them
    are built.
 6. **Verify.** The result is read the same way and `Comparer` compares. What is not known to be harmless is an error.

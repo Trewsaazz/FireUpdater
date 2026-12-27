@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace FireUpdater.Tests;
 
@@ -107,7 +109,35 @@ public sealed class RandomTests
 
         Assert.True(result.Verified, $"to {target}: {UpgradeTests.Describe(result)}");
         // An opinion that is not ours: what isql prints on both sides.
-        Assert.Equal(await Dump(folder, engine == "2.0" ? "2.5" : engine, source, database), await Dump(folder, target.Version, result.Output!.Path, database));
+        var reader = Engine.ForSource(engine);
+        Assert.Equal(await Dump(folder, reader.Version, source, database), await Dump(folder, target.Version, result.Output!.Path, database));
+        // And another: a database that needs no help comes out as the one that Firebird makes alone, byte for byte.
+        if (result.Repairs.Count > 0) return;
+        await Gbak(folder, reader, "-b", "-g", "source.fdb", "plain.fbk");
+        var hasSmallPages = BitConverter.ToUInt16(await File.ReadAllBytesAsync(source, TestFolder.Cancel), 16) < 8192;
+        await Gbak(folder, target, ["-c", .. hasSmallPages ? new[] { "-p", "8192" } : [], "plain.fbk", "plain.fdb"]);
+        File.Copy(result.Output!.Path, folder.File("fires.fdb"));
+        await Gbak(folder, target, "-b", "-g", "fires.fdb", "fires.fbk");
+        await Gbak(folder, target, "-b", "-g", "plain.fdb", "plain2.fbk");
+        Assert.Equal(await Backup(folder.File("plain2.fbk"), "plain.fdb"), await Backup(folder.File("fires.fbk"), "fires.fdb"));
+    }
+
+    private static async Task Gbak(TestFolder folder, Engine engine, params string[] arguments)
+    {
+        var result = await Tool.Run(engine, "gbak", arguments, folder.Path, "SYSDBA", null, null, TestFolder.Cancel);
+        Assert.True(result.ExitCode == 0, $"gbak of {engine}: {string.Join("\n", result.Output)}");
+    }
+
+    /// <summary>The sum of a backup file without the name of the database and the time, which are in its first part.</summary>
+    private static async Task<string> Backup(string file, string name)
+    {
+        var bytes = await File.ReadAllBytesAsync(file, TestFolder.Cancel);
+        var start = Encoding.Latin1.GetString(bytes, 0, 1024);
+        // The first name is followed by a type and a length, and then the time as "Sun Dec 27 03:13:37 2026".
+        var time = start.IndexOf(name, StringComparison.OrdinalIgnoreCase) + name.Length + 2;
+        Assert.True(start[time - 1] == 24, "This is not how a backup starts.");
+        start = start.Remove(time, 24).Replace(name, "", StringComparison.OrdinalIgnoreCase);
+        return $"{bytes.Length} bytes, {Convert.ToHexString(SHA256.HashData([.. Encoding.Latin1.GetBytes(start), .. bytes[1024..]]))}";
     }
 
     private static async Task<string> Dump(TestFolder folder, string engine, string file, RandomDatabase database)

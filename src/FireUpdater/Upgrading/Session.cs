@@ -259,7 +259,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         if (structureOnly) restore.Add("-m");
         if (options.NameCharset is not null && !CanRepair) restore.AddRange(["-fix_fss_metadata", options.NameCharset]);
         if (options.DataCharset is not null && !CanRepair) restore.AddRange(["-fix_fss_data", options.DataCharset]);
-        if (options.Target == Engine.V50 && !isServer) restore.AddRange(["-par", Math.Clamp(Environment.ProcessorCount, 1, 8).ToString()]);
+        // Not -par: with several writers the rows end up in another order, and programs that read without ORDER BY show that.
+        // Indexes are built in parallel all the same, by a setting in the engine's firebird.conf.
         restore.AddRange(["stdin", database]);
         var target = Target(database, local: !isServer);
         var follow = Follow([], hasIndexes: true);

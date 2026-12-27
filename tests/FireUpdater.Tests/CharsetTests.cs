@@ -10,6 +10,30 @@ public sealed class CharsetTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
+    /// <summary>However a text is cut into pieces, the answer is that for the whole.</summary>
+    [Fact]
+    public void Text_in_pieces_is_judged_like_the_whole()
+    {
+        var random = new Random(1);
+        var valid = 0;
+        for (var round = 0; round < 20000; round++)
+        {
+            var text = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, random.Next(12)).Select(_ => random.Next(5) switch { 0 => "a", 1 => "ñ", 2 => "€", 3 => "😀", _ => "\u07FF" })));
+            if (text.Length > 0 && random.Next(3) == 0) text[random.Next(text.Length)] = (byte)random.Next(256);
+            if (random.Next(5) == 0) text = text[..random.Next(text.Length + 1)];
+            var check = new Utf8Check();
+            for (var rest = text.AsSpan(); rest.Length > 0;)
+            {
+                var size = random.Next(1, Math.Min(rest.Length, 6) + 1);
+                check.Add(rest[..size]);
+                rest = rest[size..];
+            }
+            Assert.True(TextRepair.IsValidUtf8(text) == check.IsValid, Convert.ToHexString(text));
+            if (check.IsValid) valid++;
+        }
+        Assert.InRange(valid, 5000, 19000);
+    }
+
     [Theory]
     [InlineData("61EDA0BDEDB88062", "61F09F988062")] // a, two halves, b
     [InlineData("EDA0BDEDB880EDA0B5EDB292", "F09F9880F09D9292")]

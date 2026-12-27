@@ -233,7 +233,11 @@ internal sealed unsafe class Database : IDisposable
     public byte[] ReadBlob(long id)
     {
         var content = new MemoryStream();
-        ReadBlob(id, new byte[32768], piece => content.Write(piece.Span));
+        ReadBlob(id, new byte[32768], piece =>
+        {
+            if (content.Length + piece.Length > Array.MaxLength) throw new UserException("A text of more than 2 GB is not valid in its character set.", "That is too large to be corrected here. Correct or remove it in the original, then run this again.");
+            content.Write(piece.Span);
+        });
         return content.ToArray();
     }
 

@@ -320,15 +320,8 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         {
             switch (rows.Columns[i].Type)
             {
-                case SqlType.Blob when field.IsText && field.Charset is UnicodeFss or Utf8:
-                    WriteText(database.ReadBlob(rows.BlobId(i)), field, _encodings[i], result);
-                    break;
                 case SqlType.Blob:
-                    using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-                    {
-                        WriteLength(database.ReadBlob(rows.BlobId(i), _segment, piece => hash.AppendData(piece.Span)));
-                        Write(hash.GetHashAndReset());
-                    }
+                    WriteBlob(rows.BlobId(i), field, _encodings[i], result);
                     break;
                 case SqlType.Array:
                     var slice = database.ReadArray(rows.BlobId(i), array!);
@@ -348,7 +341,37 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             }
         }
 
+        /// <summary>In pieces, because one can be larger than the memory. Only text that is wrong is read again as a whole.</summary>
+        private void WriteBlob(long id, Field field, Encoding? encoding, TableFingerprint result)
+        {
+            var isUnicode = field.IsText && field.Charset is UnicodeFss or Utf8;
+            var check = new Utf8Check();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var length = database.ReadBlob(id, _segment, piece =>
+            {
+                hash.AppendData(piece.Span);
+                if (isUnicode) check.Add(piece.Span);
+            });
+            if (isUnicode && (!check.IsValid || encoding is not null && !onlyWrong))
+            {
+                var text = Examine(database.ReadBlob(id), field, encoding, result);
+                WriteLength(text.Length);
+                Write(SHA256.HashData(text));
+                return;
+            }
+            WriteLength(length);
+            Write(hash.GetHashAndReset());
+        }
+
         private void WriteText(ReadOnlySpan<byte> bytes, Field field, Encoding? encoding, TableFingerprint result)
+        {
+            bytes = Examine(bytes, field, encoding, result);
+            WriteLength(bytes.Length);
+            Write(bytes);
+        }
+
+        /// <summary>Counts what is wrong with a text, and returns it as it will be in the new database.</summary>
+        private ReadOnlySpan<byte> Examine(ReadOnlySpan<byte> bytes, Field field, Encoding? encoding, TableFingerprint result)
         {
             if (field.Charset is UnicodeFss or Utf8 && !Ascii.IsValid(bytes))
             {
@@ -375,8 +398,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             }
             else if (!TextRepair.IsValidAsian(field.Charset, bytes)) CountRow(result, result.BrokenAsianText, field.Name);
             else if (field.Charset == 0 && !Ascii.IsValid(bytes)) Count(result.UndeclaredText, field.Name);
-            WriteLength(bytes.Length);
-            Write(bytes);
+            return bytes;
         }
 
         /// <summary>Counts a row that the new Firebird may refuse, and names the first ones.</summary>
