@@ -32,12 +32,22 @@ internal sealed class TestFolder : IDisposable, IProgressView
 
     public Task<UpgradeResult> Check(UpgradeOptions options) => Run(options, new Upgrader(options, this).Check);
 
-    /// <summary>What must hold for every run, however it ends: the source is as it was, and nothing unfinished stays.</summary>
+    /// <summary>What must hold for every run, however it ends: the source is as it was, nothing unfinished stays, and a result is sound.</summary>
     private async Task<UpgradeResult> Run(UpgradeOptions options, Func<CancellationToken, Task<UpgradeResult>> run)
     {
         var source = options.Source is { IsServer: false } file && System.IO.File.Exists(file.Path) ? file.Path : null;
         var before = source is null ? "" : Hash(source);
-        try { return await run(Cancel); }
+        try
+        {
+            var result = await run(Cancel);
+            if (result is { Verified: true, Output: { IsServer: false } output })
+            {
+                // An opinion that is not ours: Firebird's own check of the file.
+                var check = await Tool.Run(options.Target, "gfix", ["-validate", "-full", output.Path], Path, "SYSDBA", null, null, Cancel);
+                Assert.True(check.ExitCode == 0 && check.Output.Count == 0, string.Join("\n", check.Output));
+            }
+            return result;
+        }
         finally
         {
             if (source is not null) Assert.Equal(before, Hash(source));

@@ -155,6 +155,25 @@ public sealed class ComparerTests : IDisposable
         Assert.Equal(["Table T"], Errors(new Fingerprint { Dialect = 3 }, damaged));
     }
 
+    /// <summary>The same definitions and the same rows, but what is calculated from them is something else.</summary>
+    [Fact]
+    public async Task Computed_columns_and_views_are_compared_by_what_they_return()
+    {
+        foreach (var name in new[] { "one.fdb", "another.fdb" })
+            await _folder.Sql("5.0", _folder.File(name), """
+                create table t (id integer not null primary key, c computed by (char_length(rdb$get_context('SYSTEM', 'DB_NAME'))));
+                create view v (id, c) as select id, char_length(rdb$get_context('SYSTEM', 'DB_NAME')) from t;
+                create view same (id) as select id from t;
+                commit;
+                insert into t (id) values (1);
+                """, create: "");
+
+        var differences = await Verify(_folder.File("one.fdb"), _folder.File("another.fdb"));
+
+        Assert.Equal(["Computed columns of T", "View V"], differences.Where(difference => difference.Severity == Severity.Warning).Select(difference => difference.What));
+        Assert.DoesNotContain(differences, difference => difference.Severity == Severity.Error);
+    }
+
     [Fact]
     public async Task What_a_restore_does_not_keep_is_said()
     {

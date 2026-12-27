@@ -58,7 +58,6 @@ public sealed partial class LimitsTests : IDisposable
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         var output = result.Output!.Path;
         Assert.Equal(await Export(engine, source), await Export("5.0", output));
-        Assert.Empty(await Tool("gfix", "-v", "-full", output));
         await Tool("gbak", "-b", output, _folder.File("again.fbk"));
         await Tool("gbak", "-c", _folder.File("again.fbk"), _folder.File("again.fdb"));
 

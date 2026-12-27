@@ -20,7 +20,8 @@ A test that upgrades a database checks all of this, in one shared method, so tha
 - [x] The source has the same SHA-256 as before
 - [x] Nothing unfinished is left behind
 - [ ] `check` said beforehand what would happen. A problem that only shows up later is a failure of the check
-- [ ] The result passes `gfix -validate -full`, and can be backed up and restored again with its own version
+- [x] The result passes `gfix -validate -full`
+- [ ] The result can be backed up and restored again with its own version. `LimitsTests` does it
 - [ ] A second, independent comparison agrees: both databases exported as text with `isql` and compared. A mistake in our
       own reader would otherwise be on both sides and stay hidden. The random databases have this and `gfix`
 
@@ -74,7 +75,8 @@ from 2.0 are refused, as they should be.
 - [x] Wrong text in UTF8 and UNICODE_FSS columns, in keys, indexes and long values, without starting triggers
 - [x] A character set that cannot read the text is refused, and a second answer works
 - [x] A name that is too long once corrected
-- [ ] Each of the 42 character sets the program offers, with every byte it has, as names and as data
+- [x] Each of the 42 character sets the program offers, with every byte or pair of bytes it has, against the tables of the
+      engine (`CharsetTests`)
 - [ ] Every Firebird character set as a column, with each of its collations
 - [x] Malformed text in SJIS_0208, EUCJ_0208, KSC_5601, BIG_5 and GB_2312: every pair of bytes, against the engine (8.9)
 - [ ] Text in two old character sets in one database, one table, and one column (10.4)
