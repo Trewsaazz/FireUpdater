@@ -157,7 +157,8 @@ The report lists what applies to your database. These come up most:
 - **Users are not in the database.** Move them with `fireupdater users`. It makes new passwords, or keeps the old ones
   with `--keep-passwords`, for which it needs the security database: a running server does not give out passwords. The
   script also has the comments and extra attributes of accounts, who may create databases, and mappings. It says how to
-  run it. Keep it private.
+  run it. Keep it private. A database of 3.0 or later that is its own security database (`SecurityDatabase` in
+  `databases.conf`) does have its users: they come along with their passwords.
 - **Old library functions.** Firebird 4.0 and later no longer have `ib_udf` and `fbudf`. Their functions are replaced by
   ones that give the same answers, also for amounts that are rounded. Only mathematics such as `SIN` and `BIN_AND` give
   NULL for NULL now, where the library calculated with 0. The report names the ones your database has.

@@ -268,6 +268,9 @@ be found.
 - [x] Inactive users, the same name in both login methods (8.37), quotes and other scripts in names, no names filled in
 - [x] Comments, attributes, mappings and who may create databases, from files and running servers of 3.0 and 4.0; accounts
       from running 2.0 and 2.5 servers (12.4)
+- [x] A database that is its own security database. By hand, from 3.0 and 4.0: its users sign in at a 5.0.5 server with their
+      old passwords
+- [x] The settings of the old server, every one of them, on a new server: it starts, and takes a database (8.58)
 - [x] Passwords never appear in the command line of a process, a log, a report or a file that stays behind
 
 ## 13. Commands and screen

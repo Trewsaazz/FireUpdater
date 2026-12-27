@@ -52,8 +52,12 @@ internal static partial class ServerSettings
             if (Remarks.TryGetValue(name, out var remark)) text.AppendLine($"# {remark}");
             text.AppendLine(isGone ? $"# {name} = {value}   (Firebird {version} no longer has this)" : name.Equals("SecurityDatabase", StringComparison.OrdinalIgnoreCase) ? $"# {name} = {value}" : $"{name} = {value}");
         }
-        return text.ToString();
+        // The new server would open no database at all with the plug-in of the old one, which it does not have.
+        return EnginePlugin().Replace(text.ToString(), target.IsAtLeast(Engine.V40) ? "Engine13" : "Engine12");
     }
+
+    [GeneratedRegex(@"\bEngine1\d\b", RegexOptions.IgnoreCase)]
+    private static partial Regex EnginePlugin();
 
     /// <summary>Every line that is no comment, with the block in braces that can follow it.</summary>
     private static List<List<string>> Entries(string file)

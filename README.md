@@ -46,8 +46,9 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 - Try your programs with the new database before you retire the old one, and keep the original for a while. Identical
   data does not mean that a 15-year-old program accepts the new server: it may need a newer client library (`fbclient`),
   or the old login method switched on.
-- Users and passwords are not in the database. `fireupdater users` makes a script for them. The script contains
-  passwords or hashes, so keep it private and delete it after use.
+- Users and passwords are not in the database, unless it is its own security database, which is possible since 3.0.
+  `fireupdater users` makes a script for them. The script contains passwords or hashes, so keep it private and delete it
+  after use.
 - Replaced library functions give the same answers as before. Only mathematics such as `SIN` and `BIN_AND` give NULL for
   NULL, where the library calculated with 0. The report names the ones a database has.
 - Functions from other vendors' libraries cannot be converted. The report lists them and what uses them. Firebird does not

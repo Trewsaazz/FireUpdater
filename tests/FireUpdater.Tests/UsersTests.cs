@@ -155,6 +155,30 @@ public sealed class UsersTests : IDisposable
         Assert.DoesNotContain("employee", text);
     }
 
+    /// <summary>The worst that can come along: every setting that the old firebird.conf explains, no longer behind a #.</summary>
+    [Theory]
+    [InlineData("Firebird-2.5.9", "Firebird-3.0", "3.0"), InlineData("Firebird-2.5.9", "Firebird-5.0", "5.0"), InlineData("Firebird-3.0", "Firebird-4.0", "4.0")]
+    [InlineData("Firebird-3.0", "Firebird-5.0", "5.0"), InlineData("Firebird-4.0", "Firebird-5.0", "5.0")]
+    public async Task The_new_server_works_with_the_settings_of_the_old_one(string oldKit, string newKit, string version)
+    {
+        var archive = Directory.EnumerateFiles(Path.Combine(PrivateServer.Root(), "third_party", "download"), oldKit + "*.zip").Where(file => !file.Contains("embed")).Order().Last();
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(archive))
+        using (var reader = new StreamReader(zip.GetEntry("firebird.conf")!.Open()))
+        {
+            var lines = (await reader.ReadToEndAsync(TestFolder.Cancel)).Split('\n').Select(line => line.Trim());
+            await File.WriteAllLinesAsync(_folder.File("firebird.conf"), lines.Where(line => System.Text.RegularExpressions.Regex.IsMatch(line, @"^#\w+\s*=")).Select(line => line[1..]), TestFolder.Cancel);
+        }
+        string[] own = ["RemoteServicePort", "RemoteBindAddress", "RemoteServiceName", "IpcName", "RemotePipeName", "ServerMode"]; // of the test
+        var settings = ServerSettings.Write(_folder.Path, Engine.ForTarget(version)).Split('\n').Where(line => !own.Any(name => line.StartsWith(name, StringComparison.OrdinalIgnoreCase))).ToList();
+        Assert.True(settings.Count > 20);
+        TestContext.Current.TestOutputHelper!.WriteLine(string.Join("\n", settings));
+
+        using var server = new PrivateServer(newKit, access: string.Join("\n", settings) + "\n");
+
+        var result = await _folder.Upgrade(_folder.Options(_folder.Fixture("fb20-clean"), version) with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password });
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+    }
+
     [Theory]
     [InlineData("2.0.7"), InlineData("2.1.7"), InlineData("2.5.9")]
     public async Task A_running_2_x_server_lists_its_accounts(string version)

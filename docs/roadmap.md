@@ -402,6 +402,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       the one that is missing. A Firebird program that crashes no longer opens a window that waits for a click.
 - [x] **8.57 A folder for the result that cannot be written to, with temporary files elsewhere.** That was only found when
       the result was ready. It is tried first now.
+- [x] **8.58 The engine's name in old settings.** `fireupdater settings` passed on `Providers = Remote, Engine12, Loopback`,
+      with which a server of 4.0 or 5.0 opens no database. It writes the name that the new server has.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 
