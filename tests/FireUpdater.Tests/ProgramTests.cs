@@ -459,17 +459,46 @@ public sealed class ProgramTests : IDisposable
         Assert.DoesNotContain("listed in the report", output);
     }
 
+    /// <summary>A working copy whose mark is wrong could be written to, by a trigger or a shadow, and nothing else would show it.</summary>
+    [Theory]
+    [InlineData("2.5", 1), InlineData("2.5", 3), InlineData("3.0", 1), InlineData("3.0", 3), InlineData("4.0", 3), InlineData("5.0", 1), InlineData("5.0", 3)]
+    public async Task The_header_is_read_and_marked_as_the_engine_does(string engine, int dialect)
+    {
+        var file = _folder.File("source.fdb");
+        await _folder.Sql(engine, file, "create table t (id integer);", create: "", dialect: dialect);
+        var made = HeaderPage.Read(file);
+        Assert.Equal((engine, dialect, false), (made.Version, made.Dialect, made.ReadOnly));
+
+        HeaderPage.MakeCopyReadOnly(file, made.OdsMajor);
+
+        Assert.True(HeaderPage.Read(file).ReadOnly);
+        await File.WriteAllTextAsync(_folder.File("write.sql"), "insert into t values (1);\n", TestFolder.Cancel);
+        var refused = await Tool.Run(new Engine(engine), "isql", ["-q", "-bail", "-i", "write.sql", file], _folder.Path, "SYSDBA", null, null, TestFolder.Cancel);
+        Assert.NotEqual(0, refused.ExitCode);
+        Assert.Contains(refused.Output, line => line.Contains("read-only database"));
+        // And as the engine itself marks it.
+        HeaderPage.MakeCopyWritable(file, made.OdsMajor);
+        Assert.Equal(0, (await Tool.Run(new Engine(engine), "gfix", ["-mode", "read_only", file], _folder.Path, "SYSDBA", null, null, TestFolder.Cancel)).ExitCode);
+        Assert.True(HeaderPage.Read(file).ReadOnly);
+    }
+
+    [Fact]
+    public void A_database_of_2_1_is_called_that() => Assert.Equal("2.1", HeaderPage.Read(_folder.Fixture("fb21-clean")).Version);
+
     [Fact]
     public async Task An_encrypted_database_is_refused()
     {
         var encrypted = _folder.File("encrypted.fdb");
         await _folder.Sql("3.0", encrypted, "create table t (id integer);", create: "");
         var bytes = await File.ReadAllBytesAsync(encrypted, TestFolder.Cancel);
-        bytes[42] |= 0x40;
-        await File.WriteAllBytesAsync(encrypted, bytes, TestFolder.Cancel);
-        Assert.Contains("encrypted", Assert.Throws<UserException>(() => HeaderPage.Read(encrypted)).Message);
-
-
+        // Encrypted, or on the way there.
+        foreach (var flag in new byte[] { 0x40, 0x04 })
+        {
+            var marked = bytes.ToArray();
+            marked[42] |= flag;
+            await File.WriteAllBytesAsync(encrypted, marked, TestFolder.Cancel);
+            Assert.Contains("encrypted", Assert.Throws<UserException>(() => HeaderPage.Read(encrypted)).Message);
+        }
     }
 
     [Fact]

@@ -69,6 +69,9 @@ No Firebird after 1.5 opens a 1.x or InterBase 6 database. FireUpdater backs it 
 and checks that every table has the same number of rows. The full comparison starts from there. For an older InterBase,
 make a backup with its own `gbak` and give that.
 
+A 1.x database cannot be read through its server. Copy the file while the server is stopped, or make a backup with the
+server's own `gbak`. Only `fireupdater users` works with a running 1.x server.
+
 ## Databases on a server
 
 Write the server before the path. Add the port when it is not 3050.
