@@ -29,12 +29,19 @@ internal static class ResultView
         console.WriteLine();
     }
 
-    public static void ShowDifferences(IAnsiConsole console, IReadOnlyCollection<Difference> differences)
+    /// <param name="inReport">Whether a report will have the whole list. Without one, everything is shown.</param>
+    public static void ShowDifferences(IAnsiConsole console, IReadOnlyCollection<Difference> differences, bool inReport)
     {
-        foreach (var difference in differences.Where(difference => difference.Severity == Severity.Error).Take(30))
-            Indented(console, $"{difference.What} {difference.Detail}", 4);
-        foreach (var difference in differences.Where(difference => difference.Severity == Severity.Warning).Take(10))
-            Indented(console, $"Note: {difference.What} {difference.Detail}", 4);
+        Show(Severity.Error, 30, "");
+        Show(Severity.Warning, 10, "Note: ");
+
+        void Show(Severity severity, int most, string label)
+        {
+            var all = differences.Where(difference => difference.Severity == severity).ToList();
+            var shown = inReport ? most : all.Count;
+            foreach (var difference in all.Take(shown)) Indented(console, $"{label}{difference.What} {difference.Detail}", 4);
+            if (all.Count > shown) Indented(console, $"{label}and {all.Count - shown:N0} more, listed in the report", 4);
+        }
     }
 
     private static void Indented(IAnsiConsole console, string text, int indent) =>

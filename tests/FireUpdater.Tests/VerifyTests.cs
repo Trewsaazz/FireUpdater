@@ -185,4 +185,21 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
         Assert.Equal(["Table ONE"], await Different("update one set b = case a when 1 then 2 when 2 then 1 else b end where a = 2 or a = 1;"));
         Assert.Equal(["Table ONE", "Table TWO"], await Different("update one set a = 5, b = 5 where a = 2; update two set a = 2, b = 2 where a = 5;"));
     }
+
+    [Fact]
+    public void Differences_that_are_not_shown_are_counted()
+    {
+        var differences = Enumerable.Range(1, 40).Select(i => new Difference(Severity.Error, $"Table T{i}", "is missing"))
+            .Concat(Enumerable.Range(1, 12).Select(i => new Difference(Severity.Warning, $"View W{i}", "cannot be calculated"))).ToList();
+        string Shown(bool inReport)
+        {
+            using var text = new StringWriter();
+            Terminal.ResultView.ShowDifferences(Spectre.Console.AnsiConsole.Create(new() { Ansi = Spectre.Console.AnsiSupport.No, Out = new Spectre.Console.AnsiConsoleOutput(text) }), differences, inReport);
+            return text.ToString();
+        }
+
+        Assert.Equal(52, Shown(false).Split('\n').Count(line => line.Contains("is missing") || line.Contains("cannot be calculated")));
+        Assert.Contains("    and 10 more, listed in the report", Shown(true));
+        Assert.Contains("    Note: and 2 more, listed in the report", Shown(true));
+    }
 }

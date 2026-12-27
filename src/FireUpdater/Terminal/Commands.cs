@@ -160,7 +160,7 @@ internal sealed class VerifyCommand : AsyncCommand<VerifySettings>
             }
             AnsiConsole.WriteLine();
             AnsiConsole.MarkupLine(identical ? "  [green]Identical.[/]" : "  [red]Not identical:[/]");
-            ResultView.ShowDifferences(AnsiConsole.Console, differences);
+            ResultView.ShowDifferences(AnsiConsole.Console, differences, inReport: false);
             return identical ? ExitCodes.Done : ExitCodes.NotIdentical;
         }
         catch { (view as ConsoleView)?.Interrupt(); throw; }
@@ -315,7 +315,7 @@ internal static class Runner
             return Code(result);
         }
         if (showProblems) ResultView.ShowProblems(AnsiConsole.Console, result.Problems, inReport: result.Output is not null);
-        ResultView.ShowDifferences(AnsiConsole.Console, result.Differences);
+        ResultView.ShowDifferences(AnsiConsole.Console, result.Differences, inReport: result.Output is not null);
         if (result.Output is { } output)
         {
             AnsiConsole.WriteLine();
