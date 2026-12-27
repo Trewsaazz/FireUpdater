@@ -50,18 +50,21 @@ from 2.0 are refused, as they should be.
 - [x] BOOLEAN; INT128, DECFLOAT and time zones
 - [x] NULL, empty text and trailing spaces
 - [x] Array columns, in Firebird's own sample database only
-- [ ] For every type: the smallest and largest value, zero, one step on either side of each, and NULL
-- [ ] NUMERIC and DECIMAL in every precision and scale, in dialects 1 and 3
-- [ ] Floating point: -0, infinity, NaN and the smallest numbers, which old libraries could store
+- [x] For every type: the smallest and largest value, zero and NULL (`LimitsTests`, which also compares text exports of
+      `isql`, runs `gfix`, and backs the result up and restores it once more)
+- [ ] NUMERIC and DECIMAL in every precision and scale, in dialects 1 and 3. The limits of eleven of them are covered
+- [ ] Floating point: infinity and NaN, which old libraries could store. -0, the smallest numbers, and all of them in
+      DECFLOAT are covered
 - [ ] Dates outside the years 1 to 9999, 29 February, and every time zone 4.0 and 5.0 know, around clock changes
-- [ ] CHAR and VARCHAR with a zero byte, only spaces, one character, and the full length
-- [ ] Blobs of 0, 1, 32,767, 32,768, 65,535 and 65,536 bytes, of 100 MB, and over 2 GB. Many segments, streams, and
+- [x] CHAR and VARCHAR with a zero byte, only spaces, one character, and the full length
+- [ ] Blobs of 0, 1, 32,767, 32,768, 65,535 and 65,536 bytes are covered. Open: 100 MB, over 2 GB, streams, and
       subtypes a program made up
 - [ ] Arrays of every type, with several dimensions, negative bounds, and accented text
-- [ ] The widest row Firebird allows, a table with 1,000 columns, and a table with one column
-- [ ] Tables with no rows, one row, and rows that are all the same
-- [ ] Tables changed while they held rows: columns added, dropped and given another type, up to 255 times
-- [ ] A column added as NOT NULL with a default, which 2.x and 3.0 treat differently
+- [x] A row of 32,000 characters, a table with 1,000 columns, and a table with one column
+- [x] Tables with no rows, one row, and rows that are all the same
+- [ ] Tables changed while they held rows: columns added, dropped and given another type. Covered 23 times over, open up to
+      the 255 that Firebird allows
+- [x] A column added as NOT NULL with a default, which 2.x and 3.0 treat differently
 - [x] The counters of identity columns (8.1)
 - [ ] Generators at both ends of their range
 

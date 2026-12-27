@@ -1,0 +1,133 @@
+using System.Text.RegularExpressions;
+
+namespace FireUpdater.Tests;
+
+/// <summary>
+/// Every type at its limits. The result is not only judged by our own comparison: isql writes both databases as text, gfix
+/// looks through the new one, and it has to survive another backup and restore.
+/// </summary>
+public sealed partial class LimitsTests : IDisposable
+{
+    private readonly TestFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Theory]
+    [InlineData("2.5", 1), InlineData("2.5", 3), InlineData("3.0", 3), InlineData("4.0", 3)]
+    public async Task Every_type_at_its_limits_arrives_as_it_was(string engine, int dialect)
+    {
+        var columns = Columns(engine, dialect).ToList();
+        var tables = columns.Select((_, i) => $"select * from t{i} order by id;")
+            .Append("select id, char_length(b), octet_length(x), hash(x) from big order by id;")
+            .Append("select * from wide order by id;").Append("select * from single order by a;").Append("select * from altered order by id;");
+        var source = _folder.File("limits.fdb");
+        await _folder.Sql(engine, source, string.Join('\n', columns.Select((column, i) => $"create table t{i} (id integer not null primary key, v {column.Type});").Append("commit;")
+            .Concat(columns.SelectMany((column, i) => column.Values.Prepend("null").Select((value, id) => $"insert into t{i} values ({id}, {value});")))) + $"""
+
+            create table big (id integer not null primary key, b blob sub_type binary, x blob sub_type text segment size 1);
+            create table wide (id integer not null primary key, {string.Join(", ", Enumerable.Range(1, 999).Select(i => $"w{i} smallint"))});
+            create table single (a integer);
+            create table empty (a integer, b blob);
+            create table altered (id integer not null primary key, a smallint, b varchar(5));
+            commit;
+            set term ^;
+            execute block as declare n integer = 0; declare size integer; declare b blob sub_type text character set none; begin
+                for select 1 from rdb$database union all select 32767 from rdb$database union all select 32768 from rdb$database
+                    union all select 65535 from rdb$database union all select 65536 from rdb$database union all select 1000000 from rdb$database into :size do
+                begin
+                    n = n + 1; b = '';
+                    while (char_length(b) < size) do b = b || rpad(_win1252 '', minvalue(size - char_length(b), 10000), _win1252 'Az09 ');
+                    insert into big values (:n, :b, :b);
+                end
+            end^
+            set term ;^
+            insert into wide (id, w1, w999) values (1, 2, 3);
+            insert into wide (id) values (2);
+            insert into single values (null); insert into single values (7); insert into single values (7);
+            insert into altered values (1, 5, 'x');
+            commit;
+            {string.Join('\n', Enumerable.Range(1, 20).Select(i => $"alter table altered add n{i} integer default {i} not null; commit; insert into altered (id, a, b) values ({i + 1}, {i}, 'y{i}'); commit;"))}
+            alter table altered alter a type integer; commit;
+            alter table altered alter b type varchar(50); commit;
+            alter table altered drop n3; commit;
+            insert into altered (id, a, b) values (99, 100000, 'longer than it could be before');
+            """, create: "page_size 8192 default character set win1252", dialect: dialect);
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var output = result.Output!.Path;
+        Assert.Equal(await Export(engine, source), await Export("5.0", output));
+        Assert.Empty(await Tool("gfix", "-v", "-full", output));
+        await Tool("gbak", "-b", output, _folder.File("again.fbk"));
+        await Tool("gbak", "-c", _folder.File("again.fbk"), _folder.File("again.fdb"));
+
+        async Task<List<string>> Export(string version, string database)
+        {
+            // Opening a database changes its header, and a source must stay what it was.
+            var copy = _folder.File($"export-{version}.fdb");
+            File.Copy(database, copy);
+            await File.WriteAllTextAsync(_folder.File("export.sql"), $"connect '{copy}' user 'SYSDBA';\nset list on;\nset blobdisplay all;\n{string.Join('\n', tables)}\n", TestFolder.Cancel);
+            var exported = await FireUpdater.Tool.Run(new Engine(version), "isql", ["-q", "-bail", "-i", "export.sql"], _folder.Path, "SYSDBA", null, null, TestFolder.Cancel);
+            Assert.True(exported.ExitCode == 0, string.Join('\n', exported.Output.TakeLast(5)));
+            // The versions write the number of a blob, and a zero, in their own way.
+            return exported.Output.Select(line => Spaces().Replace(Zero().Replace(BlobNumber().Replace(line, "blob"), "0"), " ").Trim()).Where(line => line != "").ToList();
+        }
+
+        async Task<List<string>> Tool(string tool, params string[] arguments)
+        {
+            var run = await FireUpdater.Tool.Run(Engine.V50, tool, arguments, _folder.Path, "SYSDBA", null, null, TestFolder.Cancel);
+            Assert.True(run.ExitCode == 0, string.Join('\n', run.Output));
+            return [.. run.Output.Where(line => line.Trim() != "")];
+        }
+    }
+
+    [GeneratedRegex(@"\b[0-9a-f]+:[0-9a-f]+\b")]
+    private static partial Regex BlobNumber();
+
+    [GeneratedRegex(@"\b0\.0+\b")]
+    private static partial Regex Zero();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
+    private static IEnumerable<(string Type, string[] Values)> Columns(string engine, int dialect)
+    {
+        var version = double.Parse(engine, System.Globalization.CultureInfo.InvariantCulture);
+        var modern = dialect == 3;
+        yield return ("smallint", ["0", "1", "-1", "32767", "-32768"]);
+        yield return ("integer", ["0", "2147483647", "-2147483648"]);
+        if (modern) yield return ("bigint", ["0", "9223372036854775807", "-9223372036854775807 - 1"]);
+        if (version >= 4) yield return ("int128", ["0", "170141183460469231731687303715884105727", "-170141183460469231731687303715884105727 - 1"]);
+        (int, int)[] precisions = modern ? [(4, 0), (4, 4), (9, 2), (9, 9), (10, 1), (18, 0), (18, 18)] : [(4, 2), (9, 9), (15, 0), (15, 4)];
+        if (version >= 4) precisions = [.. precisions, (19, 0), (38, 0), (38, 10), (38, 38)];
+        foreach (var (precision, scale) in precisions)
+            foreach (var kind in new[] { "numeric", "decimal" })
+            {
+                string Number(string digits) => scale == 0 ? digits : digits.PadLeft(scale + 1, '0').Insert(Math.Max(digits.Length, scale + 1) - scale, ".");
+                var most = Number(new string('9', precision));
+                yield return ($"{kind}({precision},{scale})", ["0", Number("1"), $"-{Number("1")}", most, $"-{most}"]);
+            }
+        yield return ("float", ["0", "-1e0", "3.4e38", "-3.4e38", "1.2e-38", "0.1"]);
+        yield return ("double precision", ["0", "-0e0", "1.7e308", "-1.7e308", "1e-300", "0.1", "0.30000000000000004", .. version >= 4 ? ["2.2250738585072014e-308", "5e-324"] : Array.Empty<string>()]);
+        yield return ("date", modern ? ["date '0001-01-01'", "date '9999-12-31'", "date '1858-11-17'", "date '2000-02-29'"] : ["'10-JAN-1000'", "'31-DEC-9999'", "'29-FEB-2000'"]);
+        if (modern) yield return ("time", ["time '00:00:00.0000'", "time '23:59:59.9999'"]);
+        yield return ("timestamp", ["'10-JAN-1000 00:00:00.0000'", "'31-DEC-9999 23:59:59.9999'", "'29-FEB-2000 12:34:56.7891'"]);
+        foreach (var charset in new[] { "win1252", "utf8", "none", "octets" })
+        {
+            string[] accents = charset is "win1252" or "utf8" ? ["_win1252 x'E9F1'"] : [];
+            yield return ($"char(5) character set {charset}", ["''", "'a'", "'     '", "'abcde'", "' a '", "ascii_char(0)", .. accents]);
+            yield return ($"varchar(5) character set {charset}", ["''", "' '", "'     '", "'a  '", "'abcde'", "ascii_char(0)", "'a' || ascii_char(0) || 'b'", .. accents]);
+        }
+        yield return ("varchar(32000) character set win1252", ["''", "rpad(_win1252 '', 32000, _win1252 'xyz ')"]);
+        foreach (var kind in new[] { "sub_type binary", "sub_type text character set win1252", "sub_type text character set utf8" }) yield return ($"blob {kind}", ["''", "'a'"]);
+        if (version >= 3) yield return ("boolean", ["true", "false"]);
+        if (version < 4) yield break;
+        yield return ("decfloat(16)", ["cast('9.999999999999999E+384' as decfloat(16))", "cast('-1E-383' as decfloat(16))", "cast('-0' as decfloat(16))", "cast('Infinity' as decfloat(16))", "cast('NaN' as decfloat(16))"]);
+        yield return ("decfloat(34)", ["cast('9.999999999999999999999999999999999E+6144' as decfloat(34))", "cast('1E-6143' as decfloat(34))", "cast('1.10' as decfloat(34))", "cast('1.1' as decfloat(34))"]);
+        yield return ("time with time zone", ["time '00:00:00.0000 +14:00'", "time '23:59:59.9999 -14:00'", "time '12:00 Europe/Madrid'"]);
+        yield return ("timestamp with time zone", ["timestamp '0001-01-02 00:00 UTC'", "timestamp '9999-12-30 23:59:59.9999 UTC'", "timestamp '2024-03-31 02:30 Europe/Madrid'", "timestamp '2024-10-27 02:30 Europe/Madrid'"]);
+        yield return ("binary(5)", ["x'00FF00FF00'", "x''"]);
+        yield return ("varbinary(5)", ["x'00'", "x'0000'", "x''"]);
+    }
+}
