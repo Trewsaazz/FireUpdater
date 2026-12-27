@@ -110,7 +110,7 @@ internal static class LegacyFunctions
     private static readonly Dictionary<string, string> Bodies = new(StringComparer.OrdinalIgnoreCase)
     {
         ["abs"] = "begin return case when p1 < 0 then -p1 else p1 end; end",
-        ["ceiling"] = "begin return ceil(p1); end",
+        ["ceiling"] = "begin return trunc(p1) + case when trunc(p1) < p1 then 1 else 0 end; end", // CEIL and CEILING can both be its names, and would call each other
         ["floor"] = "begin return -ceil(-p1); end",
         ["frac"] = "begin return case when p1 > 0 then p1 + ceil(-p1) else p1 - ceil(p1) end; end",
         ["sign"] = "begin return case when p1 > 0 then 1 when p1 < 0 then -1 when p1 = 0 then 0 end; end",
@@ -174,9 +174,7 @@ internal static class LegacyFunctions
         if (IsBuiltIn(function)) return null;
         var isOurs = function.EntryPoint.StartsWith(EntryPrefix, StringComparison.OrdinalIgnoreCase);
         if (!(isOurs ? Bodies.TryGetValue(function.EntryPoint[EntryPrefix.Length..], out var body) : OtherBodies.TryGetValue(function.EntryPoint, out body))) return null;
-        // It would call itself, for ever.
-        if (function.Name == "CEIL") body = body.Replace("ceil(", "ceiling(", StringComparison.Ordinal);
-        if (function.Name == "POWER") return null;
+        if (function.Name == "POWER") return null; // it would call itself, for ever
 
         // The library writes its answer into one of the arguments, or returns it (0).
         var result = function.Arguments.Find(argument => argument.Position == function.ReturnPosition);

@@ -347,10 +347,10 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         if (result.ExitCode != 0) throw new UserException("The old library functions could not be replaced.", string.Join(Environment.NewLine, result.Output.Take(20)));
 
         // Functions whose name is a built-in one today are called as that. The dead declarations go first, so that the
-        // replacements reach the built-in functions.
+        // replacements reach the built-in functions. Those that use CEIL come last, for the old database can have its own.
         var builtIn = standard.Where(LegacyFunctions.IsBuiltIn).ToList();
         var drops = builtIn.Select(function => $"drop function {Sql.Quote(function.Name)}");
-        var replacements = standard.Select(function => LegacyFunctions.Replacement(function)).OfType<string>();
+        var replacements = standard.Select(function => LegacyFunctions.Replacement(function)).OfType<string>().OrderBy(replacement => replacement.Contains("ceil(", StringComparison.Ordinal));
         StillCalled.Clear();
         foreach (var failure in await Run<List<string>>(target with { Task = WorkerTask.Execute, Lines = [.. drops, .. replacements] }, cancel))
         {

@@ -367,7 +367,7 @@ public sealed class ProblemTests : IDisposable
         var source = _folder.File("source.fdb");
         string[] calls =
         [
-            "abs(-2.5e0)", "acos(0.3)", "asin(0.3)", "atan(0.3)", "atan2(0.3, -2)", "bin_and(12, 10)", "bin_or(12, 10)", "bin_xor(12, 10)", "ceiling(-1.5)", "floor(-1.5)",
+            "abs(-2.5e0)", "acos(0.3)", "asin(0.3)", "atan(0.3)", "atan2(0.3, -2)", "bin_and(12, 10)", "bin_or(12, 10)", "bin_xor(12, 10)", "ceiling(-1.5)", "floor(-1.5)", "ceil(-1.5)", "ceil(2.1)",
             "cos(1.1)", "cosh(1.1)", "cot(1.1)", "sin(1.1)", "sinh(1.1)", "tan(1.1)", "tanh(1.1)", "ln(2.5)", "log(2, 10)", "log10(2.5)", "sqrt(2)", "pi()", "sign(-0.5)", "sign(0)",
             "mod(7, 2) / 2", "mod(-7, 3)", "my_div(-7, 2)", "my_frac(-1.25)", "ascii_char(65)", "ascii_val('A')", "ascii_val('\u00D1')", "my_lower('ABC\u00D1X')",
             "'[' || lpad('ab', 7, 'xyz') || ']'", "'[' || lpad('abcdef', 3, 'x') || ']'", "'[' || rpad('ab', 7, 'xyz') || ']'", "coalesce(lpad('ab', -1, 'x'), 'null')",
@@ -378,7 +378,7 @@ public sealed class ProblemTests : IDisposable
         const string number = "double precision", byValue = "double precision by value", text = "cstring(80) free_it";
         await _folder.Sql("2.5", source, string.Join("\n", [
             .. one.Select(name => Declare(name, number, byValue)),
-            Declare("atan2", $"{number}, {number}", byValue), Declare("log", $"{number}, {number}", byValue), Declare("sign", number, "integer by value"),
+            Declare("ceil", number, byValue, "ceiling"), Declare("atan2", $"{number}, {number}", byValue), Declare("log", $"{number}, {number}", byValue), Declare("sign", number, "integer by value"),
             .. new[] { "bin_and", "bin_or", "bin_xor" }.Select(name => Declare(name, "integer, integer", "integer by value")),
             Declare("mod", "integer, integer", byValue), Declare("my_div", "integer, integer", byValue, "div"), Declare("my_frac", number, byValue, "frac"),
             Declare("pi", "", byValue), Declare("rand", "", byValue), Declare("ascii_char", "integer", "cstring(1) free_it"), Declare("ascii_val", "char(1)", "integer by value"),
@@ -395,7 +395,7 @@ public sealed class ProblemTests : IDisposable
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         // Computed columns are part of the comparison, so stored code was checked with real values too.
         Assert.DoesNotContain(result.Differences, difference => difference.Severity != Severity.Note);
-        Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Attention);
+        Assert.Equal([], result.Problems.Where(problem => problem.Kind == ProblemKind.Attention).SelectMany(problem => problem.Items));
         // The connection has no character set, so the bytes have to be those of WIN1252.
         var queries = calls.Select(call => $"select {call.Replace("'\u00D1'", "cast(x'D1' as char(1) character set win1252)").Replace("'ABC\u00D1X'", "'ABC' || cast(x'D1' as char(1) character set win1252) || 'X'")} from rdb$database").ToList();
         var (before, after) = (await _folder.Values("2.5", source, queries), await _folder.Values(target, result.Output!.Path, queries));
@@ -611,6 +611,22 @@ public sealed class ProblemTests : IDisposable
         Assert.All(code.Items, item => Assert.DoesNotContain("FU$", item));
         var names = Assert.Single(result.Problems, problem => problem.Title.Contains("reserved word"));
         Assert.Equal(["column T.BOOLEAN", "column T.OFFSET", "column T.OVER"], names.Items.Order());
+    }
+
+    /// <summary>A replacement would call itself, for ever. By its usual name, DPOWER, it is replaced.</summary>
+    [Fact]
+    public async Task A_library_function_that_took_the_name_POWER_is_not_replaced()
+    {
+        const string number = "double precision by descriptor";
+        await _folder.Sql("2.5", _folder.File("source.fdb"), $"""
+            declare external function power {number}, {number}, {number} returns parameter 3 entry_point 'power' module_name 'fbudf';
+            create table t (id integer not null primary key, f computed by (power(id, 3)));
+            """, create: "");
+
+        var result = await _folder.Check(_folder.Options(_folder.File("source.fdb")));
+
+        Assert.True(result.IsBlocked);
+        Assert.Equal(["T.F calls POWER (fbudf)"], result.Problems.Where(problem => problem.Kind == ProblemKind.Blocks).SelectMany(problem => problem.Items));
     }
 
     /// <summary>Then 4.0 itself cannot even read the table any more.</summary>
