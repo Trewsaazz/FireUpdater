@@ -31,7 +31,8 @@
   </Target>
   <Target Name="ListEngineFiles" AfterTargets="FetchEngines" BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <_EngineFile Include="$(EnginesDir)**\*" Exclude="$(EnginesDir)*\.complete;$(EnginesDir)files.txt" />
+      <!-- An engine that was used right here, by hand, leaves a firebird.log. -->
+      <_EngineFile Include="$(EnginesDir)**\*" Exclude="$(EnginesDir)*\.complete;$(EnginesDir)*\firebird.log;$(EnginesDir)files.txt" />
       <None Include="@(_EngineFile)" Link="engines\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
       <!-- Firebird 2.5 needs the Visual C++ 2005 runtime. Windows looks for it beside the program that loads the
            engine, so machines without that runtime installed find this copy. -->

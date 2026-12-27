@@ -158,7 +158,7 @@ DefaultDbCachePages = 8192
 
 # Goes into the program, which looks whether everything is there before it uses an engine.
 $list = foreach ($kit in $kits) {
-    foreach ($file in Get-ChildItem (Join-Path $engines $kit.Version) -Recurse -File | Where-Object { $_.Extension -ne '.txt' -and $_.Name -ne '.complete' }) {
+    foreach ($file in Get-ChildItem (Join-Path $engines $kit.Version) -Recurse -File | Where-Object { $_.Extension -notin '.txt', '.log' -and $_.Name -ne '.complete' }) {
         "$($file.FullName.Substring($engines.Length + 1))|$($file.Length)"
     }
 }
