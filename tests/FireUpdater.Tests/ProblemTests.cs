@@ -107,6 +107,24 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("T_OFF", await _folder.Value(target, output, "select cast(list(trim(rdb$trigger_name)) as varchar(200)) from rdb$triggers where rdb$trigger_inactive = 1 and rdb$trigger_name starting with 'T_'"));
     }
 
+    /// <summary>The old Firebird keeps an emoji as two halves, which are no valid UTF-8 either, but nothing is wrong with them.</summary>
+    [Theory]
+    [InlineData("3.0"), InlineData("5.0")]
+    public async Task Emoji_are_left_alone_when_the_text_beside_them_is_corrected(string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, name varchar(20) character set unicode_fss, other varchar(20) character set utf8); commit; "
+            + "insert into t values (1, 'ESPANAXY', 'x'); insert into t values (2, 'a😀b', 'ESPANAXY'); insert into t values (3, '😀', '😀');", create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains(result.Repairs, repair => repair.StartsWith("2 texts"));
+        Assert.Equal(["ESPAÑAXY", "a😀b", "😀", "ESPAÑAXY", "😀"], await _folder.Values(target, result.Output!.Path,
+            ["select name from t where id = 1", "select name from t where id = 2", "select name from t where id = 3", "select other from t where id = 2", "select other from t where id = 3"]));
+    }
+
     private async Task<string> TextFromTwoSystems()
     {
         var source = _folder.File("source.fdb");
