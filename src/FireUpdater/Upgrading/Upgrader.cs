@@ -272,6 +272,7 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
             if (texts > 0) result.Repairs.Add($"{Words.Count(texts, "text", "texts")} in tables corrected from {_options.DataCharset!.Replace(";", ", ")}");
             var freed = source.Tables.Sum(table => table.AccentedAscii.Count);
             if (freed > 0 && session.CanRepair) result.Repairs.Add($"{Words.Count(freed, "column", "columns")} in ASCII with accented letters set to no character set");
+            if (source.AdaptedCollations > 0) result.Repairs.Add($"{Words.Count(source.AdaptedCollations, "Unicode collation")} taken over from another version of the ICU library");
             var widened = source.Tables.Sum(table => table.TooLongText.Count);
             if (session.CanRepair && source.HasTooLongText(_options.Target)) result.Repairs.Add($"{Words.Count(widened, "column")} made as long as the text in {(widened == 1 ? "it" : "them")}");
             if (converted.HasInactiveIndexes)

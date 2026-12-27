@@ -41,6 +41,7 @@ from 2.0 are refused, as they should be.
 - [ ] The complete structure and data of sections 2 to 5 from **every** source version, each with what that version added
 - [ ] Files made by the first and the last release of each version: 2.0.0, 2.1.0, 2.5.0, 3.0.0, 4.0.0
 - [ ] Files made by 32-bit and by Linux servers
+- [x] Databases whose Unicode collations were made with another version of ICU, from 2.5, 3.0 and 4.0 (8.48)
 - [x] Two steps give the same as one: 2.0 to 3.0 to 5.0 against 2.0 to 5.0
 - [x] A version that is not newer is refused
 - [ ] Every new kit runs the whole plan before it is shipped (8.24)

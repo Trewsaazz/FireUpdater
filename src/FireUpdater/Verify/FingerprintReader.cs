@@ -41,6 +41,13 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         progress("the structure", 0);
         new ObjectReader(database, _nameEncoding, request.OnlyWrongText, _result).Read();
 
+        _result.ForeignCollations = ReadForeignCollations(database);
+        if (_result.ForeignCollations.Count > 0)
+        {
+            _result.RowsAreMissing = true;
+            return _result;
+        }
+
         var tables = ReadTables(database, views: false);
         if (_textCharsets?.Names.FirstOrDefault(name => !tables.Any(table => name.Equals(table.Name, StringComparison.OrdinalIgnoreCase)
             || table.Fields.Any(field => name.Equals($"{table.Name}.{field.Name}", StringComparison.OrdinalIgnoreCase)))) is { } unknown)
@@ -48,6 +55,21 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         if (request.OnlyTables is { } only) tables = tables.Where(table => only.Contains(table.Name)).ToList();
         if (!request.StructureOnly) ReadData(database, tables, request.Views ? ReadComparableViews(database) : []);
         return _result;
+    }
+
+    private List<string> ReadForeignCollations(Database database)
+    {
+        var collations = new List<(string Name, string Charset)>();
+        using (var rows = database.Query("select c.rdb$collation_name, s.rdb$character_set_name from rdb$collations c join rdb$character_sets s on s.rdb$character_set_id = c.rdb$character_set_id where c.rdb$specific_attributes containing 'COLL-VERSION='"))
+            while (rows.Read()) collations.Add((rows.RawName(0), rows.RawName(1)));
+        return collations.Where(IsForeign).Select(collation => Display(collation.Name)).ToList();
+
+        bool IsForeign((string Name, string Charset) collation)
+        {
+            try { database.Scalar($"select count(*) from rdb$database where cast('a' as varchar(1) character set {collation.Charset}) collate {Sql.Quote(collation.Name)} = 'a'"); }
+            catch (FirebirdException error) when (error.Message.Contains("is not installed", StringComparison.Ordinal)) { return true; }
+            return false;
+        }
     }
 
     /// <param name="Raw">The name's stored bytes as Latin-1 characters, which is how it goes back into SQL.</param>

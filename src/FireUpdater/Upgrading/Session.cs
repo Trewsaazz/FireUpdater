@@ -190,6 +190,11 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     public async Task<Fingerprint> ReadSource(CancellationToken cancel)
     {
         var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
+        if (!CanRepair && await AdaptCollations(source, cancel) is > 0 and var adapted)
+        {
+            source = await ReadSource(cancel, request => request);
+            source.AdaptedCollations = adapted;
+        }
         var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.RepairedText.Keys])).ToList();
         if (CanRepair && wrong.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 && source.Tables.All(table => table.MalformedText.Count == 0) && !source.HasIndexWithoutLibrary)
         {
@@ -200,11 +205,20 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         return source;
     }
 
+    /// <summary>Only in a working copy. A server has a library of its own, and its administrator has to do this there.</summary>
+    private async Task<int> AdaptCollations(Fingerprint source, CancellationToken cancel)
+    {
+        if (options.Source.IsServer || source.ForeignCollations.Count == 0) return 0;
+        await Repair(WorkerTask.RepairCollations, [], cancel);
+        return source.ForeignCollations.Count;
+    }
+
     private async Task<Fingerprint> ReadAndRepairNames(CancellationToken cancel)
     {
         // The structure is read as it was, and the rows after the repair: the engine cannot read a table whose own name
         // is wrong.
         var source = await ReadSource(cancel, request => request with { StructureOnly = true });
+        source.AdaptedCollations = await AdaptCollations(source, cancel);
         // Nothing is touched while some of it cannot be read: another answer may follow.
         var isRepairable = source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0;
         if (isRepairable && source.RepairedNames + source.SplitNames > 0) await Repair(WorkerTask.RepairNames, [], cancel);
@@ -213,7 +227,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
             var repaired = await ReadSource(cancel, request => request);
             (source.Tables, source.Computed, source.Views, source.UnreadableTables, source.ImpossibleDates, source.UnreadableText) =
                 (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables, repaired.ImpossibleDates, repaired.UnreadableText);
-            source.RowsAreMissing = !isRepairable && repaired.UnreadableTables.Count > 0;
+            source.ForeignCollations = repaired.ForeignCollations;
+            source.RowsAreMissing = !isRepairable && repaired.UnreadableTables.Count > 0 || repaired.ForeignCollations.Count > 0;
             // The code was read with its old names in it. What the repair made of them is what the result must have.
             if (source.RepairedNames + source.SplitNames > 0)
                 foreach (var (key, row) in source.Objects)

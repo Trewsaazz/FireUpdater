@@ -1,6 +1,6 @@
 namespace FireUpdater.Workers;
 
-internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, ServerUsers, RepairNames, RepairText, RepairColumns, JoinLetters, SplitLetters, BrokenKeys, BrokenRules }
+internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, ServerUsers, RepairNames, RepairText, RepairColumns, RepairCollations, JoinLetters, SplitLetters, BrokenKeys, BrokenRules }
 
 /// <summary>What a worker process is asked to do. Sent over its standard input, so passwords stay off command lines.</summary>
 internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Database, string? User = null, string? Password = null)

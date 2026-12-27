@@ -327,4 +327,53 @@ public sealed class CharsetTests : IDisposable
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         Assert.Equal(expected, HeaderPage.Read(result.Output!.Path).PageSize);
     }
+
+    /// <summary>
+    /// A database notes the version of the ICU library its Unicode collations were made with, on Linux often another one.
+    /// The engine then reads no table that uses them, and the database was called damaged.
+    /// </summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    public async Task A_database_made_with_another_ICU_library_can_be_upgraded(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await ForeignIcu(_folder, engine, source);
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(4, result.Rows);
+        Assert.Contains(result.Repairs, repair => repair.Contains("taken over from another version of the ICU library"));
+        Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal(["1", "1", "1"], await _folder.Values("5.0", result.Output!.Path, ["select id from t where name = _utf8 'ANA'", "select count(*) from connected",
+            $"select id from t where {(engine == "2.5" ? "other = _utf8 'x9'" : "num < _utf8 'x10'")}"]));
+
+        // Comparing two files adapts its copies too.
+        var file = Location.Parse(source);
+        Assert.DoesNotContain(await Verifier.Run(file, result.Output, _folder.Options(source), _folder, TestFolder.Cancel), difference => difference.Severity == Severity.Error);
+    }
+
+    /// <summary>With a trigger that would write a second row if anyone connected to the copy as a program does.</summary>
+    internal static async Task ForeignIcu(TestFolder folder, string engine, string file)
+    {
+        var isOld = engine == "2.5";
+        await folder.Sql(engine, file, $$"""
+            {{(isOld ? "" : "create collation numeric_ for utf8 from unicode 'NUMERIC-SORT=1'; commit;")}}
+            create table t (id integer not null primary key, name varchar(20) not null unique collate unicode_ci, other varchar(20) collate unicode, num varchar(20) {{(isOld ? "" : "collate numeric_")}});
+            create table connected (id integer);
+            create table plain (id integer);
+            create index ix_other on t (other);
+            commit;
+            insert into t values (1, 'Ana', 'x9', 'x9'); insert into t values (2, 'Žofie', 'x10', 'x10');
+            insert into plain values (1);
+            insert into connected values (1);
+            commit;
+            set term ^;
+            create trigger on_connect on connect as begin insert into connected values (2); end^
+            set term ;^
+            {{(isOld ? "commit; update rdb$collations set rdb$specific_attributes = 'COLL-VERSION=49.192.5.42' where rdb$collation_name starting with 'UNICODE_CI' or rdb$collation_name = 'UNICODE';" : "")}}
+            """, create: "default character set utf8");
+        if (engine == "3.0") ProblemTests.Patch(file, "COLL-VERSION=58.0.6.50"u8, "COLL-VERSION=58.0.6.48");
+        if (engine == "4.0") ProblemTests.Patch(file, "COLL-VERSION=153.88"u8, "COLL-VERSION=153.80");
+    }
 }

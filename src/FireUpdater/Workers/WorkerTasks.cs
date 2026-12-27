@@ -21,6 +21,7 @@ internal static class WorkerTasks
         WorkerTask.RepairNames => new NameRepair(request).Run(),
         WorkerTask.RepairText => new TableTextRepair(request, progress).Run(),
         WorkerTask.RepairColumns => new ColumnRepair(request).Run(),
+        WorkerTask.RepairCollations => new CollationRepair(request).Run(),
         WorkerTask.JoinLetters or WorkerTask.SplitLetters => new SplitLetters(request, progress).Run(),
         WorkerTask.BrokenKeys => new KeyCheck(request, progress).Run(),
         WorkerTask.BrokenRules => new RuleCheck(request, progress).Run(),

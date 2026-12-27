@@ -12,6 +12,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(ProblemKind.Blocks, LimboTitle(source.Limbo), source.Limbo.Select(id => $"transaction {id}").ToList(), LimboAdvice);
             return _problems;
         }
+        if (source.ForeignCollations.Count > 0)
+        {
+            Add(ProblemKind.Blocks, ForeignCollations, source.ForeignCollations, CollationAdvice);
+            return _problems;
+        }
         // The engine cannot read a table whose own name is wrong, and that is no damage.
         var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key) && !source.UnreadableText.ContainsKey(table.Key)).ToDictionary();
         var forbidden = damaged.Where(table => FirebirdException.IsForbidden(table.Value)).ToDictionary();
@@ -52,6 +57,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         await CheckRules(cancel);
         return _problems;
     }
+
+    public const string ForeignCollations = "The Unicode collations of this database belong to another version of the ICU library";
+
+    public const string CollationAdvice = "That happens when a database came from another computer. Nothing is damaged, but tables that use them cannot be read. "
+        + "Copy the database file from the server and upgrade the file: there FireUpdater adapts its copy. Or, since 3.0, run gfix -icu DATABASE on the server while nobody is connected.";
 
     public static string UnreadableTitle(int tables) => $"{Words.Count(tables, "table has", "tables have")} rows that cannot be read";
 

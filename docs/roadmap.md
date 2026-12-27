@@ -375,6 +375,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.46 A 1.x server as the source.** It was told that "FireUpdater reads Firebird 1.5 to 5.0". Now it says to copy the
       file or make a backup, and `users` reads the accounts of a running 1.5 server.
 - [x] **8.47 `verify` with old names.** It said that tables cannot be read, and not that it needs `--names-charset`.
+- [x] **8.48 Databases made with another version of the ICU library,** as on many Linux servers. As soon as a table used a
+      Unicode collation, it could not be read, and the database was called "probably damaged". Now the working copy is
+      adapted, and on a server the message says what to do.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

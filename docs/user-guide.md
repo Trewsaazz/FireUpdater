@@ -124,6 +124,9 @@ a decision for a person, because it can lose rows. Look for an older backup firs
 text, by a domain or in the system tables. No Firebird can read those rows, but nothing is damaged. The message has the
 statements that take the character set away again. After that, upgrade.
 
+**"The Unicode collations of this database belong to another version of the ICU library."** Only for a database on a server.
+It came there from another computer, and nothing is damaged. The message says what to do. Files are adapted in the copy.
+
 **"Dates outside the years 1 to 9999."** Firebird 1.x and 2.0 stored them, mostly after a sum that went wrong, and no
 later version reads them. The message names the columns. Correct or empty those rows in the original.
 
@@ -141,6 +144,8 @@ The report lists what applies to your database. These come up most:
 - **Old library functions.** Firebird 4.0 and later no longer have `ib_udf` and `fbudf`. Their functions are replaced by
   ones that give the same answers, also for amounts that are rounded. Only mathematics such as `SIN` and `BIN_AND` give
   NULL for NULL now, where the library calculated with 0. The report names the ones your database has.
+- **A Linux server** may have another version of the ICU library than the one the new database was made with. If it says that
+  a collation "is not installed", run `gfix -icu DATABASE` there once.
 - **Functions from other vendors** need a 64-bit version of their library on the new server. Firebird does not open a table
   with a computed column that calls one while the library is missing, and cannot build an index on one. The check names
   these columns and indexes. Remove them on the old server first, and add them again on the new one.

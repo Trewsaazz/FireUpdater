@@ -24,6 +24,28 @@ public sealed class ServerTests : IDisposable
         Assert.Equal("5.0", HeaderPage.Read(_folder.File("sales.fb50.fdb")).Version);
     }
 
+    /// <summary>A server has an ICU library of its own, and only its administrator may change the original.</summary>
+    [Theory]
+    [InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0")]
+    public async Task Collations_that_the_server_itself_cannot_use_are_not_called_damage(string kit)
+    {
+        using var server = new PrivateServer(kit);
+        await CharsetTests.ForeignIcu(_folder, kit[9..12], server.PathOf("sales.fdb"));
+        var options = From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) };
+
+        var result = await _folder.Upgrade(options);
+
+        Assert.Null(result.Output);
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Contains("belong to another version of the ICU library", problem.Title);
+        Assert.Contains("UNICODE_CI", problem.Items);
+        Assert.Contains("gfix -icu", problem.Advice);
+        var error = await Assert.ThrowsAsync<UserException>(() => Verifier.Run(options.Source, options.Source, options with { TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password }, _folder, TestFolder.Cancel));
+        Assert.Contains("ICU library", error.Message);
+        // Nothing was adapted there, and no trigger ran.
+        Assert.Equal(["1", "1"], await _folder.Values(kit[9..12], server.PathOf("sales.fdb"), ["select count(*) from connected", $"select count(*) from rdb$collations where rdb$collation_name = 'UNICODE_CI' and rdb$specific_attributes containing '{(kit[9] == '2' ? "49.192" : "58.0.6.48")}'"]));
+    }
+
     /// <summary>
     /// The old server has the library or plug-in, so everything can be read there. The result could not be compared, and the
     /// run would end with a database that is called different.

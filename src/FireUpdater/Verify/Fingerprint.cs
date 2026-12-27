@@ -95,6 +95,12 @@ internal sealed class Fingerprint
     /// <summary>True when the rows could not be read, because of malformed names or transactions in limbo.</summary>
     public bool RowsAreMissing { get; set; }
 
+    /// <summary>Unicode collations of another version of the ICU library than the one here. Nothing that uses them can be read.</summary>
+    public List<string> ForeignCollations { get; set; } = [];
+
+    /// <summary>How many of them were adapted in the working copy.</summary>
+    public int AdaptedCollations { get; set; }
+
     /// <summary>How many names, comments and pieces of code were read in the given character set because they were wrong.</summary>
     public int RepairedNames { get; set; }
 
