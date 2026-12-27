@@ -156,19 +156,19 @@ public sealed class UsersTests : IDisposable
     }
 
     [Theory]
-    [InlineData("2.0.7"), InlineData("2.5.9")]
+    [InlineData("2.0.7"), InlineData("2.1.7"), InlineData("2.5.9")]
     public async Task A_running_2_x_server_lists_its_accounts(string version)
     {
         using var old = new PrivateServer($"Firebird-{version}");
         for (var i = 0; i < 4; i++)
             old.RunHere("bin/gsec.exe", ["-database", $"{old.Host}:{old.PathOf("security2.fdb")}", "-user", "SYSDBA", "-password", PrivateServer.Password, "-add", $"USER{i}", "-pw", "secreto1", "-fname", $"First {i}", "-lname", "O'Hara",
-                .. i == 2 && version != "2.0.7" ? new[] { "-admin", "yes" } : []]); // 2.0 has no administrators besides SYSDBA
+                .. i == 2 && version == "2.5.9" ? new[] { "-admin", "yes" } : []]); // older ones have no administrators besides SYSDBA
 
         var accounts = await Read($"{old.Host}:any", PrivateServer.Password);
 
         Assert.Equal(["SYSDBA", "USER0", "USER1", "USER2", "USER3"], accounts.Users.Select(user => user.Name).Order());
         var second = accounts.Users.Single(user => user.Name == "USER2");
-        Assert.Equal(("First 2", "O'Hara", version != "2.0.7"), (second.First, second.Last, second.Admin));
+        Assert.Equal(("First 2", "O'Hara", version == "2.5.9"), (second.First, second.Last, second.Admin));
         Assert.False(accounts.Users.Single(user => user.Name == "USER1").Admin);
     }
 

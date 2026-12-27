@@ -381,6 +381,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       Firebird 2.5 and 3.0 for Windows do not know, are named, and read through the server they came from. The report says
       when `gfix -icu` may be needed on the new server. Tried by hand with databases, backups and a server of Firebird 3.0
       and 4.0 on Ubuntu, and with the result on a 5.0.5 there.
+- [x] **8.49 Two releases of 4.0 side by side,** such as 4.0.0 and 4.0.7. When their programs start and end at the same time,
+      Firebird can wait for minutes and then fail, and the run said that Firebird "refuses the structure of this database".
+      Now it says that Firebird waited for another program. Beside a server that runs all the time nothing of that happens.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

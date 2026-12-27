@@ -11,13 +11,14 @@ namespace FireUpdater.Tests;
 public sealed class RandomTests
 {
     [Theory]
-    [InlineData("2.0"), InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    [InlineData("2.0"), InlineData("2.1"), InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
     public async Task Random_databases_arrive_identical(string engine)
     {
+        Assert.SkipWhen(MadeBy?.StartsWith(engine, StringComparison.Ordinal) == false, "FIREUPDATER_MADE_BY asks for another version.");
         var count = int.Parse(Environment.GetEnvironmentVariable("FIREUPDATER_RANDOM") ?? "4", CultureInfo.InvariantCulture);
         var first = Environment.GetEnvironmentVariable("FIREUPDATER_SEED") is { } seed ? int.Parse(seed, CultureInfo.InvariantCulture) : count > 4 ? Random.Shared.Next(1 << 30) : 1;
-        // 2.0 is not among the engines shipped here with their isql, so its own server makes these.
-        using var server = engine == "2.0" ? new PrivateServer("Firebird-2.0.7") : null;
+        // 2.0 and 2.1 are not among the engines shipped here with their isql, so their own servers make these.
+        using var server = engine switch { "2.0" => new PrivateServer("Firebird-2.0.7"), "2.1" => new PrivateServer("Firebird-2.1.7"), _ => null };
         var failures = new List<string>();
         await Parallel.ForEachAsync(Enumerable.Range(first, count), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = TestFolder.Cancel }, async (number, _) =>
         {
@@ -26,6 +27,9 @@ public sealed class RandomTests
         });
         Assert.True(failures.Count == 0, string.Join("\n\n", failures));
     }
+
+    /// <summary>Another release of a version, such as "3.0.0", whose isql and engine someone put in engines/3.0.0. Only this version is tested then.</summary>
+    private static string? MadeBy => Environment.GetEnvironmentVariable("FIREUPDATER_MADE_BY");
 
     private enum Damage { Zeros, Nonsense, Cut, Bytes }
 
@@ -94,7 +98,7 @@ public sealed class RandomTests
         using var folder = new TestFolder();
         var database = new RandomDatabase(seed, engine);
         var source = folder.File("source.fdb");
-        if (server is null) await folder.Sql(engine, source, database.Sql, create: database.Create);
+        if (server is null) await folder.Sql(MadeBy ?? engine, source, database.Sql, create: database.Create);
         else
         {
             var made = server.PathOf($"random{seed}.fdb");

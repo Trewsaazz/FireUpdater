@@ -117,7 +117,8 @@ damaged index in the old database let them in. Correct the rows in the original 
 message says how to keep or undo it with the old Firebird's `gfix`.
 
 **"Firebird waited for another program on this computer."** All Firebird programs of a computer tell each other about new
-databases. One of them is frozen or was ended by force. Close it, or restart the Firebird service or the computer.
+databases. One of them is frozen or was ended by force. Close it, or restart the Firebird service or the computer. It can
+also happen while programs of two releases of one version start and end side by side, such as 4.0.0 and 4.0.7.
 
 **"The database file is damaged",** or tables have rows that cannot be read. The message names every such table. Repair is
 a decision for a person, because it can lose rows. Look for an older backup first, or start with Firebird's own

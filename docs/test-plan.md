@@ -39,7 +39,8 @@ These pass with small databases: six from 2.0, two from 2.1, and one with a few 
 from 2.0 are refused, as they should be.
 
 - [ ] The complete structure and data of sections 2 to 5 from **every** source version, each with what that version added
-- [ ] Files made by the first and the last release of each version: 2.0.0, 2.1.0, 2.5.0, 3.0.0, 4.0.0
+- [ ] Files made by the first and the last release of each version. Random databases with `FIREUPDATER_MADE_BY`, by hand.
+      2.0 and 2.1 come from their last release; the first ones are no longer offered
 - [x] Files whose header says that they come from Linux, macOS, ARM or a 32-bit server; and one with the bytes the other way
       round, which is explained
 - [ ] Files really made by such servers. By hand: 3.0 and 4.0 on 64-bit Ubuntu, as file and as backup, 20,000 rows
@@ -229,7 +230,7 @@ be found.
 - [x] A change during the run is noticed; a database that appears meanwhile survives
 - [x] Wrong password and wrong version are explained; a user who does not own the database can compare it
 - [x] From 3.0 and 4.0, and to 3.0 and 4.0
-- [ ] From 2.1
+- [x] From 2.1
 - [x] A 1.5 server says what to do instead, and gives its accounts (8.46)
 - [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
 - [x] A password with letters outside Western Europe (8.17)
@@ -246,7 +247,7 @@ be found.
 
 - [x] From 2.5 and 3.0 to 5.0, with new and with old passwords, an administrator, and names with accents
 - [x] From 2.0, 2.5, 3.0 and 4.0, to 3.0, 4.0 and 5.0, in every combination with files (9.3)
-- [ ] From 2.1
+- [x] From 2.1
 - [x] Inactive users, the same name in both login methods (8.37), quotes and other scripts in names, no names filled in
 - [x] Comments, attributes, mappings and who may create databases, from files and running servers of 3.0 and 4.0; accounts
       from running 2.0 and 2.5 servers (12.4)

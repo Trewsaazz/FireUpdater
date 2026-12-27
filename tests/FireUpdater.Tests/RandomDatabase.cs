@@ -82,7 +82,8 @@ internal sealed class RandomDatabase
         ["SJIS_0208"] = "日本語", ["EUCJ_0208"] = "日本語", ["GB_2312"] = "中国", ["BIG_5"] = "中國", ["KSC_5601"] = "한국",
     };
 
-    private string[] Charsets => [.. Letters.Keys.Where(name => Has("2.1") || name is not ("KOI8R"))];
+    /// <summary>KOI8R came with 2.1, which itself fails to make a column in EUCJ_0208.</summary>
+    private string[] Charsets => [.. Letters.Keys.Where(name => name != (_engine == "2.1" ? "EUCJ_0208" : Has("2.1") ? "" : "KOI8R"))];
 
     /// <summary>A default collation, or one of the others that character set has.</summary>
     private string Collation(string charset) => Chance(70) ? "" : charset switch

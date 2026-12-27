@@ -179,6 +179,10 @@ public sealed class InterruptionTests : IDisposable
     public void A_frozen_program_elsewhere_is_not_blamed_on_the_database()
     {
         Assert.Contains("did not answer", FirebirdException.Unanswered("gbak: ERROR:Timeout when waiting callback from other process.")!.Message);
+        Assert.Contains("did not answer", FirebirdException.Unanswered("gbak: ERROR:Wait for shared memory initialization timed out.")!.Message);
+        // Both are over in a moment.
+        Assert.True(FirebirdException.IsBusyFile("Database is probably already opened by another engine instance in another Windows session"));
+        Assert.True(FirebirdException.IsBusyFile("Shared memory area is probably already created by another engine instance in another Windows session"));
         Assert.Null(FirebirdException.Unanswered("gbak: ERROR:table T is not defined"));
     }
 

@@ -11,7 +11,7 @@ public sealed class ServerTests : IDisposable
         new(new Location(server.Host, server.PathOf(name)), Engine.ForTarget(target)) { User = "SYSDBA", Password = PrivateServer.Password };
 
     [Theory]
-    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.5.9")]
+    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9")]
     public async Task A_database_on_an_old_server_becomes_a_local_file(string kit)
     {
         using var server = new PrivateServer(kit);
@@ -124,14 +124,15 @@ public sealed class ServerTests : IDisposable
 
     /// <summary>Raising a generator is never undone, not even by a transaction that may only read.</summary>
     [Theory]
-    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]
+    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0"), InlineData("Firebird-4.0")]
     public async Task Nothing_raises_a_generator_of_the_server(string kit)
     {
         using var server = new PrivateServer(kit);
         var version = kit[9..12];
-        var engine = version == "2.0" ? "2.5" : version;
+        var isBefore25 = version is "2.0" or "2.1";
+        var engine = isBefore25 ? "2.5" : version;
         // Each way in a table of its own, because one such column is enough for a table.
-        List<(string Name, string Sql)> ways = version == "2.0" ? [] : [("procedure", "(select x from next_one)"), ("view", "(select sum(x) from behind)")];
+        List<(string Name, string Sql)> ways = isBefore25 ? [] : [("procedure", "(select x from next_one)"), ("view", "(select sum(x) from behind)")];
         if (version[0] >= '3') ways.InsertRange(0, [("function", "next_three()"), ("hidden", "hidden()")]);
         var sql = $$"""
             create generator g; set generator g to 5; create generator h; commit;
@@ -142,9 +143,9 @@ public sealed class ServerTests : IDisposable
             {{(version[0] >= '3' ? "commit; update rdb$functions set rdb$function_source = null where rdb$function_name = 'HIDDEN';" : "")}}
             create domain low as integer check (value < 100 + gen_id(h, 1));
             create domain high as integer check (value < 100 + (select x from next_one));
-            create table counted (id integer not null primary key, a low, c high, b integer check (b < 100 + gen_id(h, 1)), twice computed by (id * 2), n computed by (gen_id(g, 1)){{(version == "2.0" ? "" : ", m computed by ((select x from next_one))")}}{{(version[0] >= '3' ? ", o computed by (next_three())" : "")}}, p computed by (n + 1));
+            create table counted (id integer not null primary key, a low, c high, b integer check (b < 100 + gen_id(h, 1)), twice computed by (id * 2), n computed by (gen_id(g, 1)){{(isBefore25 ? "" : ", m computed by ((select x from next_one))")}}{{(version[0] >= '3' ? ", o computed by (next_three())" : "")}}, p computed by (n + 1));
             create table other (id integer not null primary key, q computed by ((select sum(p) from counted)));
-            {{(version == "2.0" ? "" : "create view behind (x) as select x from next_one;")}}
+            {{(isBefore25 ? "" : "create view behind (x) as select x from next_one;")}}
             {{string.Concat(ways.Select(way => $"create table through_{way.Name} (id integer not null primary key, q computed by ({way.Sql})); commit; insert into through_{way.Name} (id) values (1);\n"))}}
             create table harmless (id integer not null primary key, twice computed by (id * {{(version[0] >= '3' ? "plain()" : "3")}}));
             commit;
@@ -152,9 +153,9 @@ public sealed class ServerTests : IDisposable
             commit;
             set generator h to 0;
             """;
-        if (version == "2.0")
+        if (isBefore25)
         {
-            File.Copy(_folder.Fixture("fb20-clean"), server.PathOf("sales.fdb"));
+            File.Copy(_folder.Fixture($"fb{version[0]}{version[2]}-clean"), server.PathOf("sales.fdb"));
             await RunOn(server, "sales.fdb", sql);
         }
         else
@@ -276,7 +277,7 @@ public sealed class ServerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.5.9")]
+    [InlineData("Firebird-2.0.7"), InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9")]
     public async Task What_can_only_be_repaired_in_a_file_says_so(string kit)
     {
         using var server = new PrivateServer(kit);
@@ -287,7 +288,7 @@ public sealed class ServerTests : IDisposable
         Assert.Null(result.Output);
         Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Advice.Contains("Copy the database file from the server"));
         Assert.DoesNotContain(result.Problems, problem => problem.Advice.Contains("damaged"));
-        if (kit == "Firebird-2.0.7") return;
+        if (kit != "Firebird-2.5.9") return;
         Assert.Contains(result.Problems, problem => problem.Items.Contains("País: Malformed string"));
 
         await _folder.Sql("2.5", server.PathOf("ascii.fdb"), "create table t (v varchar(9) character set ascii); insert into t values (_none x'F1');", create: "");

@@ -52,20 +52,22 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     /// A virus scanner, or the engine of a process that has just ended, can hold a file for a moment. Matches
     /// Firebird's own words only, because Windows adds its part in the user's language. In brackets follows what failed:
     /// open, create, or force write, for which the engine opens a file once more. When it can only read the file by then, it
-    /// speaks of a permission.
+    /// speaks of a permission. The last one is about memory that all Firebird programs of a computer share, when one starts it
+    /// up while another is just ending.
     /// </summary>
     public static bool IsBusyFile(string message) =>
-        message.Contains("\"CreateFile (", StringComparison.Ordinal) || message.Contains(NoWriting, StringComparison.Ordinal) || message.Contains("already opened by another engine instance", StringComparison.Ordinal);
+        message.Contains("\"CreateFile (", StringComparison.Ordinal) || message.Contains(NoWriting, StringComparison.Ordinal) || message.Contains("by another engine instance in another Windows session", StringComparison.Ordinal);
 
     public const int BusyRetries = 40, BusyPause = 250;
 
     /// <summary>
     /// Since 3.0 all Firebird programs of a computer are on one list, and tell each other about new databases and users. One
     /// that does not answer for ten seconds makes the others fail. A program that was ended by force stays on that list, and
-    /// counts as running once Windows gives its number to another one.
+    /// counts as running once Windows gives its number to another one. 4.0 can also wait for memory that another program should
+    /// have prepared. Several that wait for it keep each other waiting, and give up after some minutes.
     /// </summary>
     public static UserException? Unanswered(string message) =>
-        message.Contains("Timeout when waiting callback from other", StringComparison.Ordinal)
+        message.Contains("Timeout when waiting callback from other", StringComparison.Ordinal) || message.Contains("Wait for shared memory initialization timed out", StringComparison.Ordinal)
             ? new("Firebird waited for another program on this computer that uses Firebird, and it did not answer.",
                 "That program is frozen, or was ended by force. Close it, restart the Firebird service if there is one, or restart the computer. Then run this again. Nothing is wrong with the database.")
             : null;
