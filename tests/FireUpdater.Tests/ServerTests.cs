@@ -274,6 +274,36 @@ public sealed class ServerTests : IDisposable
         Assert.False(File.Exists(server.PathOf("sales.fdb")));
     }
 
+    [Theory]
+    [InlineData("Firebird-2.5.9", "Read"), InlineData("Firebird-2.5.9", "Check"), InlineData("Firebird-2.5.9", "Convert"), InlineData("Firebird-3.0", "Read"), InlineData("Firebird-3.0", "Convert")]
+    [InlineData("Firebird-5.0", "Convert"), InlineData("Firebird-5.0", "Repair"), InlineData("Firebird-5.0", "Verify")]
+    public async Task A_server_that_stops_ends_the_run_with_a_reason(string kit, string step)
+    {
+        using var server = new PrivateServer(kit);
+        var isTarget = kit == "Firebird-5.0";
+        var output = _folder.File("sales.fb50.fdb");
+        if (!isTarget) await _folder.Sql(kit[9..12], server.PathOf("sales.fdb"), "create table t (id integer); insert into t values (1);", create: "");
+        var options = isTarget
+            ? _folder.Options(_folder.Fixture("fb21-employee")) with { Output = new Location(server.Host, server.PathOf("sales.fdb")), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password }
+            : From(server, "sales.fdb") with { Output = new Location(null, output) };
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => new Upgrader(options, new StopAt(step, server)).Upgrade(TestFolder.Cancel));
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{kit} {step}: {error.GetType().Name} {error.Message} | {UserException.AdviceFor(error)}");
+        Assert.True(error is UserException or FirebirdException);
+        Assert.Matches("connect", error.Message + UserException.AdviceFor(error)); // what happened
+        Assert.False(string.IsNullOrEmpty(UserException.AdviceFor(error)));
+        Assert.Equal(step is "Repair" or "Verify", UserException.AdviceFor(error)!.Contains("An incomplete database is left"));
+        Assert.False(File.Exists(output));
+    }
+
+    private sealed class StopAt(string step, PrivateServer server) : IProgressView
+    {
+        public void Begin(string name) { if (name == step) server.Stop(); }
+        public void Detail(string text, double done) { }
+        public void End(string summary) { }
+    }
+
     [Fact]
     public async Task A_password_may_have_letters_outside_Western_Europe()
     {

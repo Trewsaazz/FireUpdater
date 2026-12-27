@@ -83,7 +83,7 @@ catch (CommandParseException error)
 }
 catch (Exception error) when (error is FirebirdException or IOException or UnauthorizedAccessException or CommandAppException)
 {
-    return Fail(error.Message, null, ExitCodes.Failed);
+    return Fail(error.Message, UserException.AdviceFor(error), ExitCodes.Failed);
 }
 catch (Exception error)
 {

@@ -96,8 +96,9 @@ internal static partial class FolderRun
                 {
                     if (error is not (UserException or FirebirdException or IOException or UnauthorizedAccessException)) ErrorLog.Write(error.ToString());
                     (item.Outcome, item.Code) = (error.Message.Split('\n')[0].Trim(), ExitCodes.Failed);
-                    if (error is UserException { Advice.Length: > 0 } user) item.ToDo.Add(user.Advice);
-                    if (isJson) JsonView.Error(error.Message, (error as UserException)?.Advice, ExitCodes.Failed);
+                    var advice = UserException.AdviceFor(error);
+                    if (!string.IsNullOrEmpty(advice)) item.ToDo.Add(advice);
+                    if (isJson) JsonView.Error(error.Message, advice, ExitCodes.Failed);
                     else
                     {
                         (view as ConsoleView)?.Interrupt();

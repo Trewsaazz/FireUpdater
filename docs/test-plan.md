@@ -230,7 +230,8 @@ be found.
 - [ ] Every combination of login method and encryption
 - [x] Without SYSDBA: as owner, and with too few rights. With RDB$ADMIN alone it is refused with the same advice, by hand
 - [ ] By alias, IPv6, name and another port. Behind a firewall, and with a server that does not answer
-- [ ] A connection that breaks in each step, and one that is slow
+- [x] A server that stops in each step: it is said, no result is left here, and one that is left there is named
+- [ ] A connection that is slow, or loses packets. Seen by hand: Firebird gives up after a while, and that is said
 - [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup
 - [x] A computed column or a rule that raises a generator does not change the source
 - [ ] An encrypted database read through its server

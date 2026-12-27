@@ -250,12 +250,15 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     private bool _createdOnServer;
 
     /// <summary>Removes an unfinished result from a server. Files need nothing: they are in the temporary folder.</summary>
-    public async Task DropTarget(WorkerRequest target)
+    /// <param name="reason">Why it stays unfinished, which is told as well when the server does not remove it.</param>
+    public async Task DropTarget(WorkerRequest target, Exception reason)
     {
         if (!_createdOnServer) return;
         await File.WriteAllTextAsync(work.File("drop.sql"), "drop database;\n");
         var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-nodbtriggers", "-i", "drop.sql", target.Database], work.Folder, target.User, target.Password, null, CancellationToken.None);
-        if (result.ExitCode != 0) throw new UserException($"The unfinished database {target.Database} could not be removed.", "It is incomplete. Delete it on the server.");
+        if (result.ExitCode == 0) return;
+        var left = $"An incomplete database is left on the server. Delete it there: {target.Database}";
+        throw reason is OperationCanceledException ? new UserException("Stopped.", left, ExitCodes.Cancelled) : new UserException(reason.Message, $"{UserException.AdviceFor(reason)}{Environment.NewLine}{left}".Trim());
     }
 
 

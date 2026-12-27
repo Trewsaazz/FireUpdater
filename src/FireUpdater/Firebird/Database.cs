@@ -9,6 +9,10 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     /// <summary>Firebird's own error number, for the few errors the program handles itself.</summary>
     public int Code => code;
 
+    /// <summary>For a connection that could not be made, or that ended: the network errors of iberror.h. Null for all others.</summary>
+    public string? Advice => code is 335544421 or 335544721 or 335544722 or 335544726 or 335544727 or 335544741
+        ? "The server may have stopped. See whether it runs and can be reached, then start this again." : null;
+
     /// <summary>
     /// The engine has many words for a damaged file. A page without sense can look encrypted, though files that are were
     /// refused by their header, and a character set that every database has can be missing. A file that was cut short

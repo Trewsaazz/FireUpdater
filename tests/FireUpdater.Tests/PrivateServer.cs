@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
 namespace FireUpdater.Tests;
@@ -24,7 +25,7 @@ internal sealed class PrivateServer : IDisposable
         ZipFile.ExtractToDirectory(archive, _folder);
 
         var port = FreePort();
-        Host = $"localhost/{port}";
+        Host = $"127.0.0.1/{port}"; // "localhost" tries IPv6 first, and Windows needs two seconds to say that nobody is there
         var isOld = File.Exists(Path.Combine(_folder, "bin", "fbserver.exe"));
         // Port and names of its own: this machine may already run a Firebird server.
         File.WriteAllText(Path.Combine(_folder, "firebird.conf"), $"RemoteServicePort = {port}\nRemoteBindAddress = 127.0.0.1\nIpcName = FU{port}\nRemotePipeName = fu{port}\n"
@@ -34,8 +35,14 @@ internal sealed class PrivateServer : IDisposable
             File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n{users}");
             RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-user", "SYSDBA", "-i", "init.sql", "security.db");
         }
-        _process = Process.Start(Info(isOld ? "bin/fbserver.exe" : "firebird.exe", ["-a", "-p", port.ToString()]))!;
+        // Since 3.0 a port on the command line makes the server forget RemoteBindAddress, and listen to the whole network.
+        _process = Process.Start(Info(isOld ? "bin/fbserver.exe" : "firebird.exe", isOld ? ["-a", "-p", port.ToString()] : ["-a"]))!;
         WaitForPort(port);
+        if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(listener => listener.Port == port && !IPAddress.IsLoopback(listener.Address)))
+        {
+            Dispose();
+            Assert.Fail("The server, whose password everyone knows, can be reached from the network.");
+        }
     }
 
     public string Host { get; }
@@ -98,8 +105,14 @@ internal sealed class PrivateServer : IDisposable
         Assert.Fail("The server did not start.");
     }
 
+    /// <summary>As a crash or a power cut there.</summary>
+    public void Stop() => _process.Kill(entireProcessTree: true);
+
     public void Dispose()
     {
+        // Only shown when the test fails.
+        var log = Path.Combine(_folder, "firebird.log");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{Host} {(_process?.HasExited == true ? $"had ended with {_process.ExitCode}" : "was running")}. {(File.Exists(log) ? File.ReadAllText(log) : "")}");
         _process?.Kill(entireProcessTree: true);
         _process?.WaitForExit();
         _process?.Dispose();

@@ -86,9 +86,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             await session.JoinLetters(source, cancel);
             await session.AdaptColumns(source, cancel);
             try { await ConvertAndVerify(session, work, result, source, output, null, cancel); }
-            catch when (output.IsServer)
+            catch (Exception error) when (output.IsServer)
             {
-                await session.DropTarget(session.Target(output.Connection, local: false));
+                await session.DropTarget(session.Target(output.Connection, local: false), error);
                 throw;
             }
             return result;

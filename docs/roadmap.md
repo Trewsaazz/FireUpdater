@@ -354,6 +354,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.39 Every wording for a file in use.** A virus scanner that opens a database again and again made Firebird fail with
       words that the program did not wait for: when it opens the file for the second time, and when it can only read it.
       Now it waits up to ten seconds in each case. *Seen*
+- [x] **8.40 A server that stops during the run.** The run ended without advice, and when it was the new server, only with
+      "could not be removed". Now it says what happened, what to do, and which incomplete database is left on the server.
+      *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.
