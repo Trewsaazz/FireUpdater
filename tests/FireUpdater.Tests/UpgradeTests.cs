@@ -83,6 +83,21 @@ public sealed class UpgradeTests : IDisposable
         Assert.Contains("part 2 of a.fdb, is not there", (await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options(_folder.File("a.fdb"))))).Message);
     }
 
+    [Theory]
+    [InlineData("2.5", "3.0"), InlineData("2.5", "5.0"), InlineData("3.0", "4.0"), InlineData("4.0", "5.0")]
+    public async Task What_needs_each_other_and_odd_names_arrive(string engine, string target)
+    {
+        var source = _folder.File("entangled.fdb");
+        await _folder.Sql(engine, source, SampleDatabases.Entangled(source), create: "default character set utf8");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, Describe(result));
+        // The procedures that call each other work, and Ann has what Joe gave her.
+        Assert.Equal(["0", "2", "8", "2"], await _folder.Values(target, result.Output!.Path, ["select x from p1(4)", "select count(*) from a", "execute block returns (x integer) as begin execute procedure p_self(3) returning_values x; suspend; end",
+            "select count(distinct rdb$relation_name) from rdb$user_privileges where rdb$user = 'ANN' and rdb$grantor = 'JOE'"]));
+    }
+
     [Fact]
     public async Task Runs_at_the_same_time_do_not_get_in_each_others_way()
     {

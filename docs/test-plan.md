@@ -93,17 +93,18 @@ from 2.0 are refused, as they should be.
 - [x] Foreign keys with every action, descending, calculated and inactive indexes, a view with CHECK OPTION
 - [x] Functions, packages and identity columns; temporary tables; a trigger on connect; a collation of one's own
 - [x] A database with another owner
-- [ ] Tables of several owners, and permissions given on by someone else
-- [ ] Every kind of trigger: each event and moment, positions, on connect, disconnect and transactions, and on changes of
+- [x] Permissions given on by someone else. Tables of several owners were tried by hand
+- [x] Every kind of trigger: each event and moment, positions, on connect, disconnect and transactions, and on changes of
       structure
-- [ ] Keys that refer to their own table or to each other, procedures that call each other, views on views and procedures
-- [ ] Every kind of permission, for every kind of object and holder. One on a system table is covered (8.4)
+- [x] Keys that refer to their own table or to each other, procedures that call each other, views on views and procedures
+- [ ] Every kind of permission, for every kind of object and holder. Those on tables, columns, procedures and roles, for
+      users, roles, procedures, triggers and views are covered, and one on a system table (8.4)
 - [x] What 4.0 added: publication, SQL SECURITY, rights of the system for roles, default roles, identity ALWAYS
 - [x] A mapping, a blob filter and an external function (8.19)
 - [x] Names with spaces, quotes, dots and `|`, in lower case, that differ only in case, and of more than 31 letters
-- [ ] Names with line ends, and with letters of every script
+- [x] Names with line ends and tabs, and in Japanese, Greek, Russian and Arabic
 - [x] A table whose name begins with `RDB$` (8.3), and code without source (8.2)
-- [ ] Code of 1 MB
+- [ ] Code of 1 MB. 60 KB is covered, 500 KB was tried by hand
 - [ ] Settings of the database: sweep, page buffers, forced writes, linger
 - [ ] 10,000 tables, 50,000 columns and 5,000 procedures
 

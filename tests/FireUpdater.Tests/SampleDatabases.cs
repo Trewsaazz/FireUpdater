@@ -3,6 +3,71 @@ namespace FireUpdater.Tests;
 /// <summary>Databases with one of everything a version knows, as SQL.</summary>
 internal static class SampleDatabases
 {
+    /// <summary>
+    /// What is hard to put in order or to name, for every version from 2.5: keys, procedures and views that need each other,
+    /// every kind of trigger, tables and permissions of several owners, and names in many scripts.
+    /// </summary>
+    public static string Entangled(string database) => $"""
+        create role boss;
+        create table a (id integer not null primary key, b integer, up integer references a (id) on update cascade on delete set null);
+        create table b (id integer not null primary key, a integer references a (id) on delete cascade);
+        alter table a add constraint a_to_b foreign key (b) references b (id) on update set default;
+        commit;
+        create view v1 (id, b) as select id, b from a where b is not null;
+        create view v2 (id, n) as select id, count(*) from v1 group by id;
+        set term ^;
+        create procedure p1 (n integer) returns (x integer) as begin x = n; suspend; end^
+        commit^
+        create procedure p2 (n integer) returns (x integer) as begin if (n > 0) then for select x from p1(:n - 1) into x do suspend; end^
+        commit^
+        alter procedure p1 (n integer) returns (x integer) as begin if (n > 0) then for select x from p2(:n - 1) into x do suspend; else begin x = 0; suspend; end end^
+        create procedure p_self (n integer) returns (x integer) as declare y integer; begin if (n = 0) then x = 1; else begin execute procedure p_self(n - 1) returning_values y; x = y * 2; end end^
+        create view v3 (x, y) as select p.x, v2.n from p1(3) p left join v2 on v2.id = p.x^
+        create procedure p_long returns (x integer) as begin x = 0; {string.Concat(Enumerable.Range(1, 1000).Select(i => $"\n  x = x + {i}; /* and a comment, so that it becomes long */"))} suspend; end^
+        create trigger t_bi1 for a active before insert position 0 as begin if (new.id is null) then new.id = 1; end^
+        create trigger t_bi2 for a active before insert position 0 as begin end^
+        create trigger t_ai for a active after insert position 32767 as begin end^
+        create trigger t_bu for a inactive before update position 1 as begin end^
+        create trigger t_au for a active after update as begin end^
+        create trigger t_bd for a active before delete as begin end^
+        create trigger t_ad for a active after delete as begin end^
+        create trigger t_multi for a active after insert or update or delete position 3 as begin if (inserting) then exit; end^
+        create trigger t_view for v1 active before insert as begin insert into a (id, b) values (new.id, new.b); end^
+        create trigger t_connect inactive on connect position 1 as begin end^
+        create trigger t_disconnect on disconnect as begin end^
+        create trigger t_start on transaction start as begin end^
+        create trigger t_commit on transaction commit as begin end^
+        create trigger t_rollback on transaction rollback as begin end^
+        set term ;^
+        create table "line
+        end" ("co
+        l" integer, "日本語" varchar(10) character set utf8, "Ωμέγα" integer, "русский" integer, "عربي" integer, "tab\tx" integer);
+        create index "ix 日本" on "line
+        end" ("日本語");
+        insert into "line
+        end" values (1, 'こんにちは', 2, 3, 4, 5);
+        grant select on a to joe with grant option;
+        grant update (b), references (id) on a to joe with grant option;
+        grant all on b to boss;
+        grant boss to joe with admin option;
+        grant execute on procedure p1 to procedure p2;
+        grant select on a to view v1;
+        grant insert on a to trigger t_view;
+        grant delete on b to public;
+        grant execute on procedure p_self to joe with grant option;
+        commit;
+        insert into b (id) values (1);
+        insert into a (id, b, up) values (1, 1, null);
+        insert into a (id, b, up) values (2, 1, 1);
+        update b set a = 1;
+        commit;
+        connect '{database}' user 'JOE';
+        grant select on a to ann;
+        grant update (b) on a to ann with grant option;
+        grant boss to ann;
+        grant execute on procedure p_self to public;
+        """;
+
     /// <summary>What Firebird 3.0 added: functions, packages, identity, BOOLEAN, triggers on structure changes, mappings.</summary>
     public const string From30 = """
         create domain d_flag as boolean default true not null;
