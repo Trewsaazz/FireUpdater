@@ -17,6 +17,9 @@ internal sealed partial class PseudoTerminal : IDisposable
     private readonly StringBuilder _output = new();
     private int _seen;
 
+    /// <summary>The program inherits this, and on a build server Spectre.Console asks nobody anything.</summary>
+    static PseudoTerminal() => Environment.SetEnvironmentVariable("GITHUB_ACTIONS", null);
+
     public PseudoTerminal(string folder, string[] arguments, int columns = 120)
     {
         Check(CreatePipe(out var keysRead, out var keysWrite, 0, 0));

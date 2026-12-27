@@ -349,7 +349,8 @@ public sealed class ProblemTests : IDisposable
         await _folder.Sql(engine, database, "", create: "");
         using var done = CancellationTokenSource.CreateLinkedTokenSource(TestFolder.Cancel);
         // Straight through Windows: an exception for every refusal is too slow to hit the moment in between.
-        var scanners = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        // On a small computer three of them never leave the file alone.
+        var scanners = Enumerable.Range(0, Math.Clamp(Environment.ProcessorCount / 4, 1, 3)).Select(_ => Task.Run(() =>
         {
             while (!done.IsCancellationRequested)
                 if (CreateFile(database, 0x80000000, 0, 0, 3, 0, 0) is var held and not -1) CloseHandle(held);
