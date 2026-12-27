@@ -347,6 +347,7 @@ public sealed class ProblemTests : IDisposable
         Assert.False(result.IsBlocked);
         var code = Assert.Single(result.Problems, problem => problem.Title.Contains("cannot be edited"));
         Assert.Equal(["check CK_OVER", "procedure P_OVER", "trigger TR_BOOL", "view V_OFFSET"], code.Items.Select(item => item.Split(':')[0].Split(" on ")[0]).Order());
+        Assert.All(code.Items, item => Assert.DoesNotContain("FU$", item));
         var names = Assert.Single(result.Problems, problem => problem.Title.Contains("reserved word"));
         Assert.Equal(["column T.BOOLEAN", "column T.OFFSET", "column T.OVER"], names.Items.Order());
     }
@@ -368,7 +369,7 @@ public sealed class ProblemTests : IDisposable
 
         var code = Assert.Single(result.Problems, problem => problem.Title.Contains("cannot be edited"));
         Assert.Equal(3, code.Items.Count);
-        Assert.All(code.Items, item => Assert.Contains("SUSPEND could not be used without RETURNS", item));
+        Assert.All(code.Items, item => Assert.EndsWith(": SUSPEND could not be used without RETURNS clause in PROCEDURE or EXECUTE BLOCK", item));
     }
 
     [Fact]

@@ -74,11 +74,21 @@ internal sealed partial class Compiler(WorkerRequest request, Action<string, lon
             _checked++;
             progress(item, _checked);
             try { database.Execute(statement(source)); }
-            catch (FirebirdException error) { _errors.Add(new CompileError(item, error.Message)); }
+            catch (FirebirdException error) { _errors.Add(new CompileError(item, Reason(error.Message))); }
             database.Rollback();
         }
         return new CompileResult(_errors, _hidden, _timeText);
     }
+
+    /// <summary>Without what the engine says around the reason, which names our attempt and not the user's code.</summary>
+    internal static string Reason(string message)
+    {
+        var lines = message.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(line => !Wrapping().IsMatch(line)).ToList();
+        return lines.Count == 0 ? message : string.Join(Environment.NewLine, lines);
+    }
+
+    [GeneratedRegex(@"^(unsuccessful metadata update|(CREATE|ALTER|RECREATE) .* failed|Dynamic SQL Error|SQL error code = -\d+)$")]
+    private static partial Regex Wrapping();
 
     /// <summary>The time joined to text or cast to text. Assigned to a column or a variable it stays what it was.</summary>
     [GeneratedRegex(@"\|\|\s*CURRENT_TIME(STAMP)?\b|\bCURRENT_TIME(STAMP)?\s*(\(\s*\d\s*\)\s*)?\|\||\bCAST\s*\(\s*CURRENT_TIME(STAMP)?\s*(\(\s*\d\s*\)\s*)?AS\s+(VAR)?CHAR", RegexOptions.IgnoreCase)]

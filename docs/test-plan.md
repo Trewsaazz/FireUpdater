@@ -191,11 +191,12 @@ be found.
 - [x] Names with accents, spaces, quotes and `&`; an existing result is never replaced; pages of 1 to 16 KB
 - [x] Names in other scripts, also for the folder and the result; paths of 230 and 300 characters (8.12); a network
       folder (8.11); `\\?\` paths
-- [ ] Mapped drives, and names with emoji
+- [ ] Mapped drives. Names with emoji were tried by hand
 - [ ] The source on a read-only disk or without permission, and a result where writing is not allowed
 - [x] `--work` on another disk (8.8)
 - [ ] `--work` on a disk mounted as a folder, and with a disk quota
-- [ ] Links, OneDrive files that are not downloaded, and compressed or encrypted folders
+- [ ] OneDrive files that are not downloaded, and encrypted folders. Links, compressed files and a read-only source were
+      tried by hand
 - [ ] FAT32, exFAT and ReFS, and an external disk
 - [x] Runs at once: on the same source, to the same result, in the same folder
 - [x] With `FIREBIRD` and `ISC_*` variables of another installation set. Beside running servers: the server tests
@@ -271,7 +272,7 @@ in different languages and from different programs.
       problems
 - [ ] For each: the original program is started with the result, and someone uses it for an hour
 - [ ] Every problem found becomes a fixture without any customer data
-- [ ] Firebird's public sample databases of every version
+- [x] Firebird's own sample databases: 1.5 (file and backup), 2.5, 3.0 and 4.0 by hand, 2.1 as a fixture. The 2.0 kit has none
 
 ## When each test runs
 
