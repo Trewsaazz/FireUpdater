@@ -25,6 +25,8 @@ jobs:
         with:
           path: third_party/download
           key: firebird-${{ hashFiles('eng/fetch-engines.ps1', 'eng/run-tests.ps1') }}
+          # Kits from before a change of those scripts do as well: each file is checked by its SHA-256.
+          restore-keys: firebird-
 
       - name: 200 random databases from each version
         shell: pwsh
