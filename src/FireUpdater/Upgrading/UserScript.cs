@@ -67,21 +67,10 @@ internal static class UserScript
                 script.AppendLine("-- SYSDBA is left out: it already exists on the new server, with the password chosen there.").AppendLine();
                 continue;
             }
-            var name = Sql.Quote(user.Name);
-            // The old hash of a 2.x account only works with the old login method.
-            var legacy = keepPasswords && user.SrpVerifier is null && user.LegacyHash is not null;
-            var plugin = legacy ? "Legacy_UserManager" : "Srp";
-            script.Append($"create or alter user {name} password '{Password(legacy ? 8 : 16)}'");
-            if (user.First is { Length: > 0 }) script.Append($" firstname {Sql.Text(user.First)}");
-            if (user.Middle is { Length: > 0 }) script.Append($" middlename {Sql.Text(user.Middle)}");
-            if (user.Last is { Length: > 0 }) script.Append($" lastname {Sql.Text(user.Last)}");
-            script.AppendLine($"{(user.Active || legacy ? "" : " inactive")} using plugin {plugin}{(user.Admin ? " grant admin role" : "")}{Tags(user)};").AppendLine("commit;");
-            if (user.Comment is { Length: > 0 }) script.AppendLine($"comment on user {name} using plugin {plugin} is {Sql.Text(user.Comment)};").AppendLine("commit;");
-            if (legacy)
-                script.AppendLine($"update plg$users set plg$passwd = {Sql.Text(user.LegacyHash!)} where plg$user_name = {Sql.Text(user.Name)};").AppendLine("commit;");
-            else if (keepPasswords && user.SrpVerifier is not null)
-                script.AppendLine($"update plg$srp set plg$verifier = x'{user.SrpVerifier}', plg$salt = x'{user.SrpSalt}' where plg$user_name = {Sql.Text(user.Name)};").AppendLine("commit;");
-            script.AppendLine();
+            // The old hash of a 2.x account only works with the old login method, and some have an account for both.
+            var hasLegacy = keepPasswords && user.LegacyHash is not null;
+            if (!hasLegacy || user.SrpVerifier is not null) Add(user, legacy: false);
+            if (hasLegacy) Add(user, legacy: true);
         }
         if (accounts.Others.Count > 0)
         {
@@ -90,6 +79,23 @@ internal static class UserScript
             script.AppendLine("commit;");
         }
         return script.ToString();
+
+        void Add(DatabaseUser user, bool legacy)
+        {
+            var name = Sql.Quote(user.Name);
+            var plugin = legacy ? "Legacy_UserManager" : "Srp";
+            script.Append($"create or alter user {name} password '{Password(legacy ? 8 : 16)}'");
+            if (user.First is { Length: > 0 }) script.Append($" firstname {Sql.Text(user.First)}");
+            if (user.Middle is { Length: > 0 }) script.Append($" middlename {Sql.Text(user.Middle)}");
+            if (user.Last is { Length: > 0 }) script.Append($" lastname {Sql.Text(user.Last)}");
+            script.AppendLine($"{(user.Active || legacy ? "" : " inactive")} using plugin {plugin}{(user.Admin ? " grant admin role" : "")}{(legacy ? "" : Tags(user))};").AppendLine("commit;");
+            if (user.Comment is { Length: > 0 }) script.AppendLine($"comment on user {name} using plugin {plugin} is {Sql.Text(user.Comment)};").AppendLine("commit;");
+            if (legacy)
+                script.AppendLine($"update plg$users set plg$passwd = {Sql.Text(user.LegacyHash!)} where plg$user_name = {Sql.Text(user.Name)};").AppendLine("commit;");
+            else if (keepPasswords && user.SrpVerifier is not null)
+                script.AppendLine($"update plg$srp set plg$verifier = x'{user.SrpVerifier}', plg$salt = x'{user.SrpSalt}' where plg$user_name = {Sql.Text(user.Name)};").AppendLine("commit;");
+            script.AppendLine();
+        }
     }
 
     private static string Tags(DatabaseUser user) =>

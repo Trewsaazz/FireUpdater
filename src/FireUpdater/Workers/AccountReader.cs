@@ -17,8 +17,11 @@ internal static class AccountReader
             while (rows.Read())
             {
                 var name = rows.Text(0) ?? "";
-                var user = users.GetValueOrDefault(name) ?? new DatabaseUser(name, rows.Text(1), rows.Text(2), rows.Text(3), false, null, null, null, true);
-                users[name] = add(rows, user);
+                // The same name can have an account for each login method.
+                var user = users.GetValueOrDefault(name) ?? new DatabaseUser(name, null, null, null, false, null, null, null, true);
+                users[name] = add(rows, user with { First = Either(user.First, 1), Middle = Either(user.Middle, 2), Last = Either(user.Last, 3) });
+
+                string? Either(string? known, int column) => string.IsNullOrEmpty(known) ? rows.Text(column) : known;
             }
         }
 
@@ -26,7 +29,7 @@ internal static class AccountReader
         if (isServer)
         {
             Read("sec$users", "sec$user_name, sec$first_name, sec$middle_name, sec$last_name, sec$active, sec$admin, sec$description", (rows, user) =>
-                user with { Active = rows.IsNull(4) || rows.Text(4) == "true", Admin = user.Admin || rows.Text(5) == "true", Comment = user.Comment ?? Blob(rows, 6) });
+                user with { Active = user.Active && (rows.IsNull(4) || rows.Text(4) == "true"), Admin = user.Admin || rows.Text(5) == "true", Comment = user.Comment ?? Blob(rows, 6) });
             using var attributes = database.Query("select sec$user_name, sec$key, sec$value from sec$user_attributes");
             while (attributes.Read())
                 if (users.TryGetValue(attributes.Text(0)!, out var user)) user.Attributes[attributes.Text(1)!] = attributes.Text(2) ?? "";

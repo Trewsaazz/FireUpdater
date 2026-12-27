@@ -347,6 +347,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       4.0 and later refuse them, so the restore failed, or cut a `CHAR` off. Such columns are made as long as their longest
       text. For a 3.0 file and for a server the check says which columns to make longer, and to what. Wrongly stored text
       from 2.0 also grows when it is corrected, and stopped the upgrade when its column was full. *Seen*
+- [x] **8.37 One name with an account for each login method.** With `--keep-passwords` only the newer account was written,
+      so programs that sign in the old way were locked out, and nothing said so. Both are written now. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

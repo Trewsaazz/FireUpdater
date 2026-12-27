@@ -240,7 +240,7 @@ be found.
 - [x] From 2.5 and 3.0 to 5.0, with new and with old passwords, an administrator, and names with accents
 - [x] From 2.0, 2.5, 3.0 and 4.0, to 3.0, 4.0 and 5.0, in every combination with files (9.3)
 - [ ] From 2.1
-- [ ] Inactive users, the same name in both login methods, quotes and other scripts in names, no names filled in
+- [x] Inactive users, the same name in both login methods (8.37), quotes and other scripts in names, no names filled in
 - [x] Comments, attributes, mappings and who may create databases, from files and running servers of 3.0 and 4.0; accounts
       from running 2.0 and 2.5 servers (12.4)
 - [x] Passwords never appear in the command line of a process, a log, a report or a file that stays behind

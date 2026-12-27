@@ -70,6 +70,10 @@ public sealed class UsersTests : IDisposable
         alter user GONE inactive using plugin Srp;
         create user BOSS password 'abc' using plugin Srp grant admin role;
         create user OLDWAY password 'abc' using plugin Legacy_UserManager;
+        create user TWICE password 'abc' using plugin Legacy_UserManager;
+        create user TWICE password 'abc' firstname 'New way' using plugin Srp;
+        create user "a""b; c'd" password 'abc' using plugin Srp;
+        create user "Иван" password 'abc' lastname 'Петров' using plugin Srp;
         grant create database to user "José";
         grant create database to role RDB$ADMIN;
         create role MAKERS;
@@ -98,11 +102,14 @@ public sealed class UsersTests : IDisposable
         }
         var jose = before.Users.Single(user => user.Name == "José");
         Assert.Equal(("Pepe", "O'Hara", "sells 'things'", "París", "it's"), (jose.First, jose.Last, jose.Comment, jose.Attributes["CITY"], jose.Attributes["lower key"]));
-        Assert.Equal(["BOSS", "GONE", "José", "OLDWAY", "SYSDBA"], before.Users.Select(user => user.Name));
+        Assert.Equal(["BOSS", "GONE", "José", "OLDWAY", "SYSDBA", "TWICE", "a\"b; c'd", "Иван"], before.Users.Select(user => user.Name).Order(StringComparer.Ordinal));
         Assert.Equal(9, before.Others.Count);
 
         // As the script says: with new passwords in any database, or with the old ones in the security database.
         var script = UserScript.Write(before, keepPasswords: !fromServer);
+        // An account for each login method can have a password for each.
+        Assert.Equal("New way", before.Users.Single(user => user.Name == "TWICE").First);
+        Assert.Equal(fromServer ? 1 : 2, script.Split('\n').Count(line => line.StartsWith("create or alter user \"TWICE\"", StringComparison.Ordinal)));
         using var server = new PrivateServer("Firebird-5.0", users: fromServer ? "" : script);
         server.RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-i", await Script($"create database '{server.Host}:{server.PathOf("any.fdb")}' user 'SYSDBA' password '{PrivateServer.Password}';\n{(fromServer ? script : "")}"));
         var after = await Read($"{server.Host}:{server.PathOf("any.fdb")}", PrivateServer.Password);
