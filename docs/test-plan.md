@@ -39,8 +39,8 @@ These pass with small databases: six from 2.0, two from 2.1, and one with a few 
 from 2.0 are refused, as they should be.
 
 - [ ] The complete structure and data of sections 2 to 5 from **every** source version, each with what that version added
-- [ ] Files made by the first and the last release of each version. Random databases with `FIREUPDATER_MADE_BY`, by hand.
-      2.0 and 2.1 come from their last release; the first ones are no longer offered
+- [ ] Files made by the first and the last release of each version. By hand: 15 random databases each made by
+      2.5.0, 3.0.0 and 4.0.0, with `FIREUPDATER_MADE_BY`. The first releases of 2.0 and 2.1 are no longer offered
 - [x] Files whose header says that they come from Linux, macOS, ARM or a 32-bit server; and one with the bytes the other way
       round, which is explained
 - [ ] Files really made by such servers. By hand: 3.0 and 4.0 on 64-bit Ubuntu, as file and as backup, 20,000 rows
@@ -235,11 +235,13 @@ be found.
 - [x] From 3.0 and 4.0, and to 3.0 and 4.0
 - [x] From 2.1
 - [x] A 1.5 server says what to do instead, and gives its accounts (8.46)
-- [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
+- [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux. By hand: SuperServer 3.0 on Ubuntu,
+      and beside a running 4.0.0 server
 - [x] A password with letters outside Western Europe (8.17)
 - [ ] Every combination of login method and encryption
 - [x] Without SYSDBA: as owner, and with too few rights. With RDB$ADMIN alone it is refused with the same advice, by hand
-- [ ] By alias, IPv6, name and another port. Behind a firewall, and with a server that does not answer
+- [ ] By alias, IPv6, name and another port. By hand: to a 5.0.5 server over IPv6 that requires encryption, in both ways of
+      writing the address. Open: behind a firewall, and a server that does not answer
 - [x] A server that stops in each step: it is said, no result is left here, and one that is left there is named
 - [ ] A connection that is slow, or loses packets. Seen by hand: Firebird gives up after a while, and that is said
 - [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup
