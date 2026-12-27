@@ -56,7 +56,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             {
                 view.Begin("Continue");
                 _key = saved.Key;
-                session.UseCopy(saved.Header);
+                session.UseCopy(saved.Header, "source.fdb");
                 session.Know(saved.Source);
                 if (saved.Replaced is null)
                 {

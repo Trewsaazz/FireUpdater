@@ -85,15 +85,15 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
             Header = HeaderPage.Read(copy);
             HeaderPage.MakeCopyReadOnly(copy, Header.OdsMajor);
         }
-        UseCopy(Header!);
+        UseCopy(Header!, name);
     }
 
     /// <summary>The working copy is there: made just now, or by a run that was interrupted.</summary>
-    public void UseCopy(HeaderPage header)
+    public void UseCopy(HeaderPage header, string name)
     {
         Header = header;
         SourceEngine = Engine.ForSource(header.Version);
-        SourceRequest = new WorkerRequest(WorkerTask.Identify, SourceEngine.Version, work.File("source.fdb"));
+        SourceRequest = new WorkerRequest(WorkerTask.Identify, SourceEngine.Version, work.File(name));
         CanRepair = header.OdsMajor == RepairableOds;
     }
 
