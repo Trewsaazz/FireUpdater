@@ -72,8 +72,7 @@ internal sealed class NameRepair(WorkerRequest request) : CatalogRepair(request)
                 for (var i = 0; i < texts.Count; i++)
                     if (!rows.IsNull(i) && !TextRepair.IsValidUtf8(rows.Bytes(i))) names.Add(rows.RawName(i));
         }
-        // The longest first, so that a name inside a longer one does not get in its way.
-        return names.OrderByDescending(name => name.Length).Select(name => Encoding.Latin1.GetBytes(name)).Select(name => (name, Correct(name))).ToList();
+        return names.Select(name => Encoding.Latin1.GetBytes(name)).Select(name => (name, Correct(name))).ToList();
     }
 
     protected override byte[] Correct(ReadOnlySpan<byte> bytes) => TextRepair.JoinHalves(bytes) ?? Encoding.UTF8.GetBytes(_encoding!.GetString(bytes));
@@ -129,9 +128,30 @@ internal sealed class NameRepair(WorkerRequest request) : CatalogRepair(request)
         foreach (var (wrong, right) in _names)
         {
             byte[] find = [(byte)wrong.Length, .. wrong], replacement = [(byte)right.Length, .. right];
-            for (var at = 0; code.AsSpan(at).IndexOf(find) is >= 0 and var found; at += found + replacement.Length)
-                code = [.. code.AsSpan(0, at + found), .. replacement, .. code.AsSpan(at + found + find.Length)];
+            for (var at = 0; code.AsSpan(at).IndexOf(find) is >= 0 and var next;)
+            {
+                at += next;
+                if (IsInText(code, at)) { at++; continue; }
+                code = [.. code.AsSpan(0, at), .. replacement, .. code.AsSpan(at + find.Length)];
+                at += replacement.Length;
+            }
         }
         return code;
+    }
+
+    /// <summary>
+    /// A tab or a line break in a text looks like the length of a name of 9, 10 or 13 letters. A text starts with
+    /// blr_literal (21), then blr_text (14) or blr_text2 (15) and a character set, then two bytes of length.
+    /// </summary>
+    private static bool IsInText(byte[] code, int at)
+    {
+        static bool IsText(byte value) => value is >= 32 or 9 or 10 or 13;
+        for (var start = at; start >= 4 && IsText(code[start]); start--)
+        {
+            var length = code[start - 2] | code[start - 1] << 8;
+            var isStart = code[start - 4] == 21 && code[start - 3] == 14 || start >= 6 && code[start - 6] == 21 && code[start - 5] == 15;
+            if (isStart && start + length > at && start + length <= code.Length && code.AsSpan(start, length).ToArray().All(IsText)) return true;
+        }
+        return false;
     }
 }

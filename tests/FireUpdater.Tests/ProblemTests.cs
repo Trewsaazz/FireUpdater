@@ -24,6 +24,39 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal(before, (TestFolder.Hash(source), shadowIsThere ? TestFolder.Hash(shadow) : ""));
     }
 
+    /// <summary>In compiled code a name follows its length. A tab is 9, and "Españoles" has 9 letters.</summary>
+    [Fact]
+    public async Task A_name_after_a_tab_in_a_text_is_not_taken_for_a_name()
+    {
+        var source = _folder.Fixture("fb20-accents");
+        await _folder.Sql("2.5", source, "create view of_text (t) as select _win1252 x'546F3A0945737061F16F6C6573' from rdb$database; create view of_start (t) as select _win1252 x'0945737061F16F6C6573' from rdb$database;");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { NameCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["To:\tEspañoles", "\tEspañoles"], await _folder.Values("5.0", result.Output!.Path,
+            ["select cast(t as varchar(20) character set utf8) from of_text", "select cast(t as varchar(20) character set utf8) from of_start"]));
+    }
+
+    /// <summary>Taking a permission from someone also takes what they passed on, and what those passed on.</summary>
+    [Fact]
+    public async Task Permissions_that_were_passed_on_survive_the_correction_of_a_name()
+    {
+        var source = _folder.Fixture("fb20-accents");
+        await _folder.Sql("2.5", source, """
+            grant select on plain to pezaqq with grant option; commit;
+            grant select on plain to joe with grant option granted by pezaqq; commit;
+            grant select on plain to bob granted by joe;
+            """);
+        Patch(source, "PEZAQQ"u8, "PE\u00D1AQQ");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { NameCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["PEÑAQQ", "JOE"], await _folder.Values("5.0", result.Output!.Path,
+            ["select trim(rdb$grantor) from rdb$user_privileges where rdb$user = 'JOE'", "select trim(rdb$grantor) from rdb$user_privileges where rdb$user = 'BOB'"]));
+    }
+
     public void Dispose() => _folder.Dispose();
 
     [Fact]
