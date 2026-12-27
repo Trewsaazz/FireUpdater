@@ -168,19 +168,26 @@ The report lists what applies to your database. These come up most:
 - **Functions from other vendors** need a 64-bit version of their library on the new server. Firebird does not open a table
   with a computed column that calls one while the library is missing, and cannot build an index on one. The check names
   these columns and indexes. Remove them on the old server first, and add them again on the new one.
+- **Names with accents, from Firebird 2.0 or older.** Such a name could only be used by programs that connect without a
+  character set. In the new database it is the other way round, and those programs stop with "Cannot transliterate
+  character between character sets". Let them connect with the character set that you chose for the names, such as
+  `WIN1252`. The report lists the names.
+- **Text in tables that was corrected.** The same goes for programs that wrote it without a character set. They would now
+  show two wrong characters for each accented letter, and stop with "Malformed string" when they write one. Let them
+  connect with the character set that you chose for the text. The report lists the columns.
 - **Columns in ASCII with accented letters.** Old versions stored such letters there, and Firebird 3.0 and later refuse
   them. If your database has any, its ASCII columns get no character set (`NONE`) in the new one: every byte stays, and
   programs read and write as before. Procedures with a variable in ASCII have to be changed by hand.
 - **Text longer than its column.** Before 4.0, a column in `UNICODE_FSS` took up to three times as many letters as it was
   declared for. Newer versions refuse such a text. Coming from 2.5 or older, these columns become as long as their longest
   text. Coming from 3.0, or from a server, the check tells you which columns to make longer first.
-- **Times with a time zone.** Every moment stays the same. Firebird 5.0 knows newer clock rules than 4.0, so a future time in
-  a country that changed its rules can show as another hour there.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
 - **Times with a time zone** are the same moment as before. The new server may know newer rules, as for Canada and Morocco
   since 2026, and then shows another local time for dates after the change.
 - **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.
-  `fireupdater test` tells which of the two, and what to write where.
+  `fireupdater test` tells which of the two, and what to write where. Since 4.0, `CURRENT_TIMESTAMP`, `CURRENT_TIME` and
+  sums of `BIGINT` or `NUMERIC(18,2)` have types that old programs do not know. `DataTypeCompatibility = 2.5` (or `3.0`)
+  for the database, in the server's `databases.conf`, gives them the old ones.
 - **A shadow,** the live second copy of a database, is not made again. Create it on the new server with `CREATE SHADOW`.
 - **The owner.** A new file keeps the old owner. On a server, the new database belongs to the user of `--to-user`.
 - **Aliases and settings** are in the files of the old server. `fireupdater settings` turns them into text for the new

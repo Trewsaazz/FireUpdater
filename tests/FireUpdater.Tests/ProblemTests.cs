@@ -68,6 +68,9 @@ public sealed class ProblemTests : IDisposable
         var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         Assert.Equal("ESPAÑAXY", await _folder.Value("5.0", result.Output!.Path, "select name from t where id = 1"));
+        var remark = Assert.Single(result.Problems, problem => problem.Title == "Programs that use these columns must connect with a character set now");
+        Assert.Equal(["T.NAME", "T.NOTE"], remark.Items);
+        Assert.Contains("connect with WIN1252", remark.Advice);
     }
 
     [Theory]

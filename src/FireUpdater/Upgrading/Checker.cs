@@ -82,6 +82,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     private void Add(ProblemKind kind, string title, List<string> items, string advice) => _problems.Add(new Problem(kind, title, items, advice));
 
+    private static string ConnectWith(string charset) => $"Let it connect with {charset}. The setting is called lc_ctype, CharacterSet or charset, depending on the program.";
+
     private void CheckNames()
     {
         if (source.MalformedNames.Count > 0)
@@ -92,7 +94,10 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         else if (source.TooLongNames.Count > 0)
             Add(ProblemKind.Blocks, $"{Words.Count(source.TooLongNames.Count, "name is", "names are")} too long to be corrected", [.. source.TooLongNames],
                 "A name can have 31 bytes, and an accented letter takes two once its character set is right. Give these a shorter name in the original, or in a copy of it, then run this again.");
-        else if (options.NameCharset is not null && !session.CanRepair && source is { RepairedNames: > 0, NamesAlreadyUtf8: > 0 })
+        else if (source.CorrectedNames.Count > 0)
+            Add(ProblemKind.Attention, $"Programs that use {(source.CorrectedNames.Count == 1 ? "this name" : "these names")} must connect with a character set now", [.. source.CorrectedNames],
+                $"Old Firebird stored accented names without a character set, and only programs that connect without one could use them. In the new database it is the other way round: such a program stops with \"Cannot transliterate character between character sets\". {ConnectWith(options.NameCharset!)}");
+        if (source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 && options.NameCharset is not null && !session.CanRepair && source is { RepairedNames: > 0, NamesAlreadyUtf8: > 0 })
             Add(ProblemKind.Attention, $"Names, comments and code are read as {options.NameCharset}", [],
                 $"{(source.NamesAlreadyUtf8 == 1 ? "One of them was" : $"{source.NamesAlreadyUtf8:N0} of them were")} right already and will now be wrong. To repair only the wrong ones, copy the database file from the server and upgrade the file.");
     }
@@ -112,6 +117,11 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 if (!session.CanRepair && table.CorrectText.TryGetValue(column, out var right))
                     Add(ProblemKind.Blocks, $"{table.Name}.{column} mixes text in {options.DataCharset} with text that is already right", [$"{Words.Count(wrong, "row is", "rows are")} wrong", $"{Words.Count(right, "row is", "rows are")} right"],
                         "On a server the repair converts the whole column and would spoil the right ones. Copy the database file from the server and upgrade the file: there FireUpdater repairs only the wrong ones.");
+        var corrected = source.Tables.SelectMany(table => table.RepairedText.Keys.Select(column => $"{table.Name}.{column}")).ToList();
+        if (corrected.Count > 0)
+            Add(ProblemKind.Attention, $"Programs that use {(corrected.Count == 1 ? "this column" : "these columns")} must connect with a character set now", corrected,
+                "The text got there from programs that connect without one. Now that it is right, such a program shows two wrong characters for each accented letter, and stops with \"Malformed string\" when it writes one. "
+                + ConnectWith(options.DataCharset!.Contains('=') ? "the one you chose for the text" : options.DataCharset));
         var broken = samples.Where(sample => !sample.CanBeRepaired).ToList();
         if (broken.Count > 0)
             Add(ProblemKind.Blocks, "Some UTF8 columns hold text that is not UTF-8",

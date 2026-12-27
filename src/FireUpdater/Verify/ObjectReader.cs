@@ -101,6 +101,7 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             for (var i = 0; i < columns.Length; i++)
             {
                 if (rows.IsNull(i)) continue;
+                var correctedBefore = result.RepairedNames;
                 values[columns[i].Name] = rows.Columns[i].Type switch
                 {
                     SqlType.Blob when columns[i].IsCode => Hash(LegacyFunctions.WithDeclaredCalls(database.ReadBlob(rows.BlobId(i)))),
@@ -108,6 +109,9 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
                     SqlType.Text or SqlType.Varying => Decode(rows.Bytes(i), columns[i], raw).TrimEnd(' ', '\0'),
                     _ => rows.Text(i)!,
                 };
+                // Comments and code are blobs. The engine makes the names with SQL$ itself.
+                if (result.RepairedNames > correctedBefore && rows.Columns[i].Type != SqlType.Blob && columns[i].Name != "RDB$EXTERNAL_FILE" && !values[columns[i].Name].StartsWith("SQL$", StringComparison.Ordinal))
+                    result.CorrectedNames.Add(values[columns[i].Name]);
                 // Correcting makes a name longer: an accented letter takes two bytes in UTF-8. The engine describes such a
                 // column as three bytes a letter, but keeps to one.
                 if (onlyWrong && encoding is not null && rows.Columns[i].Type != SqlType.Blob && columns[i].Charset == UnicodeFss && Encoding.UTF8.GetByteCount(values[columns[i].Name]) > rows.Columns[i].Length / 3)

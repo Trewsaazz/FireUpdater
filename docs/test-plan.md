@@ -93,7 +93,7 @@ from 2.0 are refused, as they should be.
 - [x] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
 - [x] Malformed text in arrays, from 2.5, also accented text in ASCII and text that is too long: every byte is the same
-- [ ] Malformed text in defaults, exception messages and the source of views: tried by hand with 2.0
+- [x] Malformed text in defaults, exception messages and the source of views, from 2.0: how it reads, and what it does
 - [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
 - [x] Combined letters, and text from right to left, also in names and comments
 - [x] A repair of 20,000 values, while they are read (8.16)

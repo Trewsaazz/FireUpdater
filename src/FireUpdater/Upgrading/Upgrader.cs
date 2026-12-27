@@ -245,8 +245,10 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
             File.Delete(work.File("trial.fdb"));
             view.Begin("Read");
             var repairedBefore = source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 ? source.RepairedNames : 0;
+            var namesBefore = repairedBefore > 0 ? source.CorrectedNames : [];
             source = await session.ReadSource(cancel);
             source.RepairedNames += repairedBefore; // the working copy keeps what an earlier answer corrected
+            source.CorrectedNames.UnionWith(namesBefore);
             Describe(result, source);
             view.End("again, with that character set");
         }

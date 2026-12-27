@@ -104,6 +104,9 @@ internal sealed class Fingerprint
     /// <summary>How many names, comments and pieces of code were read in the given character set because they were wrong.</summary>
     public int RepairedNames { get; set; }
 
+    /// <summary>The names among them, as they are now.</summary>
+    public SortedSet<string> CorrectedNames { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>The same for those with letters such as emoji in two halves, which need no character set.</summary>
     public int SplitNames { get; set; }
 

@@ -44,6 +44,23 @@ public abstract class OldDatabaseTests(string target) : IDisposable
         Assert.Equal("2047", await _folder.Value(target, output, "select r from q"));
         Assert.Equal("already right: ñ", await _folder.Value(target, output, "select cast(rdb$description as varchar(100) character set utf8) from rdb$relation_fields where rdb$relation_name = 'PLAIN' and rdb$field_name = 'ID'"));
         Assert.Equal("ñ base", await _folder.Value(target, output, "select cast(rdb$description as varchar(100) character set utf8) from rdb$database"));
+        var remark = Assert.Single(result.Problems, problem => problem.Title == "Programs that use these names must connect with a character set now");
+        Assert.Superset(new HashSet<string> { "País", "Año", "Mañana", "Dueño", "Señal", "ñ" }, remark.Items.ToHashSet());
+        Assert.DoesNotContain(remark.Items, item => item.Contains('$') || item.Contains(' ') || item == "PLAIN");
+        Assert.Contains("connect with WIN1252", remark.Advice);
+        // The helper connects without a character set, and so cannot use these names itself.
+        await _folder.Sql(target, output, """create view of_default as select cast("Código" as varchar(10) character set win1252) d from "País" where "Año" = 1999;""");
+        await _folder.Sql(target, output, """insert into "País" ("Año") values (1999); insert into "Compañía" (id, "País", "Año") select 9, "Código", "Año" from "País" where "Año" = 1999;""");
+        var texts = await _folder.Values(target, output,
+        [
+            "select cast(cast(rdb$message as varchar(20) character set win1252) as varchar(20) character set utf8) from rdb$exceptions", // byte for byte: Firebird gives it no character set
+            "select cast(rdb$default_source as varchar(100) character set utf8) from rdb$fields where rdb$default_source is not null",
+            "select cast(rdb$view_source as varchar(500) character set utf8) from rdb$relations where rdb$relation_name = 'V2'",
+            "select cast(d as varchar(10) character set utf8) from of_default", // the byte it always was, as in the rows beside it
+            "select count(*) from v2", // which leaves that one out
+        ]);
+        Assert.Equal(["Está mal", "default 'ñ'", "ñ", "2"], [texts[0], texts[1], texts[3], texts[4]]);
+        Assert.EndsWith("""where p."Código" <> 'ñ'""", texts[2]);
         // Stops with an error if the role lost its permissions on the way.
         await _folder.Sql(target, output, """grant "Dueño" to bob;""");
         await _folder.Sql(target, output, """set role "Dueño"; select count(*) from "País"; select count(*) from "Descripción_del_año_y_la_edi";""", user: "BOB");
