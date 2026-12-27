@@ -66,6 +66,7 @@ public sealed class BackupTests : IDisposable
 
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         Assert.NotEmpty(question.Samples);
+        Assert.Contains("País", Assert.Single(result.Problems, problem => problem.Title.StartsWith("Programs that use these names", StringComparison.Ordinal)).Items);
         await _folder.Sql("5.0", result.Output!.Path, "select count(\"Año\") from \"País\";");
     }
 
