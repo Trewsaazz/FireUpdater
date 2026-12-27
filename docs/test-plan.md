@@ -65,8 +65,8 @@ from 2.0 are refused, as they should be.
 - [x] CHAR and VARCHAR with a zero byte, only spaces, one character, and the full length
 - [ ] Blobs of 0, 1, 32,767, 32,768, 65,535 and 65,536 bytes are covered. Open: 100 MB, over 2 GB, streams, and
       subtypes a program made up
-- [ ] Arrays of every type, with several dimensions, negative bounds, and accented text. Twelve types were tried by hand from
-      2.5, 3.0 and 4.0, with values written through the API, and are the same
+- [x] Arrays of every type, with several dimensions, negative bounds, and accented text, from 2.5. From 3.0 and 4.0 they were
+      tried by hand
 - [x] A row of 32,000 characters, a table with 1,000 columns, and a table with one column
 - [x] Tables with no rows, one row, and rows that are all the same
 - [x] Tables changed while they held rows: columns added, dropped and given another type, 245 times over. Firebird allows
@@ -92,8 +92,8 @@ from 2.0 are refused, as they should be.
 - [x] Rows that break a CHECK of a table or a domain, in dialect 1 and 3 (10.6)
 - [x] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
-- [ ] Malformed text in arrays: tried by hand from 2.5, also accented text in ASCII and text that is too long, and every
-      byte is the same. In defaults, exception messages and the source of views it was tried by hand with 2.0
+- [x] Malformed text in arrays, from 2.5, also accented text in ASCII and text that is too long: every byte is the same
+- [ ] Malformed text in defaults, exception messages and the source of views: tried by hand with 2.0
 - [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
 - [x] Combined letters, and text from right to left, also in names and comments
 - [x] A repair of 20,000 values, while they are read (8.16)

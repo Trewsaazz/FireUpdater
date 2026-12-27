@@ -12,7 +12,7 @@
 | `src/FireUpdater/Terminal/` | Banner, guided screen, commands, folders, progress as text and as JSON |
 | `src/FireUpdater/Reporting/` | HTML and JSON report, the report of a folder, the support file, and the log of unexpected errors |
 | `tests/FireUpdater.Tests/` | Tests, against real engines and real servers |
-| `tests/fixtures/` | Databases made by real Firebird 1.5, 2.0 and 2.1, and the SQL they come from |
+| `tests/fixtures/` | Databases made by real Firebird 1.5, 2.0, 2.1 and 2.5, and the SQL or script they come from |
 | `eng/fetch-engines.ps1` | Downloads the Firebird kits by pinned hash. The build runs it |
 | `eng/download.ps1` | The download step of the other scripts, with retries |
 | `eng/make-fixtures.ps1` | Rebuilds the fixtures |

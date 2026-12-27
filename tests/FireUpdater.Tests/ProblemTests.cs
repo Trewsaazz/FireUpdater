@@ -452,7 +452,7 @@ public sealed class ProblemTests : IDisposable
         Add("fbudf", "dpower", "power", $"double precision {described}, double precision {described}, double precision {described}", "returns parameter 3", ["null", "0", "2", "-8", "10.25"], ["null", "0", "3", "-2"]);
         foreach (var (name, type) in new[] { ("invl", "integer"), ("dnvl", "double precision") }) Add("fbudf", name, "idNvl", $"{type} {described}, {type} {described}", $"returns {type} {described}", ["null", "1", "12.6"], ["null", "2"]);
         Add("fbudf", "snvl", "sNvl", $"varchar(100) {described}, varchar(100) {described}, varchar(100) {described}", "returns parameter 3", texts, ["null", "'b'"]);
-        Add("fbudf", "snullif", "sNullIf", $"varchar(100) {described}, varchar(100) {described}, varchar(100) {described}", "returns parameter 3", texts, ["null", "''", "'a'", "'a '"]);
+        Add("fbudf", "snullif", "sNullIf", $"varchar(100) {described}, varchar(100) {described}, varchar(100) {described}", "returns parameter 3", [.. texts, "'a' || ascii_char(0)"], ["null", "''", "'a'", "'a '"]);
         Add("fbudf", "inullif", "iNullIf", $"integer {described}, integer {described}", $"returns integer {described}", ["null", "1", "2"], ["null", "1"]);
         Add("fbudf", "sright", "right", $"varchar(100) {described}, smallint, varchar(100) {described}", "returns parameter 3", texts, ["null", "0", "2", "50", "-1"]);
         Add("fbudf", "string2blob", "string2blob", $"varchar(300) {described}, blob", "returns parameter 2", [.. texts, "rpad('', 3000, 'long')"]);

@@ -242,6 +242,17 @@ public sealed class ComparerTests : IDisposable
         Assert.False(Passes(Column("3", "9", "27", text => text.Longest["D"] = 12), Column("3", "12", "36")));
     }
 
+    /// <summary>Of 17 types, with several dimensions, bounds below zero, nulls, and text that is wrong or too long. Made by arrays.py.</summary>
+    [Theory]
+    [InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
+    public async Task Arrays_keep_every_byte(string target)
+    {
+        var result = await _folder.Upgrade(_folder.Options(_folder.Fixture("fb25-arrays"), target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(68, result.Rows);
+    }
+
     /// <summary>No SQL can write an array, so the file is changed.</summary>
     [Fact]
     public async Task One_letter_in_an_array_counts()
