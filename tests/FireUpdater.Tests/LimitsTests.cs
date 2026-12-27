@@ -181,6 +181,8 @@ public sealed partial class LimitsTests : IDisposable
             insert into t (id, f, c, u, b) values (2, 'ñ', '€', 'ñ', 'ñ');
             insert into t (id, f) values (3, '{string.Concat(Enumerable.Repeat("😀", 10))}');
             insert into t (id, b) values (4, '{string.Concat(Enumerable.Repeat("long, 𝒜 and ü. ", 800))}');
+            update t set b = b || b where id = 4; update t set b = b || b where id = 4; -- too long for a statement
+            insert into t (id, c) values (5, '😀😀😀😀😀');
             insert into "odd	name" values (1, '𠜎');
             commit;
             set term ^;

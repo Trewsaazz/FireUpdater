@@ -41,8 +41,15 @@ public sealed class CharsetTests : IDisposable
     [InlineData("F1", null)] // not Unicode
     [InlineData("EDA0BDEDB880F1", null)]
     [InlineData("EDA0BD", null), InlineData("EDB880EDA0BD", null), InlineData("EDA0BDEDB8", null)] // one half, the wrong way round, cut off
+    [InlineData("EDA0BDE3B481", null)] // one half and a letter
     public void Two_halves_make_a_letter(string bytes, string? whole) =>
         Assert.Equal(whole, TextRepair.JoinHalves(Convert.FromHexString(bytes)) is { } joined ? Convert.ToHexString(joined) : null);
+
+    /// <summary>Windows gives these a place in the private area, and Firebird refuses them.</summary>
+    [Theory]
+    [InlineData("WIN1255", 0xD9), InlineData("TIS620", 0xDB), InlineData("WIN1253", 0xAA)]
+    public void A_byte_that_means_nothing_is_no_letter(string charset, byte value) =>
+        Assert.False(TextRepair.TryDecode(TextRepair.ForCharset(charset)!, [value], out _));
 
     [Fact]
     public async Task Every_character_means_the_same_to_Firebird()
@@ -347,7 +354,7 @@ public sealed class CharsetTests : IDisposable
         Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
         Assert.Contains(result.Problems, problem => problem.Advice.Contains("run this there once"));
         Assert.Equal(["1", "1", "1"], await _folder.Values("5.0", result.Output!.Path, ["select id from t where name = _utf8 'ANA'", "select count(*) from connected",
-            $"select id from t where {(engine == "2.5" ? "other = _utf8 'x9'" : "num < _utf8 'x10'")}"]));
+            "select id from t where num < _utf8 'x10'"]));
 
         // Comparing two files adapts its copies too.
         var file = Location.Parse(source);
@@ -379,8 +386,8 @@ public sealed class CharsetTests : IDisposable
     {
         var isOld = engine == "2.5";
         await folder.Sql(engine, file, $$"""
-            {{(isOld ? "" : "create collation numeric_ for utf8 from unicode 'NUMERIC-SORT=1'; commit;")}}
-            create table t (id integer not null primary key, name varchar(20) not null unique collate unicode_ci, other varchar(20) collate unicode, num varchar(20) {{(isOld ? "" : "collate numeric_")}});
+            create collation numeric_ for utf8 from unicode 'NUMERIC-SORT=1'; commit;
+            create table t (id integer not null primary key, name varchar(20) not null unique collate unicode_ci, other varchar(20) collate unicode, num varchar(20) collate numeric_);
             create table connected (id integer);
             create table plain (id integer);
             create index ix_other on t (other);
@@ -392,7 +399,7 @@ public sealed class CharsetTests : IDisposable
             set term ^;
             create trigger on_connect on connect as begin insert into connected values (2); end^
             set term ;^
-            {{(isOld ? "commit; update rdb$collations set rdb$specific_attributes = 'COLL-VERSION=49.192.5.42' where rdb$collation_name starting with 'UNICODE_CI' or rdb$collation_name = 'UNICODE';" : "")}}
+            {{(isOld ? "commit; update rdb$collations set rdb$specific_attributes = 'COLL-VERSION=49.192.5.42' where rdb$collation_name starting with 'UNICODE_CI' or rdb$collation_name = 'UNICODE'; update rdb$collations set rdb$specific_attributes = 'COLL-VERSION=49.192.5.42;NUMERIC-SORT=1' where rdb$collation_name = 'NUMERIC_';" : "")}}
             """, create: "default character set utf8");
         if (engine == "3.0") ProblemTests.Patch(file, "COLL-VERSION=58.0.6.50"u8, "COLL-VERSION=58.0.6.48");
         if (engine == "4.0") ProblemTests.Patch(file, "COLL-VERSION=153.88"u8, "COLL-VERSION=153.80");

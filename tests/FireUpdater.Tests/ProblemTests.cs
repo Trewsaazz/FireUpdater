@@ -38,6 +38,25 @@ public sealed class ProblemTests : IDisposable
             ["select cast(t as varchar(20) character set utf8) from of_text", "select cast(t as varchar(20) character set utf8) from of_start"]));
     }
 
+    /// <summary>The key belongs to a table that is corrected. The table that refers to it has nothing wrong.</summary>
+    [Fact]
+    public async Task A_foreign_key_to_a_corrected_table_stays()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table parent (id integer not null primary key, name varchar(10) character set utf8);
+            create table child (id integer not null primary key, p integer references parent on delete cascade); commit;
+            insert into parent values (1, 'ESPANAXY'); insert into child values (1, 1);
+            """, create: "");
+        Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        await _folder.Sql("5.0", result.Output!.Path, "delete from parent where name = 'ESPAÑAXY';");
+        Assert.Equal("0", await _folder.Value("5.0", result.Output.Path, "select count(*) from child"));
+    }
+
     /// <summary>Taking a permission from someone also takes what they passed on, and what those passed on.</summary>
     [Fact]
     public async Task Permissions_that_were_passed_on_survive_the_correction_of_a_name()
