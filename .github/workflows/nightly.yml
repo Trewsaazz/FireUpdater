@@ -31,3 +31,11 @@ jobs:
         env:
           FIREUPDATER_RANDOM: 200
         run: ./eng/run-tests.ps1 -Configuration Release --filter-class *RandomTests
+
+      # Each upgrade is checked first, and has to end as the check said.
+      - name: All tests, compared with what the check says
+        if: success() || failure()
+        shell: pwsh
+        env:
+          FIREUPDATER_CHECK_FIRST: 1
+        run: ./eng/run-tests.ps1 -Configuration Release

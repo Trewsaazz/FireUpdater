@@ -331,7 +331,7 @@ in different languages and from different programs.
 | --- | --- | --- |
 | While working | The tests of the change | 1 minute |
 | Every push | Everything marked [x], and each fast new test | 10 minutes, split over several machines |
-| Every night | All versions, 200 random databases, interruptions, servers on Linux | 3 hours |
+| Every night | All versions, 200 random databases, everything once more with the check first, interruptions, servers on Linux | 3 hours |
 | Every week | 10 GB, all Windows versions, mistakes put into our code | A machine of our own: GitHub's have too little disk |
 | Before a release | Everything, 100 GB, a power cut, and the real databases we may keep | Nothing is released with a failure |
 
