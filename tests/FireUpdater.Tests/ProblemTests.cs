@@ -224,6 +224,33 @@ public sealed class ProblemTests : IDisposable
         Assert.True(release.IsCompleted);
     }
 
+    /// <summary>The engine opens a file twice, and the second time has another name in its message.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("5.0")]
+    public async Task A_file_that_is_held_again_and_again_is_waited_for(string engine)
+    {
+        var database = _folder.File("held.fdb");
+        await _folder.Sql(engine, database, "", create: "");
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(TestFolder.Cancel);
+        // Straight through Windows: an exception for every refusal is too slow to hit the moment in between.
+        var scanners = Enumerable.Range(0, 3).Select(_ => Task.Run(() =>
+        {
+            while (!done.IsCancellationRequested)
+                if (CreateFile(database, 0x80000000, 0, 0, 3, 0, 0) is var held and not -1) CloseHandle(held);
+        }, TestFolder.Cancel)).ToArray();
+
+        for (var i = 0; i < 12; i++) Assert.Equal("1", await _folder.Value(engine, database, "select 1 from rdb$database"));
+
+        await done.CancelAsync();
+        await Task.WhenAll(scanners);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32", EntryPoint = "CreateFileW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern nint CreateFile(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
+
+    [System.Runtime.InteropServices.DllImport("kernel32")]
+    private static extern bool CloseHandle(nint handle);
+
     [Theory]
     [InlineData("4.0"), InlineData("5.0")]
     public async Task Old_library_functions_are_replaced_and_other_vendors_are_left_alone(string target)

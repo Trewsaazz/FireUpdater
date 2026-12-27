@@ -50,6 +50,12 @@ internal sealed class TestFolder : IDisposable, IProgressView
             }
             return result;
         }
+        catch (UserException error)
+        {
+            // Only shown when the test fails, where the message alone does not say what Firebird said.
+            TestContext.Current.TestOutputHelper?.WriteLine($"{error.Message}\n{error.Advice}");
+            throw;
+        }
         finally
         {
             if (source is not null) Assert.Equal(before, Hash(source));

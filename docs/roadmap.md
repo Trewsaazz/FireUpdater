@@ -351,6 +351,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       so programs that sign in the old way were locked out, and nothing said so. Both are written now. *Seen*
 - [x] **8.38 A login with too few rights is told so.** From a 3.0 server it was a bare message of Firebird about a generator,
       and from 2.5 the advice spoke of a damaged file. Both say now which login can do it. *Seen*
+- [x] **8.39 Every wording for a file in use.** A virus scanner that opens a database again and again made Firebird fail with
+      words that the program did not wait for: when it opens the file for the second time, and when it can only read it.
+      Now it waits up to ten seconds in each case. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

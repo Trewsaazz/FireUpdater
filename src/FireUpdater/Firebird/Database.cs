@@ -25,16 +25,20 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     public const string DamageAdvice = "Only a person can decide what to do about a damaged file, because a repair can lose rows: go back to an older backup, or repair a copy with the old Firebird's gfix -validate -full and gfix -mend, "
         + "and compare what is left.";
 
-    public static bool IsForbidden(string message) => message.Contains("no permission for ", StringComparison.Ordinal);
+    public static bool IsForbidden(string message) => message.Contains("no permission for ", StringComparison.Ordinal) && !message.Contains(NoWriting, StringComparison.Ordinal);
+
+    private const string NoWriting = "no permission for read-write access to database";
 
     public const string RightsAdvice = "Use the login that owns the database, or SYSDBA: --user, and --to-user for the new server.";
 
     /// <summary>
     /// A virus scanner, or the engine of a process that has just ended, can hold a file for a moment. Matches
-    /// Firebird's own words only, because Windows adds its part in the user's language.
+    /// Firebird's own words only, because Windows adds its part in the user's language. In brackets follows what failed:
+    /// open, create, or force write, for which the engine opens a file once more. When it can only read the file by then, it
+    /// speaks of a permission.
     /// </summary>
     public static bool IsBusyFile(string message) =>
-        message.Contains("\"CreateFile (open)\"", StringComparison.Ordinal) || message.Contains("already opened by another engine instance", StringComparison.Ordinal);
+        message.Contains("\"CreateFile (", StringComparison.Ordinal) || message.Contains(NoWriting, StringComparison.Ordinal) || message.Contains("already opened by another engine instance", StringComparison.Ordinal);
 
     public const int BusyRetries = 40, BusyPause = 250;
 
