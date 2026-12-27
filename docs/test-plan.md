@@ -281,7 +281,8 @@ be found.
 - [x] A folder goes on after a refused database, and skips what is done
 - [x] Names in a report cannot run as code
 - [x] A folder with an unreadable file, results of other versions, leftovers (8.13, 8.14)
-- [ ] A folder with 1,000 databases
+- [ ] A folder with 1,000 databases. By hand: 800 identical, 200 stopped with the question they must have, nothing left
+      over, and the memory the same in the last hour as in the first, at most 123 MB
 - [x] A folder asks everything first, and saying no creates nothing (12.2); databases are found by content (12.8)
 - [x] JSON for other programs: every line can be read, with questions, errors and folders (12.3)
 - [x] The guided screen from start to end, for a file, a folder and a server, with wrong answers, "no" and Ctrl+C (9.7)
