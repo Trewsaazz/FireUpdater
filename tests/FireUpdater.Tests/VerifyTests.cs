@@ -188,6 +188,18 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
         Assert.Equal(["Table ONE", "Table TWO"], await Different("update one set a = 5, b = 5 where a = 2; update two set a = 2, b = 2 where a = 5;"));
     }
 
+    /// <summary>Tables whose own name is wrong cannot be read, and that is not what the user has to hear.</summary>
+    [Fact]
+    public async Task Old_names_ask_for_their_character_set()
+    {
+        var file = Location.Parse(_folder.Fixture("fb20-accents"));
+
+        var error = await Assert.ThrowsAsync<UserException>(() => Verifier.Run(file, file, new UpgradeOptions(file, Engine.V50), _folder, TestFolder.Cancel));
+
+        Assert.Contains("names that were stored without a character set", error.Message);
+        Assert.Contains("--names-charset", error.Advice);
+    }
+
     [Fact]
     public void Differences_that_are_not_shown_are_counted()
     {

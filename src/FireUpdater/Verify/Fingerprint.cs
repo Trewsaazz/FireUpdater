@@ -109,6 +109,16 @@ internal sealed class Fingerprint
 
     /// <summary>Functions from external libraries.</summary>
     public List<ExternalFunction> Functions { get; set; } = [];
+
+    /// <summary>Computed columns of tables that call a routine of a plug-in, such as "T.N calls F (UDR: module!f)".</summary>
+    public List<string> PluginColumns { get; set; } = [];
+
+    /// <summary>
+    /// An index is calculated with a library that is not here. Firebird then refuses every query for which it looks at the
+    /// indexes of that table, and 2.5 and 3.0 take a minute for each. Reading it from start to end works all the same.
+    /// </summary>
+    public bool HasIndexWithoutLibrary => Functions.Any(function => function.IsInIndex
+        && !(LegacyFunctions.IsStandard(function) && (IsBefore30 || EngineVersion.Contains("V3.", StringComparison.Ordinal))));
 }
 
 internal sealed class TableFingerprint
@@ -194,6 +204,8 @@ internal sealed record ExternalFunction(string Name, string Module, string Entry
     public List<FunctionArgument> Arguments { get; init; } = [];
 
     public int ReturnPosition { get; init; }
+
+    public bool IsInIndex => UsedBy.Any(user => user.StartsWith("index ", StringComparison.Ordinal));
 }
 
 /// <param name="Type">Firebird's number for the type, as in RDB$FIELD_TYPE.</param>

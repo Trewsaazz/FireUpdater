@@ -92,8 +92,10 @@ still lets system tables be written.
 
 A damaged database shows itself in many ways: an error number, a crash of the engine, or nonsense in the header.
 `FirebirdException.IsDamage` knows the numbers, and `WorkerProcess` turns a crash into the same advice. Every table that
-cannot be read is named, not only the first (`Fingerprint.UnreadableTables`), and nothing is converted then. `RandomTests`
-damages pages at random and expects either a refusal or an identical result.
+cannot be read is named, not only the first (`Fingerprint.UnreadableTables`), and nothing is converted then. Two reasons
+are no damage and have their own advice: dates that no calendar has (`ImpossibleDates`), and text whose column got another
+character set later (`UnreadableText`). `RandomTests` damages pages at random and expects either a refusal or an identical
+result.
 
 ## Old library functions
 
@@ -110,6 +112,11 @@ Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions
 - **The built-in function** for plain mathematics, such as `SIN` and `SQRT`. Stored code still calls the declared
   function, and SQL cannot name the built-in one beside it. So the calls are changed in the backup on its way, one byte
   each, and the declaration is dropped. Firebird refuses the drop when a call was missed, and the user is told.
+
+A function of any other library stays as it is, and nothing here can call it. Firebird does not even open a table with a
+computed column that needs one, and refuses every query for which it looks at an index that does. So `ObjectReader` follows
+`RDB$DEPENDENCIES` from each function, also through stored functions and packages, and `Checker` names such columns and
+indexes before anything is converted (`Fingerprint.HasIndexWithoutLibrary`, `PluginColumns`).
 
 ## Rules that must hold
 

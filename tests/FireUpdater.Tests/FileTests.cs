@@ -60,6 +60,46 @@ public sealed class FileTests : IDisposable
         finally { await Start("subst.exe", $"{letter}:", "/D"); }
     }
 
+    /// <summary>A file that may not be read, a folder that may not be written, and in both cases nothing is left behind.</summary>
+    [Fact]
+    public async Task A_missing_permission_is_named()
+    {
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var closed = new DirectoryInfo(_folder.File("closed"));
+        closed.Create();
+        var secret = new FileInfo(_folder.Fixture("fb20-clean", "secret.fdb"));
+        var open = _folder.Fixture("fb20-clean");
+        var (folderRights, fileRights) = (closed.GetAccessControl(), secret.GetAccessControl());
+        var noWriting = new FileSystemAccessRule(user, FileSystemRights.CreateFiles | FileSystemRights.CreateDirectories, AccessControlType.Deny);
+        var noReading = new FileSystemAccessRule(user, FileSystemRights.ReadData, AccessControlType.Deny);
+        folderRights.AddAccessRule(noWriting);
+        fileRights.AddAccessRule(noReading);
+        closed.SetAccessControl(folderRights);
+        secret.SetAccessControl(fileRights);
+        try
+        {
+            var (code, output) = await Start(Program, "upgrade", secret.FullName);
+            Assert.Equal(ExitCodes.Failed, code);
+            Assert.Contains("There is no permission to read", output);
+            foreach (var option in new[] { "--out", "--work" })
+            {
+                (code, output) = await Start(Program, "upgrade", open, option, closed.FullName);
+                Assert.Equal(ExitCodes.Failed, code);
+                Assert.Contains("There is no permission to write in", output);
+                Assert.Contains("Choose another folder with --out or --work.", output);
+            }
+        }
+        finally
+        {
+            folderRights.RemoveAccessRule(noWriting);
+            fileRights.RemoveAccessRule(noReading);
+            closed.SetAccessControl(folderRights);
+            secret.SetAccessControl(fileRights);
+        }
+        Assert.Equal(["closed", "fb20-clean.fdb", "secret.fdb"], _folder.Contents);
+        Assert.Empty(closed.EnumerateFileSystemInfos());
+    }
+
     [Fact]
     public void Too_little_space_says_where_and_how_much()
     {

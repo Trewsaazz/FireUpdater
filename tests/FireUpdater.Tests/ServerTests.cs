@@ -24,6 +24,54 @@ public sealed class ServerTests : IDisposable
         Assert.Equal("5.0", HeaderPage.Read(_folder.File("sales.fb50.fdb")).Version);
     }
 
+    /// <summary>
+    /// The old server has the library or plug-in, so everything can be read there. The result could not be compared, and the
+    /// run would end with a database that is called different.
+    /// </summary>
+    [Theory]
+    [InlineData("Firebird-2.5.9"), InlineData("Firebird-3.0")]
+    public async Task What_only_the_old_server_can_calculate_is_named_beforehand(string kit)
+    {
+        using var server = new PrivateServer(kit);
+        var isOld = kit == "Firebird-2.5.9";
+        if (isOld) File.Copy(server.PathOf("UDF/ib_udf.dll"), server.PathOf("UDF/vendor.dll"));
+        await File.WriteAllTextAsync(server.PathOf("make.sql"), $"create database '{server.Host}:{server.PathOf("sales.fdb")}' user 'SYSDBA' password '{PrivateServer.Password}';\n" + (isOld
+            ? "declare external function f cstring(100) returns integer by value entry_point 'IB_UDF_strlen' module_name 'vendor'; create table t (id integer, n computed by (f(id)));"
+            : "create function f (a integer, b integer, c integer) returns integer external name 'udrcpp_example!sum_args' engine udr; create table t (id integer, n computed by (f(id, id, id)));")
+            + "\ninsert into t (id) values (1);\ncommit;\n", TestFolder.Cancel);
+        server.RunHere(isOld ? Path.Combine("bin", "isql.exe") : "isql.exe", "-q", "-bail", "-i", "make.sql");
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.Null(result.Output);
+        Assert.Equal(1, result.Rows);
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal(isOld ? "T.N calls F (vendor)" : "T.N calls F (UDR: udrcpp_example!sum_args)", Assert.Single(problem.Items));
+    }
+
+    /// <summary>Its files and backups can be read, and its accounts through the server only.</summary>
+    [Fact]
+    public async Task A_1_5_server_says_what_to_do_instead()
+    {
+        using var server = new PrivateServer("Firebird-1.5.6");
+        File.Copy(_folder.Fixture("fb15-old"), server.PathOf("old.fdb"));
+        server.RunHere(Path.Combine("bin", "gsec.exe"), "-database", $"{server.Host}:{server.PathOf("security.fdb")}", "-user", "SYSDBA", "-password", PrivateServer.Password, "-add", "ANN", "-pw", "secret");
+        var options = From(server, "old.fdb");
+
+        foreach (var run in new Func<Task>[] { () => _folder.Check(options), () => Verifier.Run(options.Source, options.Source, options, _folder, TestFolder.Cancel) })
+        {
+            var error = await Assert.ThrowsAsync<UserException>(run);
+            Assert.Contains("cannot read a Firebird 1.5 database through its server", error.Message);
+            Assert.Contains("Copy the database file from the server", error.Advice);
+        }
+
+        var accounts = await UserScript.Read(options.Source, "SYSDBA", PrivateServer.Password, _folder, TestFolder.Cancel);
+        Assert.Contains(accounts.Users, user => user.Name == "ANN");
+        File.Copy(server.PathOf("security.fdb"), _folder.File("security.fdb"));
+        var file = await Assert.ThrowsAsync<UserException>(() => UserScript.Read(new Location(null, _folder.File("security.fdb")), null, null, _folder, TestFolder.Cancel));
+        Assert.Contains("Start the old server", file.Advice);
+    }
+
     [Fact]
     public async Task A_2_0_server_upgrades_to_a_5_0_server_and_a_change_during_the_run_is_noticed()
     {
@@ -223,6 +271,24 @@ public sealed class ServerTests : IDisposable
         await _folder.Sql("2.5", server.PathOf("ascii.fdb"), "create table t (v varchar(9) character set ascii); insert into t values (_none x'F1');", create: "");
         result = await _folder.Upgrade(From(server, "ascii.fdb") with { Output = new Location(null, _folder.File("ascii.fb50.fdb")) });
         Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.V: 1 row") && problem.Advice.Contains("Copy the database file from the server"));
+
+        async Task Mixed(string name, string v, string spoiled)
+        {
+            await _folder.Sql("2.5", server.PathOf(name), $"create table t (id integer not null primary key, v varchar(20) character set unicode_fss, w varchar(20) character set utf8); insert into t (id, {v}) values (1, 'ESPANAXY'); insert into t (id, v) values (2, 'ESPA\u00D1A');", create: "");
+            ProblemTests.Patch(server.PathOf(name), "ESPANAXY"u8, spoiled);
+        }
+        async Task Refused(string name, string? charset, string title, string item)
+        {
+            var refusal = await _folder.Upgrade(From(server, name) with { DataCharset = charset, Output = new Location(null, _folder.File("mixed.fb50.fdb")) });
+            Assert.Null(refusal.Output);
+            Assert.True(refusal.Problems.Any(problem => problem.Kind == ProblemKind.Blocks && problem.Title.Contains(title) && string.Join('|', problem.Items).Contains(item)
+                && problem.Advice.Contains("Copy the database file from the server")), UpgradeTests.Describe(refusal));
+        }
+        await Mixed("mixed.fdb", "v", "ESPA\u00D1AXY");
+        await Refused("mixed.fdb", "WIN1252", "T.V mixes text in WIN1252 with text that is already right", "1 row is wrong|1 row is right");
+        await Refused("mixed.fdb", "T.V=WIN1252", "On a server only one character set can be given", "");
+        await Mixed("utf8.fdb", "w", "ESPA\u00D1AXY");
+        await Refused("utf8.fdb", null, "Some UTF8 columns hold text that is not UTF-8", "T.W");
 
         await _folder.Sql("2.5", server.PathOf("long.fdb"), "create table t (id integer not null primary key, v varchar(9) character set unicode_fss); insert into t values (1, _unicode_fss 'ten letters');", create: "");
         result = await _folder.Upgrade(From(server, "long.fdb") with { Output = new Location(null, _folder.File("long.fb50.fdb")) });

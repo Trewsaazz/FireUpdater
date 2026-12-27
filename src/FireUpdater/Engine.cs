@@ -1,9 +1,10 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace FireUpdater;
 
 /// <summary>One of the Firebird engines shipped with the program.</summary>
-internal sealed record Engine(string Version)
+internal sealed partial record Engine(string Version)
 {
     /// <summary>32-bit, and only their gbak is used: to bring old files into the format that 2.5 reads.</summary>
     public static readonly Engine V15 = new("1.5"), V20 = new("2.0");
@@ -20,11 +21,20 @@ internal sealed record Engine(string Version)
     /// <summary>The engine that reads databases of a version such as "2.0".</summary>
     public static Engine ForSource(string version) => version[0] switch
     {
+        // Only on a server: what becomes of a file is read, after 2.0 restored it.
+        '1' => throw new UserException($"FireUpdater cannot read a Firebird {version} database through its server.", "Copy the database file from the server, or make a backup of it with the server's gbak, and give that to FireUpdater."),
         '2' => V25,
         '3' => V30,
         '4' or '5' => V50,
         _ => throw new UserException($"Firebird {version} databases are not supported.", "FireUpdater reads Firebird 1.5 to 5.0. Look for a newer FireUpdater when the database is newer."),
     };
+
+    /// <summary>The "3.0" in what a server says of itself, such as "WI-V3.0.14.33856 Firebird 3.0".</summary>
+    public static string VersionIn(string serverVersion) => VersionNumber().Match(serverVersion) is { Success: true } match ? match.Groups[1].Value
+        : throw new UserException($"The server's version is not recognised: {serverVersion}", "Copy the database file from the server, and give that to FireUpdater.");
+
+    [GeneratedRegex(@"V(\d\.\d)")]
+    private static partial Regex VersionNumber();
 
     /// <summary>The exact release that is shipped, such as "5.0.5".</summary>
     public string Release

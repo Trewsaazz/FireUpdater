@@ -93,7 +93,8 @@ from 2.0 are refused, as they should be.
 - [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
 - [x] Combined letters, and text from right to left, also in names and comments
 - [x] A repair of 20,000 values, while they are read (8.16)
-- [ ] A repair of a million values, with a limit on memory
+- [ ] A repair of a million values, with a limit on memory. By hand: two million texts in a million rows took 87 seconds, and
+      the largest process 428 MB, as with 100,000 rows
 
 ## 4. Structure
 
@@ -133,6 +134,8 @@ from 2.0 are refused, as they should be.
 - [x] Every view gives the same rows before and after; slow ones and ones that run code (10.7)
 - [ ] The same for every procedure that returns rows
 - [ ] The functions of FreeAdhocUDF and rFunc (10.3)
+- [x] A library or plug-in that is missing: in a computed column and in an index, called directly, by a stored function and
+      in a package, with a large table, and when only the old server has it (8.44, 8.45)
 
 ## 6. Broken and unusual databases
 
@@ -205,7 +208,7 @@ be found.
 - [x] Names in other scripts, also for the folder and the result; paths of 230 and 300 characters (8.12); a network
       folder (8.11); `\\?\` paths
 - [ ] Mapped drives and names with emoji. Both were tried by hand
-- [ ] The source without permission, and a result where writing is not allowed. Both were tried by hand
+- [x] The source without permission, and a result or a temporary folder where writing is not allowed
 - [ ] The source on a read-only disk
 - [x] `--work` on another disk (8.8)
 - [ ] `--work` on a disk mounted as a folder, and with a disk quota
@@ -224,6 +227,7 @@ be found.
 - [x] Wrong password and wrong version are explained; a user who does not own the database can compare it
 - [x] From 3.0 and 4.0, and to 3.0 and 4.0
 - [ ] From 2.1
+- [x] A 1.5 server says what to do instead, and gives its accounts (8.46)
 - [ ] SuperServer, Classic and SuperClassic, 32-bit and 64-bit, on Windows and on Linux
 - [x] A password with letters outside Western Europe (8.17)
 - [ ] Every combination of login method and encryption
@@ -258,7 +262,8 @@ be found.
 - [x] Windows of 40, 80 and 200 columns (9.7)
 - [ ] Without Unicode, without colour, and with a screen reader
 - [x] Every command and option in the user guide exists, and every command is in the guide
-- [ ] Every message of the program appears in a test, and says what happened, where, and what to do
+- [ ] Every message of the program appears in a test, and says what happened, where, and what to do. A script lists those
+      that no test shows. Left are only messages for what should never happen, such as a copy that differs from its file
 - [x] The JSON report keeps its form between versions, because scripts read it
 
 ## 14. Windows

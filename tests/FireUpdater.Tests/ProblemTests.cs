@@ -251,6 +251,79 @@ public sealed class ProblemTests : IDisposable
     [System.Runtime.InteropServices.DllImport("kernel32")]
     private static extern bool CloseHandle(nint handle);
 
+    private const string SizeOf = "declare external function size_of cstring(200) returns integer by value entry_point 'IB_UDF_strlen' module_name 'ib_udf';\n";
+
+    /// <summary>
+    /// Firebird refuses every query for which it looks at such an index, and 2.5 and 3.0 take a minute for each. A large
+    /// table was called damaged, because the readers share it with a condition.
+    /// </summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0")]
+    public async Task An_index_that_needs_the_library_of_a_vendor_is_named_beforehand(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, SizeOf + $$"""
+            create table big (id integer not null primary key, v varchar(120));
+            create table child (id integer not null primary key, big integer references big, check (id > 0));
+            create view w as select id, v from big where id > 5;
+            set term ^;
+            execute block as declare i integer = 0; begin while (i < 40000) do begin i = i + 1; insert into big values (:i, uuid_to_char(gen_uuid()) || uuid_to_char(gen_uuid()) || uuid_to_char(gen_uuid())); end end^
+            {{(engine == "2.5" ? "" : "create function twice (v varchar(120)) returns integer as begin return size_of(v) * 2; end^ create package p as begin function thrice (v varchar(120)) returns integer; end^"
+                + "create package body p as begin function thrice (v varchar(120)) returns integer as begin return size_of(v) * 3; end end^")}}
+            set term ;^
+            insert into child values (1, 1);
+            commit;
+            create index ix_size on big computed by (size_of(v));
+            {{(engine == "2.5" ? "" : "create index ix_twice on big computed by (twice(v)); create index ix_pack on big computed by (p.thrice(v));")}}
+            commit;
+            alter external function size_of module_name 'vendor';
+            """, create: "page_size 4096");
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.Null(result.Output);
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(50));
+        Assert.Equal(40001, result.Rows);
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Equal("An index is calculated with a function from an external library", problem.Title);
+        Assert.Equal(engine == "2.5" ? "SIZE_OF (vendor), used by index IX_SIZE"
+            : "SIZE_OF (vendor), used by index IX_SIZE, package body P, function TWICE, index IX_PACK through package body P, index IX_TWICE through function TWICE", Assert.Single(problem.Items));
+        Assert.Contains("Drop the index in the original", problem.Advice);
+    }
+
+    /// <summary>Firebird does not open such a table at all, and the database was called damaged.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0")]
+    public async Task A_column_that_needs_the_library_of_a_vendor_is_not_called_damage(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, SizeOf + $$"""
+            create table t (id integer not null primary key, v varchar(20), n computed by (size_of(v)));
+            create table plain (id integer);
+            create view w as select id, size_of(v) as n from t;
+            insert into t (id, v) values (1, 'abc');
+            insert into plain values (1);
+            {{(engine == "2.5" ? "" : "set term ^; create function twice (v varchar(120)) returns integer as begin return size_of(v) * 2; end^ set term ;^ create table u (id integer, v varchar(20), m computed by (twice(v)));")}}
+            commit;
+            alter external function size_of module_name 'vendor';
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.Null(result.Output);
+        var problem = Assert.Single(result.Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Assert.Contains("calculated with a library that is not here", problem.Title);
+        Assert.Equal(engine == "2.5" ? ["T.N calls SIZE_OF (vendor)"] : ["T.N calls SIZE_OF (vendor)", "U.M through function TWICE calls SIZE_OF (vendor)"], problem.Items);
+        Assert.Contains("Nothing is damaged", problem.Advice);
+        Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Attention && Assert.Single(problem.Items).Contains("view W"));
+
+        // The way out that it names. The old server has the library.
+        await _folder.Sql(engine, source, $"alter external function size_of module_name 'ib_udf'; commit; drop view w; alter table t drop n; {(engine == "2.5" ? "" : "alter table u drop m;")}");
+        result = await _folder.Upgrade(_folder.Options(source));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+    }
+
     [Theory]
     [InlineData("4.0"), InlineData("5.0")]
     public async Task Old_library_functions_are_replaced_and_other_vendors_are_left_alone(string target)

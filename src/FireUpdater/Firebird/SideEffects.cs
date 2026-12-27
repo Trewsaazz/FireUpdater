@@ -21,9 +21,7 @@ internal sealed partial class SideEffects
         const byte isReadOnly = 63;
         if (database.Info(isReadOnly) != 0) return;
 
-        var computed = new Dictionary<(string Table, string Column), string>();
-        using (var rows = database.Query("select rf.rdb$relation_name, rf.rdb$field_name, rf.rdb$field_source from rdb$relation_fields rf join rdb$fields f on f.rdb$field_name = rf.rdb$field_source where f.rdb$computed_blr is not null"))
-            while (rows.Read()) computed[(rows.RawName(0), rows.RawName(1))] = rows.RawName(2);
+        var computed = ComputedColumns(database);
 
         var written = new HashSet<(int, string)>();
         var uses = new List<((int, string) Object, (int, string) Used)>();
@@ -66,6 +64,15 @@ internal sealed partial class SideEffects
             _objects.UnionWith(uses.Where(use => _objects.Contains(use.Used)).Select(use => use.Object));
         }
         _tables.UnionWith(computed.Where(column => _objects.Contains((Computed, column.Value))).Select(column => column.Key.Table));
+    }
+
+    /// <summary>With the domain that Firebird made for each, which is their name in RDB$DEPENDENCIES.</summary>
+    public static Dictionary<(string Table, string Column), string> ComputedColumns(Database database)
+    {
+        var computed = new Dictionary<(string Table, string Column), string>();
+        using var rows = database.Query("select rf.rdb$relation_name, rf.rdb$field_name, rf.rdb$field_source from rdb$relation_fields rf join rdb$fields f on f.rdb$field_name = rf.rdb$field_source where f.rdb$computed_blr is not null");
+        while (rows.Read()) computed[(rows.RawName(0), rows.RawName(1))] = rows.RawName(2);
+        return computed;
     }
 
     /// <summary>Whether calculating a computed column of this table can change the database.</summary>

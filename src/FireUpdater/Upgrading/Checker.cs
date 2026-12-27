@@ -16,6 +16,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var damaged = source.UnreadableTables.Where(table => !source.ImpossibleDates.ContainsKey(table.Key) && !source.UnreadableText.ContainsKey(table.Key)).ToDictionary();
         var forbidden = damaged.Where(table => FirebirdException.IsForbidden(table.Value)).ToDictionary();
         foreach (var table in forbidden.Keys) damaged.Remove(table);
+        // See CheckFunctions.
+        foreach (var (table, _) in source.UnreadableTables.Where(table => FirebirdException.IsMissingLibrary(table.Value))) damaged.Remove(table);
         if (forbidden.Count > 0) Add(ProblemKind.Blocks, $"{Words.Count(forbidden.Count, "table")} cannot be read with this login", Unreadable(forbidden), FirebirdException.RightsAdvice);
         if (damaged.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
             Add(ProblemKind.Blocks, UnreadableTitle(damaged.Count), Unreadable(damaged), !session.CanRepair && source.RepairedNames > 0 && damaged.Values.All(reason => reason.Contains("Malformed string", StringComparison.Ordinal))
@@ -45,7 +47,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (_problems.Any(problem => problem.Question?.AboutNames == true) || source.TooLongNames.Count > 0) return _problems;
         await CheckCode(cancel);
         // This reads the tables again: not while an answer is still to come, which would do it twice.
-        if (_problems.Any(problem => problem.Question is not null)) return _problems;
+        if (_problems.Any(problem => problem.Question is not null) || source.HasIndexWithoutLibrary) return _problems;
         await CheckKeys(cancel);
         await CheckRules(cancel);
         return _problems;
@@ -207,8 +209,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             var space = key.IndexOf(' ');
             var what = $"{ObjectReader.Describe(key[..space]).ToLowerInvariant()} {key[(space + 1)..].Replace(ObjectReader.Separator, '.')}";
             var entry = row.GetValueOrDefault("RDB$ENTRYPOINT", "");
-            // Firebird brings the plug-in of its own replacements for ib_udf and fbudf along.
-            if (row.TryGetValue("RDB$ENGINE_NAME", out var engine) && !entry.StartsWith("udf_compat!", StringComparison.Ordinal)) items.Add($"{what} ({engine}: {entry})");
+            if (row.TryGetValue("RDB$ENGINE_NAME", out var engine) && !entry.StartsWith(ObjectReader.PluginOfFirebird, StringComparison.Ordinal)) items.Add($"{what} ({engine}: {entry})");
             else if (key.StartsWith("RDB$FILTERS ", StringComparison.Ordinal)) items.Add($"{what} ({row.GetValueOrDefault("RDB$MODULE_NAME")})");
         }
         if (items.Count > 0)
@@ -229,9 +230,17 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 + "Impossible calculations, such as MOD(X, 0) or LN(0), give an error, where the libraries of some old versions gave infinity. Stored data is not affected.");
 
         var left = (dropsUdfs ? standard.Except(replaced) : []).Concat(source.Functions.Except(standard)).ToList();
+        List<string> columns = [.. left.SelectMany(function => function.UsedBy.Where(user => user.StartsWith(ObjectReader.InColumn, StringComparison.Ordinal))
+            .Select(user => $"{user[ObjectReader.InColumn.Length..]} calls {function.Name} ({function.Module})")).Concat(source.PluginColumns).Order(StringComparer.Ordinal)];
+        // Whatever else keeps Firebird from finding one.
+        columns.AddRange(source.UnreadableTables.Where(table => FirebirdException.IsMissingLibrary(table.Value) && !columns.Any(column => column.StartsWith(table.Key + '.', StringComparison.Ordinal))).Select(table => $"{table.Key}: {table.Value}"));
+        if (columns.Count > 0)
+            Add(ProblemKind.Blocks, $"{Words.Count(columns.Count, "column is", "columns are")} calculated with a library that is not here", columns,
+                "Firebird does not even open such a table when the library is missing, so its rows cannot be compared. Nothing is damaged. On the old server, in the original or in a copy, remove these columns (ALTER TABLE T DROP N), and run this again. "
+                + "Add them to the new database when a 64-bit version of the library is installed on its server.");
         if (left.Count == 0) return;
         var used = left.Where(function => function.UsedBy.Count > 0).ToList();
-        var inIndexes = used.Where(function => function.UsedBy.Any(user => user.StartsWith("index ", StringComparison.Ordinal))).ToList();
+        var inIndexes = used.Where(function => function.IsInIndex).ToList();
         if (inIndexes.Count > 0)
             Add(ProblemKind.Blocks, "An index is calculated with a function from an external library", inIndexes.Select(Describe).ToList(),
                 "The index cannot be built without the library. Drop the index in the original, run this again, and create it afterwards.");

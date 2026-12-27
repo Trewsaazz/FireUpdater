@@ -225,27 +225,74 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
         var flag = columns.Any(column => column.Name == "RDB$SYSTEM_FLAG") ? "coalesce(rdb$system_flag, 0) = 0 and" : "";
         using (var rows = database.Query($"select rdb$function_name, rdb$module_name, rdb$entrypoint, rdb$return_argument from rdb$functions where {flag} rdb$module_name is not null"))
             while (rows.Read()) functions.Add((rows.RawName(0), rows.Text(1)!, rows.Text(2) ?? "", (int)rows.Number(3)));
+        var plugins = new List<(string Name, string Engine, string Entry)>();
+        // Firebird brings the plug-in of its own replacements for ib_udf and fbudf along.
+        if (columns.Any(column => column.Name == "RDB$ENGINE_NAME"))
+            using (var rows = database.Query($"select rdb$function_name, rdb$engine_name, rdb$entrypoint from rdb$functions where {flag} rdb$engine_name is not null and rdb$package_name is null and rdb$entrypoint not starting with '{PluginOfFirebird}'"))
+                while (rows.Read()) plugins.Add((rows.RawName(0), rows.Text(1)!, rows.Text(2) ?? ""));
+        if (functions.Count + plugins.Count == 0) return;
+        var usersOf = ReadUsers();
+        foreach (var (name, engine, entry) in plugins)
+            result.PluginColumns.AddRange(UsersOf(name).Where(user => user.StartsWith(InColumn, StringComparison.Ordinal)).Select(user => $"{user[InColumn.Length..]} calls {Display(name)} ({engine}: {entry})"));
         foreach (var (name, module, entry, returned) in functions)
         {
-            var users = new List<string>();
-            using var rows = database.Query($"select distinct rdb$dependent_name, rdb$dependent_type from rdb$dependencies where rdb$depended_on_name = {Sql.Text(name)} and rdb$depended_on_type = 15");
-            while (rows.Read()) users.Add(DescribeDependent(Display(rows.RawName(0)), (int)rows.Number(1)));
+            var users = UsersOf(name);
             var arguments = new List<FunctionArgument>();
             using var parts = database.Query($"select a.rdb$argument_position, a.rdb$field_type, a.rdb$field_length, a.rdb$field_scale, c.rdb$character_set_name, c.rdb$bytes_per_character, a.rdb$mechanism from rdb$function_arguments a left join rdb$character_sets c on c.rdb$character_set_id = a.rdb$character_set_id where a.rdb$function_name = {Sql.Text(name)} order by 1");
             while (parts.Read()) arguments.Add(new FunctionArgument((int)parts.Number(0), (int)parts.Number(1), (int)parts.Number(2), (int)parts.Number(3), parts.IsNull(4) ? null : parts.RawName(4), Math.Max(1, (int)parts.Number(5)), (int)parts.Number(6)));
             result.Functions.Add(new ExternalFunction(Display(name), module, entry, users) { Arguments = arguments, ReturnPosition = returned });
         }
+
+        // An index or a column that reaches the function through other code fails just as one that calls it itself.
+        List<string> UsersOf(string function)
+        {
+            var users = usersOf[(15, function)].Select(Describe).ToList();
+            var found = usersOf[(15, function)].ToHashSet();
+            for (var open = new Queue<(int Kind, string Name)>(found); open.TryDequeue(out var code);)
+                foreach (var user in usersOf[(code.Kind switch { 1 => 0, 19 => 18, _ => code.Kind }, code.Name)].Where(found.Add))
+                {
+                    if (user.Kind is 3 or 6) users.Add($"{Describe(user)} through {Describe(code)}");
+                    open.Enqueue(user);
+                }
+            return [.. users.Distinct()];
+        }
     }
+
+    /// <summary>How the users of a function name a computed column.</summary>
+    public const string InColumn = "computed column ";
+
+    /// <summary>Where the entry points of Firebird's own replacements for the old standard functions begin.</summary>
+    public const string PluginOfFirebird = "udf_compat!";
+
+    /// <summary>What uses an object, both as RDB$DEPENDENCIES has them. A view is under 0 like a table, and a package body under its package (18).</summary>
+    private ILookup<(int Kind, string Name), (int Kind, string Name)> ReadUsers()
+    {
+        var computed = SideEffects.ComputedColumns(database);
+        var uses = new HashSet<((int, string) Used, (int Kind, string Name) User)>();
+        // Packages came with 3.0.
+        var package = database.Scalar("select count(*) from rdb$relation_fields where rdb$relation_name = 'RDB$DEPENDENCIES' and rdb$field_name = 'RDB$PACKAGE_NAME'") == "0" ? "cast(null as char(31))" : "rdb$package_name";
+        using var rows = database.Query($"select rdb$dependent_type, rdb$dependent_name, rdb$depended_on_type, rdb$depended_on_name, rdb$field_name, {package} from rdb$dependencies");
+        while (rows.Read())
+        {
+            var (kind, name) = rows.IsNull(5) ? ((int)rows.Number(2), rows.RawName(3)) : (18, rows.RawName(5));
+            uses.Add((kind == 0 && !rows.IsNull(4) && computed.TryGetValue((name, rows.RawName(4)), out var domain) ? (3, domain) : (kind == 1 ? 0 : kind, name), ((int)rows.Number(0), rows.RawName(1))));
+        }
+        return uses.OrderBy(use => use.User.Name, StringComparer.Ordinal).ThenBy(use => use.User.Kind).ToLookup(use => use.Used, use => use.User);
+    }
+
+    private string Describe((int Kind, string Name) dependent) => DescribeDependent(Display(dependent.Name), dependent.Kind);
 
     private string DescribeDependent(string name, int type) => type switch
     {
         0 => $"table {name}",
         1 => $"view {name}",
         2 => $"trigger {name}",
-        3 => $"computed column {ComputedColumn(name)}",
+        3 => ComputedColumn(name) is var column && result.Objects.GetValueOrDefault($"RDB$RELATIONS {column.Split('.')[0]}")?.ContainsKey("RDB$VIEW_BLR") == true ? $"view {column.Split('.')[0]}" : InColumn + column,
         5 => $"procedure {name}",
         6 => $"index {name}",
         15 => $"function {name}",
+        18 => $"package {name}",
+        19 => $"package body {name}",
         _ => name,
     };
 

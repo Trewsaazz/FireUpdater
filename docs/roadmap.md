@@ -204,7 +204,7 @@ The hardest phase, and the reason to use this tool instead of `gbak`.
       that uses them
 - [x] Reserved words: compile all stored code on an empty copy of the target and list what no longer compiles
 - [x] NULLs in NOT NULL columns: list the exact rows
-- [ ] Duplicate keys and broken foreign keys: list the exact rows. Today they are only noticed after the restore (8.6)
+- [x] Duplicate keys and broken foreign keys: list the exact rows, before the work starts (8.6)
 - [x] Damaged databases: detect, explain and stop. Repair stays a manual decision
 - [x] SQL dialect 1: keep the dialect, and warn about what changes
 - [x] A fixture for every problem above
@@ -366,6 +366,15 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.43 Text corrected in a UTF8 column next to one that had to be longer.** The run stopped with "Malformed string" and
       no more. Now it works, and a text that is too long for its UTF8 column is named. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
+- [x] **8.44 A library that is not here is not called damage.** Firebird opens no table with a computed column that calls a
+      function of a missing library or plug-in, and the whole database was called "probably damaged". The columns are named
+      now, with the way out, also when only the old server has the library.
+- [x] **8.45 An index that needs such a library.** Firebird refuses every query for which it looks at the indexes of that
+      table, and 2.5 and 3.0 take a minute for each. The check took minutes, or the large table was called damaged. Such an
+      index is now found in seconds, also when it reaches the library through a stored function or a package.
+- [x] **8.46 A 1.x server as the source.** It was told that "FireUpdater reads Firebird 1.5 to 5.0". Now it says to copy the
+      file or make a backup, and `users` reads the accounts of a running 1.5 server.
+- [x] **8.47 `verify` with old names.** It said that tables cannot be read, and not that it needs `--names-charset`.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 
@@ -409,6 +418,10 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
       For Firebird 1.x their own `gbak` is still needed
 - [x] **10.10 Damaged databases:** list every table that cannot be read, not only the first, and explain the engine's
       many words for damage. Repair stays a person's decision
+- [ ] **10.11 Upgrade tables whose computed columns need a missing library,** without removing the columns first (8.44). The
+      restore already brings all rows. Only reading them needs the library, on both sides. Two ways: let the user give a
+      folder with 64-bit libraries, or let the function point to a harmless one while reading (`ALTER EXTERNAL FUNCTION`).
+      To decide first: a library runs its own code, and a strange database must not be able to choose which one is loaded
 
 **Done when** each has a fixture that upgrades and verifies, or stops with a message that says what to do.
 

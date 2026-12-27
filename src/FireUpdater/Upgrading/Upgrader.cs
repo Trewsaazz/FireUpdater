@@ -1,9 +1,8 @@
-using System.Text.RegularExpressions;
 
 namespace FireUpdater.Upgrading;
 
 /// <summary>Runs an upgrade, or only its checks, from start to end.</summary>
-internal sealed partial class Upgrader(UpgradeOptions options, IProgressView view)
+internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
 {
     /// <summary>
     /// Asked when text was stored without a character set. Returns the answer, or null to stop. Without this the run
@@ -143,7 +142,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             view.Begin("Connect");
             var request = new WorkerRequest(WorkerTask.Identify, Engine.V50.Version, _options.Source.Connection, _options.User, _options.Password);
             var identity = await session.Run<Identity>(request, cancel);
-            result.SourceVersion = VersionNumber().Match(identity.EngineVersion) is { Success: true } match ? match.Groups[1].Value : throw new UserException($"The server's version is not recognised: {identity.EngineVersion}");
+            result.SourceVersion = Engine.VersionIn(identity.EngineVersion);
             RequireUpgrade(result.SourceVersion);
             session.SourceEngine = Engine.ForSource(result.SourceVersion);
             session.SourceRequest = request with { Engine = session.SourceEngine.Version };
@@ -201,7 +200,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         if (_options.Output is not { IsServer: true } output) return;
         var login = session.Target(output.Connection, local: false);
         var version = await session.Run<string>(login with { Task = WorkerTask.ServerVersion, Database = output.Host! }, cancel);
-        if (VersionNumber().Match(version) is not { Success: true } match || match.Groups[1].Value != _options.Target.Version)
+        if (!version.Contains($"V{_options.Target.Version}.", StringComparison.Ordinal))
             throw new UserException($"The server {output.Host} runs {version}, not {_options.Target}.", "Choose the version the server runs with --to.");
         try { await session.Run<Identity>(login with { Task = WorkerTask.Identify }, cancel); }
         catch (FirebirdException) { return; } // nothing there; gbak checks again when it creates the database
@@ -362,6 +361,5 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         result.SourceDescription = $"{Words.Size(source.SizeInBytes)}, character set {source.Charset}, dialect {source.Dialect}";
     }
 
-    [GeneratedRegex(@"V(\d\.\d)")]
-    private static partial Regex VersionNumber();
+
 }

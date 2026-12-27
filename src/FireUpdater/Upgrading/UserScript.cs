@@ -20,11 +20,12 @@ internal static class UserScript
             var request = new WorkerRequest(WorkerTask.ServerVersion, Engine.V50.Version, source.Host!, user, password);
             var version = await WorkerProcess.Run<string>(request, work.Folder, null, cancel);
             // From 3.0 on the accounts are in tables that every database shows.
-            accounts = await WorkerProcess.Run<Accounts>(version.Contains("V2.", StringComparison.Ordinal) ? request with { Task = WorkerTask.ServerUsers } : request with { Task = WorkerTask.Users, Database = source.Connection }, work.Folder, null, cancel);
+            accounts = await WorkerProcess.Run<Accounts>(Engine.VersionIn(version)[0] is '1' or '2' ? request with { Task = WorkerTask.ServerUsers } : request with { Task = WorkerTask.Users, Database = source.Connection }, work.Folder, null, cancel);
         }
         else
         {
             var header = HeaderPage.Read(source.Path);
+            if (header.OdsMajor == 10) throw new UserException($"The accounts of Firebird {header.Version} cannot be read from its file.", "Start the old server, and give any database on it: fireupdater users localhost:PATH.");
             await work.Copy(source.Path, "security.fdb", header, cancel);
             accounts = await WorkerProcess.Run<Accounts>(new WorkerRequest(WorkerTask.Users, Engine.ForSource(header.Version).Version, work.File("security.fdb")), work.Folder, null, cancel);
             if (accounts.Users.Count == 0) throw new UserException($"{source.DisplayName} has no user accounts.", "Give the server's security database: security2.fdb for 2.x, security3.fdb for 3.0, security4.fdb for 4.0.");

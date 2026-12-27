@@ -103,6 +103,8 @@ public sealed class ProgramTests : IDisposable
     [InlineData("already exists", "users", "a.fdb", "--out", "a.fdb")]
     [InlineData("does not give out its passwords", "users", "localhost:x.fdb", "--keep-passwords")]
     [InlineData("There is no aliases.conf, databases.conf or firebird.conf", "settings", ".")]
+    [InlineData("KLINGON is not a character set FireUpdater can convert from", "check", "a.fdb", "--text-charset", "KLINGON")]
+    [InlineData("KLINGON is not a character set FireUpdater can convert from", "upgrade", "a.fdb", "--names-charset", "KLINGON")]
     public async Task What_cannot_work_is_refused_at_once(string expected, params string[] arguments)
     {
         _folder.Fixture("fb20-clean", "a.fdb");
@@ -376,6 +378,47 @@ public sealed class ProgramTests : IDisposable
         File.WriteAllBytes(file, bytes);
 
         Assert.Contains("InterBase", Assert.Throws<UserException>(() => HeaderPage.Read(file)).Message);
+    }
+
+    /// <summary>Firebird 1.5 only: FireUpdater would back up the first file and miss the others.</summary>
+    [Fact]
+    public void An_old_database_in_several_files_goes_through_a_backup()
+    {
+        var file = _folder.Fixture("fb15-old");
+        var bytes = File.ReadAllBytes(file);
+        byte[] next = [3, 5, .. "b.fdb"u8];
+        bytes.AsSpan(96, 512).ToArray().CopyTo(bytes, 96 + next.Length);
+        next.CopyTo(bytes, 96);
+        File.WriteAllBytes(file, bytes);
+
+        var error = Assert.Throws<UserException>(() => HeaderPage.Read(file));
+        Assert.Contains("split over several files", error.Message);
+        Assert.Contains("gbak", error.Advice);
+    }
+
+    [Fact]
+    public async Task What_is_newer_than_FireUpdater_is_said_to_be()
+    {
+        await File.WriteAllBytesAsync(_folder.File("new.fbk"), [0, 2, 4, 12, 0, 0, 0, 1, 2, 3], TestFolder.Cancel);
+        var file = _folder.Fixture("fb20-clean");
+        var bytes = await File.ReadAllBytesAsync(file, TestFolder.Cancel);
+        bytes[18] = 14;
+        await File.WriteAllBytesAsync(file, bytes, TestFolder.Cancel);
+
+        foreach (var name in new[] { "new.fbk", "fb20-clean.fdb" })
+        {
+            var (code, output) = await Run("upgrade", name);
+            Assert.Equal(ExitCodes.Failed, code);
+            Assert.Contains("was made by a Firebird newer than 5.0", output);
+            Assert.Contains("Look for a newer FireUpdater.", output);
+        }
+        // And no way back to an older one.
+        await _folder.Sql("5.0", _folder.File("FIVE.FDB"), "create table t (id integer);", create: "");
+        var (back, words) = await Run("upgrade", "FIVE.FDB", "--to", "3.0");
+        Assert.Equal(ExitCodes.Failed, back);
+        Assert.Contains("already Firebird 5.0", words);
+        Assert.Contains("does not go back to an older version", words);
+        Assert.Equal(["FIVE.FDB", "fb20-clean.fdb", "new.fbk"], _folder.Contents);
     }
 
     [Fact]

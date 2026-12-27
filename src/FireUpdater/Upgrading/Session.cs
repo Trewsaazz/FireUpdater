@@ -81,7 +81,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
                     + Environment.NewLine + (unpacked.ExitCode == 2 ? $"Restore it by hand with {backup.Engine}, correct those rows, and give that database to FireUpdater." : DamagedBackup));
             File.Delete(file);
             if (original is not null && written.Concat(restored).FirstOrDefault(table => written.GetValueOrDefault(table.Key) != restored.GetValueOrDefault(table.Key)) is { Key: { } table })
-                throw new UserException($"Not every row of {table} arrived: Firebird 1.5 read {written.GetValueOrDefault(table):N0}, and {restored.GetValueOrDefault(table):N0} were restored.");
+                throw new UserException($"Not every row of {table} arrived: Firebird 1.5 read {written.GetValueOrDefault(table):N0}, and {restored.GetValueOrDefault(table):N0} were restored.", FirebirdException.DamageAdvice);
             Header = HeaderPage.Read(copy);
             HeaderPage.MakeCopyReadOnly(copy, Header.OdsMajor);
         }
@@ -191,7 +191,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     {
         var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
         var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.RepairedText.Keys])).ToList();
-        if (CanRepair && wrong.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 && source.Tables.All(table => table.MalformedText.Count == 0))
+        if (CanRepair && wrong.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 && source.Tables.All(table => table.MalformedText.Count == 0) && !source.HasIndexWithoutLibrary)
         {
             // Corrected text takes more bytes, and a full column would refuse it.
             await AdaptColumns(source, cancel, beforeCorrection: true);

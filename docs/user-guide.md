@@ -141,7 +141,9 @@ The report lists what applies to your database. These come up most:
 - **Old library functions.** Firebird 4.0 and later no longer have `ib_udf` and `fbudf`. Their functions are replaced by
   ones that give the same answers, also for amounts that are rounded. Only mathematics such as `SIN` and `BIN_AND` give
   NULL for NULL now, where the library calculated with 0. The report names the ones your database has.
-- **Functions from other vendors** need a 64-bit version of their library on the new server.
+- **Functions from other vendors** need a 64-bit version of their library on the new server. Firebird does not open a table
+  with a computed column that calls one while the library is missing, and cannot build an index on one. The check names
+  these columns and indexes. Remove them on the old server first, and add them again on the new one.
 - **Columns in ASCII with accented letters.** Old versions stored such letters there, and Firebird 3.0 and later refuse
   them. If your database has any, its ASCII columns get no character set (`NONE`) in the new one: every byte stays, and
   programs read and write as before. Procedures with a variable in ASCII have to be changed by hand.

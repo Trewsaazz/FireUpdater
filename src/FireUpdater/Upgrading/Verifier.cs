@@ -22,8 +22,7 @@ internal static class Verifier
             {
                 session.SourceRequest = new WorkerRequest(WorkerTask.Fingerprint, Engine.V50.Version, location.Connection, user, password);
                 var identity = await session.Source<Identity>(WorkerTask.Identify, cancel);
-                var version = System.Text.RegularExpressions.Regex.Match(identity.EngineVersion, @"V(\d\.\d)").Groups[1].Value;
-                session.SourceRequest = session.SourceRequest with { Engine = Engine.ForSource(version).Version };
+                session.SourceRequest = session.SourceRequest with { Engine = Engine.ForSource(Engine.VersionIn(identity.EngineVersion)).Version };
             }
             else
             {
@@ -33,8 +32,9 @@ internal static class Verifier
             }
             var fingerprint = await session.ReadSource(cancel);
             if (fingerprint.Limbo.Count > 0) throw new UserException($"{location}: {Checker.LimboTitle(fingerprint.Limbo)}.", Checker.LimboAdvice);
-            if (fingerprint.UnreadableTables.Count > 0) throw new UserException($"{location}: {Checker.UnreadableTitle(fingerprint.UnreadableTables.Count)}.", string.Join(Environment.NewLine, Checker.Unreadable(fingerprint.UnreadableTables)));
+            // First: such names are also why the tables cannot be read.
             if (fingerprint.RowsAreMissing) throw new UserException($"{location} has names that were stored without a character set.", "Choose the one they were typed in: --names-charset, for example WIN1252.");
+            if (fingerprint.UnreadableTables.Count > 0) throw new UserException($"{location}: {Checker.UnreadableTitle(fingerprint.UnreadableTables.Count)}.", string.Join(Environment.NewLine, Checker.Unreadable(fingerprint.UnreadableTables)));
             view.End($"{fingerprint.EngineVersion}, {Words.Count(fingerprint.Tables.Count, "table")}, {Words.Count(fingerprint.Tables.Sum(table => table.Rows), "row")}");
             return fingerprint;
         }

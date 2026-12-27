@@ -34,6 +34,12 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
 
     public static bool IsForbidden(string message) => message.Contains("no permission for ", StringComparison.Ordinal) && !message.Contains(NoWriting, StringComparison.Ordinal);
 
+    /// <summary>A function of a library, or a routine of a plug-in, that is not here.</summary>
+    public static bool IsMissingLibrary(string message) =>
+        MissingLibrary.Any(words => message.Contains(words, StringComparison.Ordinal));
+
+    private static readonly string[] MissingLibrary = ["module name or entrypoint could not be found", "UDR module not loaded", "Entry point not found", "not returned by the external engine plugin", "External engine "];
+
     private const string NoWriting = "no permission for read-write access to database";
 
     public const string RightsAdvice = "Use the login that owns the database, or SYSDBA: --user, and --to-user for the new server.";

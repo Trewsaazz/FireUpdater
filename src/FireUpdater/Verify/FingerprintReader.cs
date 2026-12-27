@@ -149,7 +149,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 }
                 if (isView.Contains(table))
                 {
-                    Store(_result.Views, viewTime.Elapsed > LimitForAllViews ? new TableFingerprint { Name = table.Name, Error = TooSlow } : ReadView(database, hasher, table));
+                    Store(_result.Views, viewTime.Elapsed > LimitForAllViews || _result.HasIndexWithoutLibrary ? new TableFingerprint { Name = table.Name, Error = TooSlow } : ReadView(database, hasher, table));
                     continue;
                 }
                 var stored = table.Fields.Where(field => !field.Computed).ToList();
@@ -199,7 +199,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     /// </summary>
     private List<Table> Share(Database database, List<Table> tables)
     {
-        if (request.Threads < 2 || !File.Exists(request.Database)) return tables;
+        if (request.Threads < 2 || !File.Exists(request.Database) || _result.HasIndexWithoutLibrary) return tables;
         var large = new HashSet<string>(StringComparer.Ordinal);
         // One pointer page has room for the addresses of 4 MB of rows with pages of 4 KB, and of 60 MB with 16 KB.
         using (var rows = database.Query("""
