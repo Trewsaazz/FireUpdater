@@ -392,6 +392,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       source is read again, and what others changed is named.
 - [x] **8.53 An encrypted database on a server.** It arrives identical, but nobody was told that the new one is not
       encrypted. The report says it now.
+- [x] **8.54 Rows that break a unique index on an expression,** such as `UPPER(NAME)`. That was only noticed after the whole
+      conversion. The check names the rows now.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

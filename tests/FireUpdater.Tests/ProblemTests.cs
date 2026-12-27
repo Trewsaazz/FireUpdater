@@ -909,12 +909,28 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("20000", await _folder.Value("5.0", result.Output!.Path, "select count(*) from t where name = _utf8 x'45535041C391415859'"));
     }
 
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    public async Task Rows_that_break_a_calculated_key_are_found_before_the_work_starts(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t computed by (upper(code)); insert into t values (1, 'CODEX-ONE'); insert into t values (2, 'CODEX-TWO'); insert into t values (3, null); insert into t values (4, null);", create: "");
+        Assert.DoesNotContain((await _folder.Check(_folder.Options(source))).Problems, problem => problem.Kind == ProblemKind.Blocks);
+        Patch(source, "CODEX-TWO"u8, "CODEX-ONE");
+
+        var problem = Assert.Single((await _folder.Upgrade(_folder.Options(source))).Problems);
+
+        Assert.Equal((ProblemKind.Blocks, "T has several rows with the same (upper(code)), which must be unique"), (problem.Kind, problem.Title));
+        Assert.Equal("(upper(code)) = CODEX-ONE: 2 rows", Assert.Single(problem.Items));
+    }
+
     [Fact]
     public async Task Rows_that_break_a_unique_key_are_never_reported_as_identical()
     {
         var source = _folder.File("source.fdb");
-        // An index on an expression is not looked at beforehand.
+        // The source of the index makes no sense, so it cannot be looked at beforehand.
         await _folder.Sql("2.5", source, "create table t (id integer not null primary key, code varchar(20)); create unique index ux_code on t computed by (upper(code)); insert into t values (1, 'CODEX-ONE'); insert into t values (2, 'CODEX-TWO');", create: "");
+        Patch(source, "(upper(code))"u8, "(apper(code))");
         Patch(source, "CODEX-TWO"u8, "CODEX-ONE");
 
         var result = await _folder.Upgrade(_folder.Options(source));

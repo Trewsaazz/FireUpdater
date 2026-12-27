@@ -9,15 +9,19 @@ namespace FireUpdater.Workers;
 /// builds the index, at the end of a long restore.
 /// </summary>
 /// <remarks>
-/// shortcut: two things are only noticed after the restore, when the new Firebird cannot build the index and the result is
-/// called not identical: unique indexes on an expression, and values that are the same only to the newer Unicode version of
-/// a UNICODE collation, such as Ⱥ and ⱥ. Try the keys in the trial database if anyone ever meets them.
+/// shortcut: values that are the same only to the newer Unicode version of a UNICODE collation, such as Ⱥ and ⱥ, are only
+/// noticed after the restore, when the new Firebird cannot build the index and the result is called not identical. Try the
+/// keys in the trial database if anyone ever meets them. An expression that the old engine cannot use here is left to that too.
 /// </remarks>
 internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progress)
 {
     private const int Shown = 20;
 
-    private sealed record Key(string Table, string? Parent, bool Unique, bool Active, List<string> Columns);
+    /// <param name="Columns">Or the one expression of an index that is calculated.</param>
+    private sealed record Key(string Table, string? Parent, bool Unique, bool Active, bool IsCalculated, List<string> Columns)
+    {
+        public List<string> Selected => IsCalculated ? Columns : Columns.ConvertAll(Sql.Quote);
+    }
 
     public List<BrokenKey> Run()
     {
@@ -25,22 +29,23 @@ internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progr
         var keys = new Dictionary<string, Key>(StringComparer.Ordinal);
         using (var database = Open())
         using (var rows = database.Query("""
-            select i.rdb$index_name, i.rdb$relation_name, i.rdb$foreign_key, coalesce(i.rdb$unique_flag, 0), coalesce(i.rdb$index_inactive, 0), s.rdb$field_name
-            from rdb$indices i join rdb$index_segments s on s.rdb$index_name = i.rdb$index_name
-            where coalesce(i.rdb$system_flag, 0) = 0 order by i.rdb$index_name, s.rdb$field_position
+            select i.rdb$index_name, i.rdb$relation_name, i.rdb$foreign_key, coalesce(i.rdb$unique_flag, 0), coalesce(i.rdb$index_inactive, 0), s.rdb$field_name, cast(i.rdb$expression_source as varchar(8000))
+            from rdb$indices i left join rdb$index_segments s on s.rdb$index_name = i.rdb$index_name
+            where coalesce(i.rdb$system_flag, 0) = 0 and (s.rdb$field_name is not null or i.rdb$expression_source is not null and char_length(i.rdb$expression_source) <= 8000) order by i.rdb$index_name, s.rdb$field_position
             """))
             while (rows.Read())
             {
                 if (!keys.TryGetValue(rows.RawName(0), out var key))
-                    keys[rows.RawName(0)] = key = new Key(rows.RawName(1), rows.IsNull(2) ? null : rows.RawName(2), rows.Number(3) == 1, rows.Number(4) == 0, []);
-                key.Columns.Add(rows.RawName(5));
+                    keys[rows.RawName(0)] = key = new Key(rows.RawName(1), rows.IsNull(2) ? null : rows.RawName(2), rows.Number(3) == 1, rows.Number(4) == 0, rows.IsNull(5), []);
+                key.Columns.Add(rows.RawName(key.IsCalculated ? 6 : 5));
             }
 
         var broken = new List<BrokenKey>();
         Parallel.ForEach(keys.Values.Where(key => key.Active), new ParallelOptions { MaxDegreeOfParallelism = request.Threads }, Open, (key, _, database) =>
         {
             progress($"keys of {Display(key.Table)}", 0);
-            if (key.Unique) Add(database, key, null, Duplicates(key));
+            try { if (key.Unique) Add(database, key, null, Duplicates(key)); }
+            catch (FirebirdException) when (key.IsCalculated) { }
             // Without an active index on the other side this would read that whole table for every row.
             if (key.Parent is { } name && keys.TryGetValue(name, out var parent) && parent.Active && HasOrphans(database, key, parent)) Add(database, key, parent, Orphans(key, parent));
             return database;
@@ -62,8 +67,8 @@ internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progr
     /// <summary>Not through the index, which is what may be wrong. Rows where the whole key is NULL may repeat.</summary>
     private static string Duplicates(Key key)
     {
-        var columns = string.Join(", ", key.Columns.Select(Sql.Quote));
-        return $"select first {Shown + 1} {columns}, count(*) from {Sql.Quote(key.Table)} where {string.Join(" or ", key.Columns.Select(column => $"{Sql.Quote(column)} is not null"))} "
+        var columns = string.Join(", ", key.Selected);
+        return $"select first {Shown + 1} {columns}, count(*) from {Sql.Quote(key.Table)} where {string.Join(" or ", key.Selected.Select(column => $"{column} is not null"))} "
             + $"group by {columns} having count(*) > 1 plan ({Sql.Quote(key.Table)} natural)";
     }
 
