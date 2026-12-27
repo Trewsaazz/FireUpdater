@@ -177,7 +177,8 @@ be found.
 - [x] Ctrl+C removes the unfinished database from a server
 - [x] Ended by force in each step: the program, a worker, `gbak`. No file may look finished
 - [ ] A power cut, in a virtual machine that is switched off, in each step and while the result gets its name (8.8)
-- [ ] The disk full in each step: work folder, result, report, and %TEMP%
+- [ ] The disk full in each step: written (`DiskFullTests`), and only runs where it may make a small disk, as on GitHub.
+      It has not run yet. The report and %TEMP% are open
 - [ ] Closing the window, signing out, a restart for Windows updates, sleep and hibernation (11.4)
 - [ ] The disk or the network share disappears
 - [x] An engine that does nothing is mentioned (11.6)
