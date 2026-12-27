@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace FireUpdater;
 
 /// <summary>One of the Firebird engines shipped with the program.</summary>
@@ -24,9 +26,23 @@ internal sealed record Engine(string Version)
         _ => throw new UserException($"Firebird {version} databases are not supported.", "FireUpdater reads Firebird 2.0 to 5.0."),
     };
 
-    public static Engine ForTarget(string version) =>
-        Array.Find(Targets, engine => engine.Version == version || engine.Version == version + ".0")
-        ?? throw new UserException($"\"{version}\" is not a version FireUpdater can upgrade to.", "Choose 3.0, 4.0 or 5.0.");
+    /// <summary>The exact release that is shipped, such as "5.0.5".</summary>
+    public string Release
+    {
+        get
+        {
+            var file = FileVersionInfo.GetVersionInfo(Path.Combine(Folder, "fbclient.dll"));
+            return $"{file.FileMajorPart}.{file.FileMinorPart}.{file.FileBuildPart}";
+        }
+    }
+
+    public static Engine ForTarget(string version)
+    {
+        if (Array.Find(Targets, engine => engine.Version == version || engine.Version == version + ".0" || engine.Release == version) is { } target) return target;
+        if (Array.Find(Targets, engine => version.StartsWith(engine.Version + ".", StringComparison.Ordinal)) is { } other)
+            throw new UserException($"FireUpdater brings Firebird {other.Release}, not {version}.", $"Use --to {other.Version}. The database is the same for every {other.Version}.x server.");
+        throw new UserException($"\"{version}\" is not a version FireUpdater can upgrade to.", "Choose 3.0, 4.0 or 5.0.");
+    }
 
     public override string ToString() => $"Firebird {Version}";
 }

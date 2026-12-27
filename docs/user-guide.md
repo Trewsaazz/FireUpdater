@@ -47,6 +47,10 @@ was finished, as long as the original has not changed. The comparison always run
 Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
 temporary files on another disk. `check` also says roughly how long the upgrade takes on this computer.
 
+The Firebird in the program is 5.0.5, 4.0.7 or 3.0.14, and `--to 5.0.5` works too. The new database is the same for every
+5.0.x server. For the same reason a database that is 5.0 already needs no upgrade: to go from 5.0.1 to 5.0.5, install the
+new server and keep the file.
+
 ## A whole folder
 
 Databases are found by what is in the file, so their names do not matter. Backups are skipped. Drag the folder onto

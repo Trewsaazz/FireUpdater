@@ -330,7 +330,8 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 - [x] **9.3** Every source version, target version and server type against each other: files, backups and servers, from
       1.5, 2.0, 2.1, 2.5, 3.0 and 4.0. A 2.1 server is the only one missing
 - [ ] **9.4** Kill the program, a worker or `gbak` at every step (done), and fill the disk at every step (open)
-- [ ] **9.5** Databases of 10 GB every week, and one of 100 GB or more before each release
+- [ ] **9.5** Databases of 10 GB every week, and one of 100 GB or more before each release. One of 8 GB was upgraded by hand:
+      5 min 17 s
 - [ ] **9.6** Windows 10, 11 and Server 2016 to 2025, in several languages, beside other Firebird installations
 - [x] **9.7** The guided screen from start to end, in a real console (`PseudoTerminal`)
 

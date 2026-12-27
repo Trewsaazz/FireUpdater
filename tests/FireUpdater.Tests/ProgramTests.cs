@@ -61,6 +61,27 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact]
+    public async Task The_exact_release_may_be_given_too()
+    {
+        _folder.Fixture("fb20-clean");
+
+        // Fails when a new kit is taken without telling anybody: the guide names the release.
+        Assert.Equal("5.0.5", Engine.V50.Release);
+        var (code, output) = await Run("upgrade", "fb20-clean.fdb", "--to", "5.0.5", "--out", "out.fdb");
+        Assert.True(code == ExitCodes.Done, output);
+        Assert.Contains("all identical", output);
+
+        // One that is not shipped is not taken for another in silence, and neither is a database that needs nothing.
+        (code, output) = await Run("check", "fb20-clean.fdb", "--to", "5.0.4");
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("FireUpdater brings Firebird 5.0.5, not 5.0.4.", output);
+        (code, output) = await Run("upgrade", "out.fdb", "--to", "5.0.5");
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("already Firebird 5.0", output);
+        Assert.Contains("To move to 5.0.5, only the server has to be updated.", string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+    }
+
+    [Fact]
     public async Task Other_programs_get_a_line_of_json_for_everything()
     {
         _folder.Fixture("fb20-charset", "in.fdb");

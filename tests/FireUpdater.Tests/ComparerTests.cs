@@ -142,6 +142,20 @@ public sealed class ComparerTests : IDisposable
     }
 
     [Fact]
+    public void Another_dialect_or_a_table_that_cannot_be_read_is_an_error()
+    {
+        static List<string> Errors(Fingerprint before, Fingerprint after) => Comparer.Compare(before, after, []).Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).ToList();
+
+        Assert.Empty(Errors(new Fingerprint { Dialect = 3 }, new Fingerprint { Dialect = 3 }));
+        Assert.Equal(["SQL dialect"], Errors(new Fingerprint { Dialect = 1 }, new Fingerprint { Dialect = 3 }));
+        // Neither may pass because the other side cannot be read either.
+        var damaged = new Fingerprint { Dialect = 3 };
+        damaged.UnreadableTables["T"] = "damaged";
+        Assert.Equal(["Table T"], Errors(damaged, new Fingerprint { Dialect = 3 }));
+        Assert.Equal(["Table T"], Errors(new Fingerprint { Dialect = 3 }, damaged));
+    }
+
+    [Fact]
     public async Task What_a_restore_does_not_keep_is_said()
     {
         var source = _folder.File("source.fdb");

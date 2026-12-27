@@ -1,7 +1,7 @@
 # FireUpdater
 
 A Windows command-line tool that upgrades whole Firebird databases, from Firebird **1.0, 1.5, 2.0, 2.1, 2.5, 3.0 or 4.0** to
-**3.0, 4.0 or 5.0**. It makes a new database next to the old one, compares every row of the two, and tells you whether
+**3.0, 4.0 or 5.0** (3.0.14, 4.0.7 and 5.0.5 are included). It makes a new database next to the old one, compares every row of the two, and tells you whether
 they are identical. The original is only read.
 
 ```
@@ -65,8 +65,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 **State of version 1.0**
 
 - Tested with databases made by real Firebird 1.5, 2.0, 2.1, 2.5, 3.0 and 4.0 engines and on real servers
-  of every version but 2.1, with 19 character sets, page sizes from 1 to 16 KB and both dialects. The largest from 2.0 had 6 million
-  rows (1.4 GB): 2 min 16 s, under 200 MB of memory. 400 randomly generated databases from 2.0, 2.5, 3.0 and 4.0 came out
+  of every version but 2.1, with 19 character sets, page sizes from 1 to 16 KB and both dialects. The largest had 10 million
+  rows and 200,000 blobs (8 GB, from 2.5): 5 min 17 s, at most 515 MB of memory for all processes together. 400 randomly generated databases from 2.0, 2.5, 3.0 and 4.0 came out
   identical, also for Firebird's own tools, and so did production databases from 3.0. No production database from 2.0
   or 2.1 has been tried yet, so run `check` first and read what it finds.
 - `fireupdater.exe` is not signed. Windows does not mind when it is started from a terminal, but can warn at a

@@ -86,7 +86,8 @@ internal static class GuidedScreen
         var version = VersionOf(path);
         AnsiConsole.MarkupLine($"  [grey]Firebird {version}, {Words.Size(new FileInfo(path).Length)}[/]");
         var newer = Engine.Targets.Where(engine => string.CompareOrdinal(engine.Version, version) > 0).ToArray();
-        if (newer.Length == 0) throw new UserException($"This database is already Firebird {version}, the newest version FireUpdater knows.");
+        if (newer.Length == 0) throw new UserException($"This database is already Firebird {version}, the newest version FireUpdater knows.",
+            $"Every {version}.x server opens it as it is. To move to {Engine.Targets[^1].Release}, only the server has to be updated.");
         return new UpgradeOptions(new Location(null, path), ChooseVersion(newer));
     }
 

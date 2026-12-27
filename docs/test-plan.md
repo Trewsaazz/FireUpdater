@@ -257,7 +257,9 @@ be found.
 
 ## 15. Size and speed
 
-- [ ] 1, 10 and 100 GB, and once 1 TB: time, memory and disk space noted for each release
+- [ ] 1, 10 and 100 GB, and once 1 TB: time, memory and disk space noted for each release. By hand, 10 million rows and
+      200,000 blobs from 2.5 to 5.0 (8.0 GB, 16 processors, SSD): 5 min 17 s, at most 515 MB for all processes together, and
+      2.14 times the size of the database on the disk
 - [ ] One table with 1 billion rows, one with 100 million small blobs, and 100 GB in one table
 - [ ] Memory stays under a fixed limit whatever the size. The test fails when it does not
 - [ ] Free space needed is never more than announced, also with many large indexes

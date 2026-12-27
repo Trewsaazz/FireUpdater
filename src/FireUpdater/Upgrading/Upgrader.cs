@@ -184,7 +184,9 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
     private void RequireUpgrade(string version)
     {
-        if (string.CompareOrdinal(version, _options.Target.Version) >= 0)
+        if (version == _options.Target.Version)
+            throw new UserException($"This database is already Firebird {version}.", $"Every {version}.x server opens it as it is. To move to {_options.Target.Release}, only the server has to be updated.");
+        if (string.CompareOrdinal(version, _options.Target.Version) > 0)
             throw new UserException($"This database is already Firebird {version}.", $"Choose a version above it. FireUpdater does not go back to an older version.");
     }
 
