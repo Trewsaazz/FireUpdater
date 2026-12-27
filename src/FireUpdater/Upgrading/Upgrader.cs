@@ -150,7 +150,7 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
                 result.Problems.Add(new Problem(ProblemKind.Attention, $"{Words.Count(identity.Connections, "other connection is", "other connections are")} using the database", identity.OtherUsers.Distinct().ToList(),
                     "What they change from now on may be missing in the result. Upgrade when nobody is working, and stop using the old database afterwards."));
             view.End($"Firebird {result.SourceVersion} on {_options.Source.Host}");
-            await RequireTargetServer(session, cancel);
+            await RequireTargetServer(session, checkOnly, cancel);
             return;
         }
 
@@ -160,7 +160,7 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
         view.Begin(backup is null ? "Copy" : "Unpack");
         result.SourceVersion = backup?.Engine.Version ?? header!.Version;
         RequireUpgrade(result.SourceVersion);
-        await RequireTargetServer(session, cancel);
+        await RequireTargetServer(session, checkOnly, cancel);
         var files = HeaderPage.FilesOf(_options.Source.Path);
         _key = SavePoint.KeyFor(_options);
         var size = files.Sum(file => new FileInfo(file).Length);
@@ -195,16 +195,24 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
             throw new UserException($"This database is already Firebird {version}.", $"Choose a version above it. FireUpdater does not go back to an older version.");
     }
 
-    private async Task RequireTargetServer(Session session, CancellationToken cancel)
+    private async Task RequireTargetServer(Session session, bool checkOnly, CancellationToken cancel)
     {
         if (_options.Output is not { IsServer: true } output) return;
         var login = session.Target(output.Connection, local: false);
         var version = await session.Run<string>(login with { Task = WorkerTask.ServerVersion, Database = output.Host! }, cancel);
         if (!version.Contains($"V{_options.Target.Version}.", StringComparison.Ordinal))
             throw new UserException($"The server {output.Host} runs {version}, not {_options.Target}.", "Choose the version the server runs with --to.");
+        var exists = true;
         try { await session.Run<Identity>(login with { Task = WorkerTask.Identify }, cancel); }
-        catch (FirebirdException) { return; } // nothing there; gbak checks again when it creates the database
-        throw new UserException($"{output} already exists.", "Choose another name with --out. FireUpdater never replaces a database.");
+        catch (Exception error) when (error is FirebirdException or UserException) { exists = false; } // or something is there that this server cannot open
+        if (exists) throw new UserException($"{output} already exists.", "Choose another name with --out. FireUpdater never replaces a database.");
+        if (checkOnly) return;
+        // Not to be cancelled halfway, which would leave the empty database there.
+        try { await session.Run<bool>(login with { Task = WorkerTask.TryToCreate }, CancellationToken.None); }
+        catch (FirebirdException error)
+        {
+            throw new UserException($"The server cannot create {output}.", $"{error.Message}{Environment.NewLine}The folder has to exist on the server, the server must be allowed to write there, and nothing with that name may be there: FireUpdater never replaces a file. Choose another place or name with --out.");
+        }
     }
 
     /// <summary>A later question is only about the columns that the answers before could not read. The others keep theirs.</summary>

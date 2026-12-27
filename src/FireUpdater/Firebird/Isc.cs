@@ -50,6 +50,12 @@ internal static unsafe partial class Isc
     public static partial nint isc_attach_database(nint* status, short nameLength, byte* name, uint* db, short dpbLength, byte* dpb);
 
     [LibraryImport(Library)]
+    public static partial nint isc_create_database(nint* status, ushort nameLength, byte* name, uint* db, ushort dpbLength, byte* dpb, ushort type);
+
+    [LibraryImport(Library)]
+    public static partial nint isc_drop_database(nint* status, uint* db);
+
+    [LibraryImport(Library)]
     public static partial nint isc_detach_database(nint* status, uint* db);
 
     [LibraryImport(Library)]

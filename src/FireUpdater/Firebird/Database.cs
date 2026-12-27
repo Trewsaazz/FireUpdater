@@ -127,6 +127,25 @@ internal sealed unsafe class Database : IDisposable
         Begin();
     }
 
+    /// <summary>
+    /// Makes an empty database and removes it again, to know beforehand whether that is possible there. It never replaces
+    /// anything: the engine only does that when it is told to.
+    /// </summary>
+    public static void TryToCreate(string name, string user, string password)
+    {
+        byte[] path = AnsiPath.Encode(name), login = AnsiPath.EncodeLogin(user), secret = AnsiPath.EncodeLogin(password);
+        byte[] dpb = [1, 28, (byte)login.Length, .. login, 29, (byte)secret.Length, .. secret];
+        uint handle = 0;
+        var status = stackalloc nint[Isc.StatusLength];
+        fixed (byte* pathPointer = path)
+        fixed (byte* dpbPointer = dpb)
+            Check(status, Isc.isc_create_database(status, (ushort)path.Length, pathPointer, &handle, (ushort)dpb.Length, dpbPointer, 0));
+        if (Isc.isc_drop_database(status, &handle) == 0) return;
+        var error = ToException(status);
+        Isc.isc_detach_database(status, &handle);
+        throw new UserException(error.Message, $"An empty database is left on the server. Delete it there: {name}");
+    }
+
     private const byte NoTriggers = 72;
     private const int NotTheOwner = 335544788;
 

@@ -440,6 +440,47 @@ public sealed class ServerTests : IDisposable
         Assert.Empty(await Verifier.Run(output, output, options with { User = "SYSDBA", Password = PrivateServer.Password }, _folder, TestFolder.Cancel));
     }
 
+    /// <summary>An older database, one of a newer server, or no database at all: the server cannot say that it is there.</summary>
+    [Theory]
+    [InlineData("Firebird-5.0", "5.0"), InlineData("Firebird-4.0", "4.0"), InlineData("Firebird-3.0", "3.0")]
+    public async Task What_the_server_cannot_open_is_not_replaced_either(string kit, string target)
+    {
+        using var server = new PrivateServer(kit);
+        await File.WriteAllTextAsync(server.PathOf("notes.fdb"), new string('x', 20_000), TestFolder.Cancel);
+        await File.WriteAllTextAsync(server.PathOf("empty.fdb"), "", TestFolder.Cancel);
+        var source = _folder.Fixture("fb20-clean");
+        File.Copy(source, server.PathOf("old.fdb"));
+
+        foreach (var name in (string[])["notes.fdb", "empty.fdb", "old.fdb"])
+        {
+            var before = await File.ReadAllBytesAsync(server.PathOf(name), TestFolder.Cancel);
+            var options = _folder.Options(source, target) with { Output = new Location(server.Host, server.PathOf(name)), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password };
+
+            var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options));
+
+            Assert.StartsWith("The server cannot create", error.Message);
+            Assert.Contains("never replaces a file", error.Advice);
+            Assert.DoesNotContain("Read", _folder.Steps);
+            Assert.Equal(before, await File.ReadAllBytesAsync(server.PathOf(name), TestFolder.Cancel));
+        }
+    }
+
+    [Theory]
+    [InlineData("JOE", "joe", "sales.fdb", "This login has too few rights", "or SYSDBA")]
+    [InlineData("SYSDBA", PrivateServer.Password, @"no such folder\sales.fdb", "The server cannot create", "The folder has to exist on the server")]
+    public async Task A_database_that_the_server_cannot_create_stops_the_run_before_the_work(string user, string password, string name, string message, string advice)
+    {
+        using var server = new PrivateServer("Firebird-5.0", "create user JOE password 'joe' using plugin Srp;\ncommit;\n");
+        var options = _folder.Options(_folder.Fixture("fb20-clean")) with { Output = new Location(server.Host, server.PathOf(name)), TargetUser = user, TargetPassword = password };
+
+        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options));
+
+        Assert.StartsWith(message, error.Message);
+        Assert.Contains(advice, error.Advice);
+        Assert.DoesNotContain("Read", _folder.Steps);
+        Assert.False(File.Exists(server.PathOf("sales.fdb")));
+    }
+
     [Theory]
     [InlineData("Repair"), InlineData("Verify")]
     public async Task Cancelling_removes_the_unfinished_database_from_the_server(string step)

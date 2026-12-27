@@ -394,6 +394,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       encrypted. The report says it now.
 - [x] **8.54 Rows that break a unique index on an expression,** such as `UPPER(NAME)`. That was only noticed after the whole
       conversion. The check names the rows now.
+- [x] **8.55 A database that the new server cannot create,** because something it cannot open is there already, the folder
+      does not exist, or the user may not. That was only found after the whole source was read, and then tried 40 times. An
+      empty database is made there first and removed again.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 

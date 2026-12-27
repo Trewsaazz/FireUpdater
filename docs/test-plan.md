@@ -254,6 +254,8 @@ be found.
 - [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup. By hand,
       with 4.0: 50 connections kept writing without an error, and the run said what they changed
 - [x] A computed column or a rule that raises a generator does not change the source
+- [x] A server that cannot create the new database: a file is there that it cannot open, no such folder, too few rights. Known
+      before the source is read, and what is there stays as it is
 - [x] An encrypted database read through its server, with the sample plug-in of Firebird; the report says that the new one is
       not encrypted. As a file it is refused
 

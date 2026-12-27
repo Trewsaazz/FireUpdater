@@ -444,6 +444,7 @@ public sealed class ProblemTests : IDisposable
         Add("ib_udf", "n_lpad", "IB_UDF_lpad", "cstring(80) null, integer, cstring(5) null", "returns " + text, texts, sizes, fillers);
         Add("ib_udf", "substr", "IB_UDF_substr", "cstring(80), smallint, smallint", "returns " + text, texts, places, places);
         Add("ib_udf", "u_rtrim", "IB_UDF_rtrim", "cstring(80) character set utf8", "returns cstring(80) character set utf8 free_it", texts); // not that of the database
+        calls.Add("char_length(u_rtrim('Zürich ÑÇ'))"); // the same bytes, but more letters in another character set
         Add("ib_udf", "ltrim", "IB_UDF_ltrim", "cstring(300)", "returns cstring(300) free_it", [.. texts, "rpad('', 299, 'long ')"]);
 
         string[] amounts = ["null", "0", "0.3", "0.4999", "0.49999", "0.5", "-0.3", "-0.5", "-0.51", "-1.4999", "-1.5", "2.5", "12.345", "7", "-7", "-1.0000", "999999999.9999", "-999999999.9999"];

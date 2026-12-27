@@ -12,6 +12,7 @@ internal static class WorkerTasks
         WorkerTask.Fingerprint => new FingerprintReader(request, progress).Read(),
         WorkerTask.Identify => Identify(request),
         WorkerTask.ServerVersion => Database.ServerVersion(request.Database, request.User ?? "SYSDBA", request.Password ?? ""),
+        WorkerTask.TryToCreate => TryToCreate(request),
         WorkerTask.Compile => new Compiler(request, progress).Run(),
         WorkerTask.ReservedNames => ReservedNames(request),
         WorkerTask.Rows => Rows(request),
@@ -27,6 +28,12 @@ internal static class WorkerTasks
         WorkerTask.BrokenRules => new RuleCheck(request, progress).Run(),
         _ => throw new ArgumentOutOfRangeException(nameof(request)),
     };
+
+    private static bool TryToCreate(WorkerRequest request)
+    {
+        Database.TryToCreate(request.Database, request.User ?? "SYSDBA", request.Password ?? "");
+        return true;
+    }
 
     private static Identity Identify(WorkerRequest request)
     {
