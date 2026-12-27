@@ -30,10 +30,15 @@ internal sealed class Fingerprint
     /// <summary>What people were allowed on system tables, without what every database allows. No restore keeps it.</summary>
     public SortedSet<string> SystemPermissions { get; set; } = new(StringComparer.Ordinal);
 
-    /// <summary>How many letters each domain has to allow for the text that is there. A column without a domain has one of its own in RDB$FIELDS.</summary>
-    public Dictionary<string, int> NeededLengths() =>
+    /// <summary>How much each domain has to allow for the text that is there. A column without a domain has one of its own in RDB$FIELDS.</summary>
+    public Dictionary<string, (int Letters, int Bytes)> NeededLengths() =>
         Tables.Concat(Computed).Concat(Views).SelectMany(table => table.Longest.Select(column => (Domain: Objects.GetValueOrDefault($"RDB$RELATION_FIELDS {table.Name}{ObjectReader.Separator}{column.Key}")?.GetValueOrDefault("RDB$FIELD_SOURCE"), Letters: column.Value)))
-            .Where(column => column.Domain is not null).GroupBy(column => column.Domain!).ToDictionary(domain => domain.Key, domain => domain.Max(column => column.Letters));
+            .Where(column => column.Domain is not null).GroupBy(column => column.Domain!, column => column.Letters)
+            .ToDictionary(domain => domain.Key, domain => (domain.Max(), domain.Max() * (Objects.GetValueOrDefault($"RDB$FIELDS {domain.Key}")?.GetValueOrDefault("RDB$CHARACTER_SET_ID") == "4" ? 4 : 3)));
+
+    /// <summary>3.0 still counts the bytes, so there only text that was corrected can need more than its column has.</summary>
+    public bool HasTooLongText(Engine target) =>
+        Tables.Any(table => table.TooLongText.Count > 0 && (target.IsAtLeast(Engine.V40) || table.TooLongText.Keys.Any(table.RepairedText.ContainsKey)));
 
     public bool IsBefore30 => EngineVersion.Contains("V2.", StringComparison.Ordinal);
 
@@ -112,8 +117,9 @@ internal sealed class TableFingerprint
     public Dictionary<string, long> AccentedAscii { get; set; } = [];
 
     /// <summary>
-    /// Columns in UNICODE_FSS that hold more letters than they are declared for. Every version before 4.0 only counted the
-    /// bytes, three for each letter. 4.0 refuses such a text, and cuts it off in a CHAR.
+    /// Columns in Unicode that hold more letters than they are declared for. Every version before 4.0 only counted the bytes
+    /// in UNICODE_FSS, three for each letter. 4.0 refuses such a text, and cuts it off in a CHAR. Repaired text needs more
+    /// bytes than before, so then every version refuses it.
     /// </summary>
     public Dictionary<string, long> TooLongText { get; set; } = [];
 

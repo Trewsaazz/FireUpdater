@@ -105,16 +105,17 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 "Firebird 4.0 and later refuse these rows. Correct them in the original, then run this again.");
 
         var tooLong = source.Tables.SelectMany(table => table.TooLongText.SelectMany(column => WithName(table, column))).ToList();
-        if (tooLong.Count > 0 && options.Target.IsAtLeast(Engine.V40))
+        if (source.HasTooLongText(options.Target))
         {
             var lengths = string.Join(", ", source.Tables.SelectMany(table => table.Longest.Select(column => $"{table.Name}.{column.Key} {column.Value:N0}")));
-            // A column has at most 32,765 bytes, and UNICODE_FSS reserves three for each letter.
-            var isPossible = source.NeededLengths().Values.All(letters => letters <= 32765 / 3);
+            var isPossible = source.NeededLengths().Values.All(length => length.Bytes <= 32765);
             Add(session.CanRepair && isPossible ? ProblemKind.Automatic : ProblemKind.Blocks, "Some text is longer than its column is declared", tooLong,
-                "Before 4.0, Firebird took up to three times as many letters in UNICODE_FSS. Now it refuses such a text, or cuts it off. " + (!isPossible
-                    ? $"A column in UNICODE_FSS can have at most 10,921 letters, and these need more: {lengths}. Turn them into a BLOB SUB_TYPE TEXT in the original, or shorten the text, then run this again."
+                "Before 4.0, Firebird took up to three times as many letters in UNICODE_FSS. Newer versions refuse such a text, or cut it off. Text in a wrong character set can also become too long when it is corrected. " + (!isPossible
+                    ? $"A column in UNICODE_FSS can have at most 10,921 letters, one in UTF8 8,191, and these need more: {lengths}. Turn them into a BLOB SUB_TYPE TEXT in the original, or shorten the text, then run this again."
                     : session.CanRepair
                     ? $"In the new database these columns are as long as their longest text: {lengths} letters. A CHAR is filled up with blanks to its new length."
+                    : source.IsBefore30
+                    ? $"Copy the database file from the server and upgrade the file: there FireUpdater makes these columns as long as their longest text. They need this many letters: {lengths}."
                     : $"Make these columns longer in the original, or shorten the text, then run this again. They need this many letters: {lengths}. For example: ALTER TABLE T ALTER C TYPE VARCHAR(50) CHARACTER SET UNICODE_FSS. "
                         + "A key on such a column has to be dropped first, and made again."));
         }

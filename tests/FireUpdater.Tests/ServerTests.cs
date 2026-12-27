@@ -178,6 +178,10 @@ public sealed class ServerTests : IDisposable
         await _folder.Sql("2.5", server.PathOf("ascii.fdb"), "create table t (v varchar(9) character set ascii); insert into t values (_none x'F1');", create: "");
         result = await _folder.Upgrade(From(server, "ascii.fdb") with { Output = new Location(null, _folder.File("ascii.fb50.fdb")) });
         Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.V: 1 row") && problem.Advice.Contains("Copy the database file from the server"));
+
+        await _folder.Sql("2.5", server.PathOf("long.fdb"), "create table t (id integer not null primary key, v varchar(9) character set unicode_fss); insert into t values (1, _unicode_fss 'ten letters');", create: "");
+        result = await _folder.Upgrade(From(server, "long.fdb") with { Output = new Location(null, _folder.File("long.fb50.fdb")) });
+        Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.V: ID = 1") && problem.Advice.Contains("Copy the database file from the server") && problem.Advice.Contains("T.V 11."));
     }
 
     [Fact]

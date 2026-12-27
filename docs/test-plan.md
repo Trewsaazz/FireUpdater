@@ -81,7 +81,7 @@ from 2.0 are refused, as they should be.
       engine (`CharsetTests`)
 - [x] Every Firebird character set as a column, with each of its collations, from 2.5, 3.0 and 4.0
 - [x] Accented letters in columns that are in ASCII (8.35)
-- [x] Text longer than its column in UNICODE_FSS, from 2.5 and 3.0 (8.36)
+- [x] Text longer than its column in UNICODE_FSS, from 2.5 and 3.0, and corrected text that outgrows it, from 2.0 (8.36)
 - [x] Malformed text in SJIS_0208, EUCJ_0208, KSC_5601, BIG_5 and GB_2312: every pair of bytes, against the engine (8.9)
 - [ ] Text in two old character sets in one database, one table, and one column (10.4)
 - [x] Accented text in columns of character set NONE (10.5)

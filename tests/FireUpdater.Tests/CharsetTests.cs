@@ -212,6 +212,7 @@ public sealed class CharsetTests : IDisposable
         Assert.Equal("0", await _folder.Value(target, result.Output.Path, "select count(*) from rdb$indices where rdb$index_inactive = 1"));
     }
 
+    /// <summary>3.0 still takes it.</summary>
     [Fact]
     public async Task Text_too_long_for_any_column_in_UNICODE_FSS_is_said_beforehand()
     {
@@ -222,5 +223,39 @@ public sealed class CharsetTests : IDisposable
 
         Assert.Null(result.Output);
         Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.V: ID = 1") && problem.Advice.Contains("T.V 20,000") && problem.Advice.Contains("BLOB SUB_TYPE TEXT"));
+
+        result = await _folder.Upgrade(_folder.Options(source, "3.0"));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Empty(result.Problems);
+    }
+
+    /// <summary>Firebird 2.0 stored any bytes. An accented letter has one byte there and two in UTF-8, so a full column becomes too short.</summary>
+    [Theory]
+    [InlineData("3.0"), InlineData("5.0")]
+    public async Task Repaired_text_that_outgrows_its_column_arrives_whole(string target)
+    {
+        using var server = new PrivateServer("Firebird-2.0.7");
+        var (made, source) = (server.PathOf("grow.fdb"), _folder.File("source.fdb"));
+        var (full, wide) = (new string('a', 29) + "ñ", new string('ñ', 30));
+        await File.WriteAllTextAsync(_folder.File("make.sql"), $"""
+            create database '{server.Host}:{made}' user 'SYSDBA' password '{PrivateServer.Password}' page_size 8192;
+            create table t (id integer not null primary key, v varchar(10) character set unicode_fss not null unique, c char(10) character set unicode_fss);
+            create table child (id integer not null primary key, v varchar(10) character set unicode_fss references t (v));
+            commit;
+            insert into t values (1, '{full}', '{full}');
+            insert into t values (2, '{wide}', '{wide}');
+            insert into t values (3, 'señor', 'señor');
+            insert into child values (1, '{full}');
+            commit;
+
+            """, Encoding.Latin1, TestFolder.Cancel);
+        server.RunHere("bin/isql.exe", "-q", "-bail", "-i", _folder.File("make.sql"));
+        File.Copy(made, source);
+
+        var result = await _folder.Upgrade(_folder.Options(source, target) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal([full, wide, "señor", full], await _folder.Values(target, result.Output!.Path, ["select v from t order by id", "select v from child"]));
+        Assert.Equal([full, wide, "señor"], await _folder.Values(target, result.Output.Path, ["select trim(c) from t order by id"]));
     }
 }

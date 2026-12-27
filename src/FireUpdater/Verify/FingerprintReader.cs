@@ -428,7 +428,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             }
             else if (!TextRepair.IsValidAsian(field.Charset, bytes)) CountRow(result, result.BrokenAsianText, field.Name);
             else if (field.Charset is 0 or PlainAscii && !Ascii.IsValid(bytes)) Count(field.Charset == 0 ? result.UndeclaredText : result.AccentedAscii, field.Name);
-            if (field.Charset == UnicodeFss && bytes.Length > field.Letters && !field.IsBlob && Letters(bytes) is var letters && letters > field.Letters)
+            if (field.Charset is UnicodeFss or Utf8 && bytes.Length > field.Letters && !field.IsBlob && Letters(bytes) is var letters && letters > field.Letters)
             {
                 CountRow(result, result.TooLongText, field.Name);
                 result.Longest[field.Name] = Math.Max(letters, result.Longest.GetValueOrDefault(field.Name));

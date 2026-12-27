@@ -166,8 +166,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         if (source.Tables.Any(table => table.AccentedAscii.Count > 0))
             lines.AddRange(source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_FIELDS ", StringComparison.Ordinal)).Select(row => row.Value["RDB$FIELD_SOURCE"]).Distinct()
                 .Where(domain => source.Objects.GetValueOrDefault($"RDB$FIELDS {domain}")?.GetValueOrDefault("RDB$CHARACTER_SET_ID") == "2").Select(domain => $"{domain}{WorkerRequest.Separator}rdb$character_set_id = 0"));
-        if (options.Target.IsAtLeast(Engine.V40))
-            lines.AddRange(source.NeededLengths().Select(domain => $"{domain.Key}{WorkerRequest.Separator}rdb$character_length = {domain.Value}, rdb$field_length = {domain.Value * 3}"));
+        if (source.HasTooLongText(options.Target))
+            lines.AddRange(source.NeededLengths().Select(domain => $"{domain.Key}{WorkerRequest.Separator}rdb$character_length = {domain.Value.Letters}, rdb$field_length = {domain.Value.Bytes}"));
         if (lines.Count > 0) await Repair(WorkerTask.RepairColumns, lines, cancel);
     }
 
@@ -190,7 +190,12 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     {
         var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
         var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.RepairedText.Keys])).ToList();
-        if (CanRepair && wrong.Count > 0 && source.Tables.All(table => table.MalformedText.Count == 0)) await Repair(WorkerTask.RepairText, wrong, cancel);
+        if (CanRepair && wrong.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0 && source.Tables.All(table => table.MalformedText.Count == 0))
+        {
+            // Corrected text takes more bytes, and a full column would refuse it.
+            await AdaptColumns(source, cancel);
+            await Repair(WorkerTask.RepairText, wrong, cancel);
+        }
         return source;
     }
 

@@ -107,7 +107,7 @@ internal static class Comparer
                 else if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
                     add(Severity.Note, what, "sorts by the Unicode version of the new Firebird, which can order rare characters differently");
                 else if (old != now && column == "RDB$CHARACTER_SET_ID" && old == "2" && now is "" or "0" && source.Tables.Any(table => table.AccentedAscii.Count > 0)) freed++;
-                else if (old != now && table == "RDB$FIELDS" && needed.TryGetValue(name, out var letters) && now == (column switch { "RDB$CHARACTER_LENGTH" => $"{letters}", "RDB$FIELD_LENGTH" => $"{letters * 3}", _ => null })) widened.Add(name);
+                else if (old != now && table == "RDB$FIELDS" && needed.TryGetValue(name, out var length) && now == (column switch { "RDB$CHARACTER_LENGTH" => $"{length.Letters}", "RDB$FIELD_LENGTH" => $"{length.Bytes}", _ => null })) widened.Add(name);
                 else if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
         }

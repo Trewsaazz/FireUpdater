@@ -274,7 +274,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             var freed = source.Tables.Sum(table => table.AccentedAscii.Count);
             if (freed > 0 && session.CanRepair) result.Repairs.Add($"{Words.Count(freed, "column", "columns")} in ASCII with accented letters set to no character set");
             var widened = source.Tables.Sum(table => table.TooLongText.Count);
-            if (widened > 0 && _options.Target.IsAtLeast(Engine.V40)) result.Repairs.Add($"{Words.Count(widened, "column")} made as long as the text in {(widened == 1 ? "it" : "them")}");
+            if (session.CanRepair && source.HasTooLongText(_options.Target)) result.Repairs.Add($"{Words.Count(widened, "column")} made as long as the text in {(widened == 1 ? "it" : "them")}");
             if (converted.HasInactiveIndexes)
             {
                 var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);
