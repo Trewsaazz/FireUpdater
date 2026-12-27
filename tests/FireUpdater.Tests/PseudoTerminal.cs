@@ -70,10 +70,11 @@ internal sealed partial class PseudoTerminal : IDisposable
         Press(keys);
     }
 
+    /// <remarks>Tests that end engines by force can make every other engine on the computer wait ten seconds, a few times.</remarks>
     public async Task See(string text)
     {
         var wanted = Squeeze(text);
-        for (var end = DateTime.UtcNow.AddSeconds(30); ; await Task.Delay(30, TestFolder.Cancel))
+        for (var end = DateTime.UtcNow.AddSeconds(120); ; await Task.Delay(30, TestFolder.Cancel))
         {
             var shown = Shown;
             var at = shown.IndexOf(wanted, _seen, StringComparison.Ordinal);
@@ -97,7 +98,7 @@ internal sealed partial class PseudoTerminal : IDisposable
 
     public async Task<int> Exit()
     {
-        for (var end = DateTime.UtcNow.AddSeconds(30); !HasEnded(0); await Task.Delay(30, TestFolder.Cancel))
+        for (var end = DateTime.UtcNow.AddSeconds(120); !HasEnded(0); await Task.Delay(30, TestFolder.Cancel))
             if (DateTime.UtcNow > end) Assert.Fail($"The program does not end: {Shown}");
         Check(GetExitCodeProcess(_process, out var code));
         return code;

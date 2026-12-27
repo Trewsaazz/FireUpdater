@@ -38,6 +38,7 @@ internal static partial class FolderRun
     public static async Task<int> Run(string[] sources, string? output, UpgradeOptions options, bool checkOnly, IProgressView view, CancellationToken cancel,
         Func<CharsetQuestion, string?>? ask = null, Func<int, TimeSpan, bool>? confirm = null)
     {
+        if (File.Exists(output)) throw new UserException($"{output} is a file.", "Give a folder for the results with --out.");
         var suffix = $".fb{options.Target.Version.Replace(".", "")}";
         var isJson = view is JsonView;
         var items = sources.Select(Path.GetFullPath).SelectMany(source => Directory.Exists(source)

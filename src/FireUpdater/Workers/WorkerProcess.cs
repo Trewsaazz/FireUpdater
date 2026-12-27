@@ -93,7 +93,8 @@ internal static class WorkerProcess
         {
             Send(new WorkerMessage(Error: error.Message, Code: error.Code));
         }
-        // Every connection is closed by now. The 2.5 engine would still take three seconds to shut itself down.
+        // Every connection is closed by now, and the result is on its way: an engine that hangs here has nothing left to say.
+        Task.Run(Isc.Unload).Wait(2000);
         Process.GetCurrentProcess().Kill();
     }
 

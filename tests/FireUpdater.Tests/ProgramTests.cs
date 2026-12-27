@@ -81,6 +81,28 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains("To move to 5.0.5, only the server has to be updated.", string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 
+    /// <summary>Heard before the work: with a large database that would be hours later.</summary>
+    [Theory]
+    [InlineData("Unknown option 'fast'", "upgrade", "a.fdb", "--fast")]
+    [InlineData("--help shows the commands", "a.fdb", "--to", "4.0")]
+    [InlineData("Unknown option 'names-charest'", "upgrade", "a.fdb", "--names-charest", "WIN1252")]
+    [InlineData("cannot be the name", "upgrade", "a.fdb", "--out", "a|b?.fdb")]
+    [InlineData("cannot be the name", "upgrade", "a.fdb", "--out", ".\\b.fdb:hidden")]
+    [InlineData("cannot be the name", "upgrade", "a.fdb", "--out", "nul")]
+    [InlineData("There is no file", "verify", "a.fdb", "none.fdb")]
+    [InlineData("is a file", "upgrade", ".", "--out", "a.fdb")]
+    public async Task What_cannot_work_is_refused_at_once(string expected, params string[] arguments)
+    {
+        _folder.Fixture("fb20-clean", "a.fdb");
+
+        var (code, output) = await Run(arguments);
+
+        Assert.True(code == ExitCodes.Failed, output);
+        Assert.Contains(expected, output);
+        Assert.DoesNotContain("tables", output);
+        Assert.Equal(["a.fdb"], _folder.Contents);
+    }
+
     [Fact]
     public async Task The_result_may_be_put_in_a_folder()
     {

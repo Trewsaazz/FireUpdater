@@ -5,6 +5,7 @@ internal static class Verifier
 {
     public static async Task<List<Difference>> Run(Location first, Location second, UpgradeOptions login, IProgressView view, CancellationToken cancel)
     {
+        foreach (var file in new[] { first, second }.Where(location => !location.IsServer && !File.Exists(location.Path))) throw new UserException($"There is no file {file.Path}.");
         using var awake = Running.KeepAwake();
         using var work = new WorkArea(login.WorkFolder ?? WorkArea.Temp);
         var before = await Read(first, "first.fdb", login.User, login.Password, login);
@@ -26,7 +27,7 @@ internal static class Verifier
             }
             else
             {
-                if (!File.Exists(location.Path)) throw new UserException($"There is no file {location.Path}.");
+
                 work.RequireSpace(HeaderPage.FilesOf(location.Path).Sum(file => new FileInfo(file).Length) + (64 << 20));
                 await session.TakeFile(location.Path, copyName, cancel);
             }

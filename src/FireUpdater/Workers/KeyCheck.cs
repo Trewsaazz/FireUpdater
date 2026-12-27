@@ -8,7 +8,11 @@ namespace FireUpdater.Workers;
 /// Finds rows that break a unique or foreign key. A damaged index lets them in, and the new Firebird only notices when it
 /// builds the index, at the end of a long restore.
 /// </summary>
-/// <remarks>shortcut: unique indexes on an expression are left out, and only noticed after the restore.</remarks>
+/// <remarks>
+/// shortcut: two things are only noticed after the restore, when the new Firebird cannot build the index and the result is
+/// called not identical: unique indexes on an expression, and values that are the same only to the newer Unicode version of
+/// a UNICODE collation, such as Ⱥ and ⱥ. Try the keys in the trial database if anyone ever meets them.
+/// </remarks>
 internal sealed class KeyCheck(WorkerRequest request, Action<string, long> progress)
 {
     private const int Shown = 20;

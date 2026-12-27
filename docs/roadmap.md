@@ -320,6 +320,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
       version, and FireUpdater took them for text in another character set. *Seen*
 - [x] **8.26 Two databases that differ only in their extension,** such as `sales.fdb` and `sales.gdb` in one folder. The
       second got the message that its result already exists, and the next run called it "already done". *Seen*
+- [x] **8.27 An option with a typing mistake was ignored,** and a name that Windows does not allow for the new file was
+      refused only after all the work. Both are said at once now. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

@@ -48,7 +48,8 @@ internal static partial class Tool
                 reader = Start(second, folder, readsInput: true);
                 var (writing, reading) = (Finish(writer, first.OnLine, readsOutput: false, cancel), Finish(reader, second.OnLine, readsOutput: true, cancel));
                 var passing = pass(writer.StandardOutput.BaseStream, reader.StandardInput.BaseStream);
-                // The second knows by itself when it has everything, and the gbak of 2.5 takes three seconds to end.
+                // The second knows by itself when it has everything, and the gbak of 2.5 takes three seconds to end. Ending it
+                // leaves an empty file, fb_trace_ and six letters, in the folder that all Firebird programs share.
                 if (await Task.WhenAny(passing, reading) == reading || passing.IsFaulted)
                 {
                     WorkerProcess.Stop(writer);

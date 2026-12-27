@@ -116,6 +116,10 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
     private static void RequireNewOutput(Location output)
     {
         if (output.IsServer) return; // gbak itself refuses to replace a database
+        // The result gets its name last, and that is too late to hear that Windows does not allow it.
+        var name = Path.GetFileName(output.Path);
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Length > 240 || output.Path.StartsWith(@"\\.\", StringComparison.Ordinal))
+            throw new UserException($"\"{name}\" cannot be the name of the new file.", name.Length > 240 ? "It is too long. Choose a shorter one with --out." : "Windows does not allow it. Choose another one with --out.");
         // The second is where a result goes that turns out not to be identical.
         foreach (var file in new[] { output.Path, NotIdentical(output) })
             if (Path.Exists(file)) throw new UserException($"{file} already exists.", "Choose another name with --out, or move that file away. FireUpdater never replaces a file.");

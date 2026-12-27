@@ -4,7 +4,7 @@ namespace FireUpdater.Tests;
 public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
 {
     private const string Setup = """
-        create table t (id integer not null primary key, name varchar(20), other varchar(20), amount double precision, note blob sub_type text, born timestamp);
+        create table t (id integer not null primary key, name varchar(20), name2 varchar(20), amount double precision, note blob sub_type text, born timestamp);
         create generator g; set generator g to 41;
         create index ix_name on t (name);
         grant select on t to public;
@@ -13,6 +13,7 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
         insert into t values (1, 'one', 'two', 0.1, 'long text', '2001-02-03 04:05:06.7891');
         insert into t values (2, '', '', 0, '', null);
         insert into t values (3, 'one', null, 0.1, null, null);
+        insert into t values (20, 'a' || ascii_char(1) || 'b', 'c', 0, null, null);
         """;
 
     /// <summary>One upgraded pair; every test changes its own copy.</summary>
@@ -101,7 +102,8 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
     [InlineData("update t set name = 'onE' where id = 1;", "Table T")]
     [InlineData("update t set name = 'one ' where id = 1;", "Table T")]
     [InlineData("update t set name = null where id = 2;", "Table T")]
-    [InlineData("update t set name = 'on', other = 'etwo' where id = 1;", "Table T")]
+    [InlineData("update t set name = 'on', name2 = 'etwo' where id = 1;", "Table T")]
+    [InlineData("update t set name = 'a', name2 = 'b' || ascii_char(1) || 'c' where id = 20;", "Table T")] // the same bytes, also with a mark between the two
     [InlineData("update t set note = null where id = 2;", "Table T")]
     [InlineData("update t set note = 'long texT' where id = 1;", "Table T")]
     [InlineData("update t set amount = 0.10000000000000002 where id = 1;", "Table T")]

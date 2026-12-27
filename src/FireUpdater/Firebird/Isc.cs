@@ -28,6 +28,20 @@ internal static unsafe partial class Isc
         NativeLibrary.SetDllImportResolver(typeof(Isc).Assembly, (name, _, _) => name == Library ? _library : 0);
     }
 
+    /// <summary>
+    /// Lets the engine remove its files from the folder that all Firebird programs share, while its threads still run:
+    /// at the end of the process they are gone already, and 2.5 waits three seconds for one of them.
+    /// </summary>
+    public static void Unload()
+    {
+        if (_library == 0) return;
+        fb_shutdown(1000, -7); // fb_shutrsn_exit_called
+        NativeLibrary.Free(_library);
+    }
+
+    [LibraryImport(Library)]
+    private static partial int fb_shutdown(uint timeout, int reason);
+
     [LibraryImport("kernel32", EntryPoint = "SetDllDirectoryW", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetDllDirectory(string path);

@@ -118,6 +118,21 @@ public sealed partial class LimitsTests : IDisposable
             "select sum(changed) from t", "select count(*) from \"odd	name\" where cast(\"f	f\" as varchar(10) character set utf8) = _utf8 x'F0A09C8E'"]));
     }
 
+    /// <summary>These letters came with Unicode 4.1, and Firebird 2.5 has 4.0, to which they have nothing to do with each other.</summary>
+    [Fact]
+    public async Task Values_that_only_the_new_Unicode_version_calls_the_same_are_kept_and_reported()
+    {
+        var source = _folder.File("letters.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, a varchar(10) character set utf8 collate unicode_ci); commit; insert into t values (1, 'Ⱥ'); insert into t values (2, 'ⱥ'); commit; create unique index t_a on t (a);", create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.False(result.Verified);
+        Assert.Contains(result.Problems, problem => problem.Title == "1 index could not be built" && problem.Items[0].Contains("T_A"));
+        Assert.All(result.Differences.Where(difference => difference.Severity == Severity.Error), difference => Assert.Contains("T_A", difference.What));
+        Assert.EndsWith(".not-identical.fdb", result.Output!.Path);
+    }
+
     [Theory]
     [InlineData("3.0"), InlineData("5.0")]
     public async Task Emoji_in_names_arrive(string target)

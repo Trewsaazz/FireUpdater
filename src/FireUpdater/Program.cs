@@ -52,6 +52,7 @@ try
         config.SetApplicationName("fireupdater");
         config.SetApplicationVersion(typeof(Engine).Assembly.GetName().Version!.ToString(3));
         config.PropagateExceptions();
+        config.UseStrictParsing(); // an option with a typing mistake would be ignored without a word
         config.AddCommand<UpgradeCommand>("upgrade").WithDescription("Upgrade a database, or a folder of them, and verify the result").WithExample("upgrade", "sales.fdb", "--to", "5.0").WithExample("upgrade", "server:C:\\data\\sales.fdb", "--out", "D:\\new\\sales.fdb");
         config.AddCommand<CheckCommand>("check").WithDescription("Find what would go wrong, without creating anything").WithExample("check", "sales.fdb", "--to", "5.0");
         config.AddCommand<VerifyCommand>("verify").WithDescription("Compare two databases of any version, row by row").WithExample("verify", "sales.fdb", "sales.fb50.fdb");
@@ -75,6 +76,10 @@ catch (OperationCanceledException)
 catch (UserException error)
 {
     return Fail(error.Message, error.Advice, error.ExitCode);
+}
+catch (CommandParseException error)
+{
+    return Fail(error.Message, "fireupdater --help shows the commands, and fireupdater upgrade --help the options of one.", ExitCodes.Failed);
 }
 catch (Exception error) when (error is FirebirdException or IOException or UnauthorizedAccessException or CommandAppException)
 {
