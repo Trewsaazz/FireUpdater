@@ -12,7 +12,7 @@ internal sealed class PrivateServer : IDisposable
     /// <summary>The 2.x kits come with this login.</summary>
     public const string Password = "masterkey";
 
-    private readonly Process _process;
+    private Process? _process;
     private readonly string _folder = Directory.CreateTempSubdirectory("fireupdater-server-").FullName;
 
     /// <param name="kit">Start of the kit's file name in third_party/download.</param>
@@ -24,28 +24,44 @@ internal sealed class PrivateServer : IDisposable
         if (archive is null) Assert.Skip($"The kit {kit} is not in third_party/download; eng/make-fixtures.ps1 fetches the 2.0 one.");
         ZipFile.ExtractToDirectory(archive, _folder);
 
-        var port = FreePort();
-        Host = $"127.0.0.1/{port}"; // "localhost" tries IPv6 first, and Windows needs two seconds to say that nobody is there
-        var isOld = File.Exists(Path.Combine(_folder, "bin", "fbserver.exe"));
-        // Port and names of its own: this machine may already run a Firebird server.
-        File.WriteAllText(Path.Combine(_folder, "firebird.conf"), $"RemoteServicePort = {port}\nRemoteBindAddress = 127.0.0.1\nIpcName = FU{port}\nRemotePipeName = fu{port}\n"
-            + (isOld ? "" : access));
-        if (!isOld)
+        try { Start(users, access); }
+        catch
         {
-            File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n{users}");
-            RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-user", "SYSDBA", "-i", "init.sql", "security.db");
-        }
-        // Since 3.0 a port on the command line makes the server forget RemoteBindAddress, and listen to the whole network.
-        _process = Process.Start(Info(isOld ? "bin/fbserver.exe" : "firebird.exe", isOld ? ["-a", "-p", port.ToString()] : ["-a"]))!;
-        WaitForPort(port);
-        if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(listener => listener.Port == port && !IPAddress.IsLoopback(listener.Address)))
-        {
-            Dispose();
-            Assert.Fail("The server, whose password everyone knows, can be reached from the network.");
+            Dispose(); // nobody else can: there is no object yet
+            throw;
         }
     }
 
-    public string Host { get; }
+    private void Start(string users, string access)
+    {
+        var isOld = File.Exists(Path.Combine(_folder, "bin", "fbserver.exe"));
+        int port;
+        for (var attempt = 1; ; attempt++)
+        {
+            port = FreePort();
+            Host = $"127.0.0.1/{port}"; // "localhost" tries IPv6 first, and Windows needs two seconds to say that nobody is there
+            // Port and names of its own: this machine may already run a Firebird server.
+            File.WriteAllText(Path.Combine(_folder, "firebird.conf"), $"RemoteServicePort = {port}\nRemoteBindAddress = 127.0.0.1\nIpcName = FU{port}\nRemotePipeName = fu{port}\n"
+                + (isOld ? "" : access));
+            if (!isOld && attempt == 1)
+            {
+                File.WriteAllText(Path.Combine(_folder, "init.sql"), $"create user SYSDBA password '{Password}' using plugin Srp;\ncommit;\n{users}");
+                RunHere("isql.exe", "-q", "-bail", "-ch", "UTF8", "-user", "SYSDBA", "-i", "init.sql", "security.db");
+            }
+            // Since 3.0 a port on the command line makes the server forget RemoteBindAddress, and listen to the whole network.
+            _process = Process.Start(Info(isOld ? "bin/fbserver.exe" : "firebird.exe", isOld ? ["-a", "-p", port.ToString()] : ["-a"]))!;
+            if (Listens(port)) break;
+            // Another program can take the port between the look and the start. A server of 2.0 then stays, and listens to nothing.
+            Assert.True(attempt < 3, "The server did not start.");
+            _process.Kill(entireProcessTree: true);
+            _process.WaitForExit();
+            _process.Dispose();
+        }
+        if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(listener => listener.Port == port && !IPAddress.IsLoopback(listener.Address)))
+            Assert.Fail("The server, whose password everyone knows, can be reached from the network.");
+    }
+
+    public string Host { get; private set; } = "";
 
     public string Folder => _folder;
 
@@ -76,7 +92,7 @@ internal sealed class PrivateServer : IDisposable
         return folder;
     }
 
-    /// <summary>Below the ports that Windows gives to connections: one of those could take it before the server starts.</summary>
+    /// <summary>Below the ports that Windows usually gives to connections: one of those could take it before the server starts.</summary>
     private static int _nextPort = Random.Shared.Next(20000, 45000);
 
     private static int FreePort()
@@ -94,19 +110,15 @@ internal sealed class PrivateServer : IDisposable
         }
     }
 
-    private void WaitForPort(int port)
+    private bool Listens(int port)
     {
-        for (var attempt = 0; attempt < 100; attempt++)
-        {
-            Assert.False(_process.HasExited, "The server ended at once.");
-            try { using var client = new TcpClient("127.0.0.1", port); return; }
-            catch (SocketException) { Thread.Sleep(100); }
-        }
-        Assert.Fail("The server did not start.");
+        for (var started = Stopwatch.StartNew(); started.Elapsed < TimeSpan.FromSeconds(30) && !_process!.HasExited; Thread.Sleep(50))
+            if (IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(listener => listener.Port == port)) return true;
+        return false;
     }
 
     /// <summary>As a crash or a power cut there.</summary>
-    public void Stop() => _process.Kill(entireProcessTree: true);
+    public void Stop() => _process!.Kill(entireProcessTree: true);
 
     public void Dispose()
     {
