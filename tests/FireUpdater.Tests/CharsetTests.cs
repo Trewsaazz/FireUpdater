@@ -289,13 +289,13 @@ public sealed class CharsetTests : IDisposable
 
     /// <summary>A domain gives a column its character set, and the rows stay as they are. No version can read them then, and nothing is damaged.</summary>
     [Theory]
-    [InlineData("2.5", "utf8"), InlineData("2.5", "unicode_fss"), InlineData("3.0", "utf8"), InlineData("3.0", "ascii"), InlineData("4.0", "utf8")]
-    public async Task Text_whose_column_got_another_character_set_is_not_called_damaged(string engine, string charset)
+    [InlineData("2.5", "none", "utf8"), InlineData("2.5", "none", "unicode_fss"), InlineData("2.5", "win1252", "ascii"), InlineData("3.0", "none", "utf8"), InlineData("3.0", "none", "ascii"), InlineData("4.0", "none", "utf8"), InlineData("4.0", "win1252", "win1251")]
+    public async Task Text_whose_column_got_another_character_set_is_not_called_damaged(string engine, string before, string charset)
     {
         var source = _folder.File("source.fdb");
         await _folder.Sql(engine, source, $"""
             create domain modern as varchar(10) character set {charset};
-            create table t (id integer not null primary key, v varchar(10), w varchar(10), ok varchar(10), b blob sub_type text);
+            create table t (id integer not null primary key, v varchar(10) character set {before}, w varchar(10) character set {before}, ok varchar(10), b blob sub_type text);
             create table fine (id integer not null primary key, v varchar(10)); insert into fine values (1, 'plain'); commit;
             insert into t values (1, _win1252 x'45737061F161', 'x', 'plain', 'x'); insert into t values (2, 'plain', _win1252 x'F1616E64FA', null, null); commit;
             alter table t alter v type modern; alter table t alter w type modern; alter table t alter ok type modern; alter table fine alter v type modern;

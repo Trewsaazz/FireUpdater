@@ -62,13 +62,14 @@ public sealed class ServerTests : IDisposable
         var engine = version == "2.0" ? "2.5" : version;
         // Each way in a table of its own, because one such column is enough for a table.
         List<(string Name, string Sql)> ways = version == "2.0" ? [] : [("procedure", "(select x from next_one)"), ("view", "(select sum(x) from behind)")];
-        if (version[0] >= '3') ways.Insert(0, ("function", "next_three()"));
+        if (version[0] >= '3') ways.InsertRange(0, [("function", "next_three()"), ("hidden", "hidden()")]);
         var sql = $$"""
             create generator g; set generator g to 5; create generator h; commit;
             set term ^;
             create procedure next_one returns (x integer) as begin x = gen_id(h, 1); suspend; end^
-            {{(version[0] >= '3' ? "create function next_two returns integer as begin return gen_id(h, 1); end^ create function next_three returns integer as begin return next_two(); end^ create function plain returns integer as begin return 3; end^" : "")}}
+            {{(version[0] >= '3' ? "create function next_two returns integer as begin return gen_id(h, 1); end^ create function next_three returns integer as begin return next_two(); end^ create function plain returns integer as begin return 3; end^ create function hidden returns integer as declare x integer; begin execute statement 'select gen_id(h, 1) from rdb$database' into x; return x; end^" : "")}}
             set term ;^
+            {{(version[0] >= '3' ? "commit; update rdb$functions set rdb$function_source = null where rdb$function_name = 'HIDDEN';" : "")}}
             create domain low as integer check (value < 100 + gen_id(h, 1));
             create domain high as integer check (value < 100 + (select x from next_one));
             create table counted (id integer not null primary key, a low, c high, b integer check (b < 100 + gen_id(h, 1)), twice computed by (id * 2), n computed by (gen_id(g, 1)){{(version == "2.0" ? "" : ", m computed by ((select x from next_one))")}}{{(version[0] >= '3' ? ", o computed by (next_three())" : "")}}, p computed by (n + 1));

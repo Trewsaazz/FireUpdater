@@ -57,7 +57,7 @@ from 2.0 are refused, as they should be.
 - [x] Floating point: infinity and NaN, which old libraries could store, -0, the smallest numbers, and all of them in
       DECFLOAT
 - [x] Dates outside the years 1 to 9999: the run stops and names the columns
-- [ ] 29 February is covered. Open: every time zone 4.0 and 5.0 know, around clock changes
+- [x] 29 February, and every time zone 4.0 and 5.0 know, around clock changes and in the first and last year
 - [x] CHAR and VARCHAR with a zero byte, only spaces, one character, and the full length
 - [ ] Blobs of 0, 1, 32,767, 32,768, 65,535 and 65,536 bytes are covered. Open: 100 MB, over 2 GB, streams, and
       subtypes a program made up

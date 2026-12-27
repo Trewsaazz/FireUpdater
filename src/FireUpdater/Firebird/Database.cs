@@ -21,6 +21,9 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     public bool IsDamage => code is 335544325 or 335544333 or 335544335 or 335544346 or 335544403 or 335544405 or 335544649 or 335544650 or 335545039 or 335545043 or 335545270
         || code == 335544344 && TellsDamage(Message);
 
+    /// <summary>Text that is not valid in the character set of its column now, or has no such letter there.</summary>
+    public bool IsText => Message.Contains("Malformed string", StringComparison.Ordinal) || Message.Contains("Cannot transliterate character", StringComparison.Ordinal);
+
     /// <summary>The same in what gbak prints, which is always English.</summary>
     public static bool TellsDamage(string message) =>
         message.Contains("appears corrupt", StringComparison.Ordinal) || message.Contains("appears encrypted", StringComparison.Ordinal) || message.Contains("consistency check", StringComparison.Ordinal)

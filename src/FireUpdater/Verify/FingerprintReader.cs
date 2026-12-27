@@ -260,7 +260,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             try { database.Scalar("select 1 from rdb$database"); }
             catch (FirebirdException) { throw new FirebirdException($"Table {table.Name} cannot be read.{Environment.NewLine}{error.Message}", error.Code); }
             var dates = FindImpossibleDates(database, table, fields);
-            var texts = error.Code == MalformedString ? FindUnreadableText(hasher, table, fields) : [];
+            var texts = error.IsText ? FindUnreadableText(hasher, table, fields) : [];
             lock (_result)
             {
                 if (texts.Count > 0)
@@ -292,7 +292,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         return string.Join(", ", found);
     }
 
-    private const int MalformedString = 335544849;
+
 
     /// <summary>A row keeps the form it was stored in, and the engine turns it into the present one when it is read.</summary>
     private List<string> FindUnreadableText(RowHasher hasher, Table table, List<Field> fields)

@@ -20,7 +20,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (damaged.Count > 0 && source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0)
             Add(ProblemKind.Blocks, UnreadableTitle(damaged.Count), Unreadable(damaged), !session.CanRepair && source.RepairedNames > 0 && damaged.Values.All(reason => reason.Contains("Malformed string", StringComparison.Ordinal))
                     ? "The names of these tables, or of their columns, were stored in another character set, and this server cannot read such tables. Copy the database file from the server and upgrade the file: there FireUpdater corrects the names first."
-                    : "All other tables can be read. The file is damaged. " + FirebirdException.DamageAdvice);
+                    : "All other tables can be read. The file is probably damaged. " + FirebirdException.DamageAdvice);
         if (source.ImpossibleDates.Count > 0)
             Add(ProblemKind.Blocks, $"{Words.Count(source.ImpossibleDates.Count, "table has", "tables have")} dates outside the years 1 to 9999", source.ImpossibleDates.Select(table => $"{table.Key}: {table.Value}").ToList(),
                 "Old versions stored such dates. Newer ones refuse to read them, and their gbak does too. Correct or empty them in the original, then run this again. This finds them: "
@@ -28,7 +28,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (source.UnreadableText.Count > 0)
             Add(ProblemKind.Blocks, $"{Words.Count(source.UnreadableText.Count, "table has", "tables have")} text that no longer fits its character set, and cannot be read", source.UnreadableText.Select(table => $"{table.Key}: {string.Join(", ", table.Value)}").ToList(),
                 "These columns were given another character set while they held text, by a domain or in the system tables. Nothing is damaged. In the original, or in a copy, take the character set away again, then run this again: "
-                + "CREATE DOMAIN OLD_TEXT AS VARCHAR(100) CHARACTER SET NONE; and ALTER TABLE T ALTER C TYPE OLD_TEXT; The length is four times that of the column. Without a domain, ALTER TABLE keeps the character set as it is.");
+                + "CREATE DOMAIN OLD_TEXT AS VARCHAR(100) CHARACTER SET NONE; and ALTER TABLE T ALTER C TYPE OLD_TEXT; The length is four times that of the column. If it had another character set before, that one does it too. Without a domain, ALTER TABLE keeps the character set as it is.");
         CheckNames();
         CheckData();
         CheckNulls();

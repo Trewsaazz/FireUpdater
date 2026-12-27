@@ -151,6 +151,8 @@ The report lists what applies to your database. These come up most:
 - **Times with a time zone.** Every moment stays the same. Firebird 5.0 knows newer clock rules than 4.0, so a future time in
   a country that changed its rules can show as another hour there.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
+- **Times with a time zone** are the same moment as before. The new server may know newer rules, as for Canada and Morocco
+  since 2026, and then shows another local time for dates after the change.
 - **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.
   `fireupdater test` tells which of the two, and what to write where.
 - **A shadow,** the live second copy of a database, is not made again. Create it on the new server with `CREATE SHADOW`.

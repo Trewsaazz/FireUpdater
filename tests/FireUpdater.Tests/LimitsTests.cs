@@ -108,6 +108,40 @@ public sealed partial class LimitsTests : IDisposable
         if (dialect == 3) Assert.Equal(await _folder.Values(engine, source, queries), await _folder.Values("5.0", result.Output!.Path, queries)); // a DOUBLE PRECISION is written in another way
     }
 
+    /// <summary>Around the hour that is skipped or comes twice, half of the world's zones differ from the day before.</summary>
+    [Fact]
+    public async Task Every_time_zone_arrives_as_it_was()
+    {
+        var source = _folder.File("zones.fdb");
+        await _folder.Sql("4.0", source, """
+            create table t (id integer not null primary key, stamp timestamp with time zone, hour_ time with time zone);
+            create index ix on t (stamp);
+            set term ^;
+            execute block as declare zone varchar(63); declare moment varchar(30); declare n integer = 0; begin
+                for select trim(rdb$time_zone_name) from rdb$time_zones union all select '+14:00' from rdb$database union all select '-13:59' from rdb$database into zone do
+                    for select '2024-03-10 02:30:00' from rdb$database union all select '2024-03-31 01:30:00' from rdb$database union all select '2024-10-27 01:30:00.1234' from rdb$database
+                        union all select '2024-11-03 01:30:00' from rdb$database union all select '0002-01-01 00:00:00' from rdb$database union all select '9998-12-31 23:59:59.9999' from rdb$database into moment do
+                    begin
+                        n = n + 1;
+                        insert into t values (:n, cast(:moment || ' ' || :zone as timestamp with time zone), cast(substring(:moment from 12) || ' ' || :zone as time with time zone));
+                    end
+            end^
+            set term ;^
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.InRange(result.Rows, 3000, 10000);
+        // Firebird's own words for each: the local time and the name of the zone, of which only a number is stored.
+        string[] queries = ["select count(distinct substring(cast(stamp as varchar(90)) from 26)) from t", "select sum(mod(hash(id || substring(cast(stamp as varchar(90)) from 26) || cast(hour_ as varchar(90))), 1000003)) from t",
+            // Not in other years: 5.0.5 knows later changes of the rules than 4.0.7, as in Canada, and shows another local time for the same moment.
+            "select sum(mod(hash(id || cast(stamp as varchar(90))), 1000003)) from t where extract(year from stamp at time zone 'GMT') = 2024",
+            "select sum(mod(hash(id || cast(stamp at time zone 'GMT' as varchar(60)) || cast(hour_ at time zone 'GMT' as varchar(60))), 1000003)) from t"];
+        Assert.InRange(int.Parse(await _folder.Value("4.0", source, queries[0])), 500, 1000);
+        Assert.Equal(await _folder.Values("4.0", source, queries), await _folder.Values("5.0", result.Output!.Path, queries));
+    }
+
     /// <summary>A row keeps the form it was stored in, and Firebird allows 255 of them for a table before a restore.</summary>
     [Theory]
     [InlineData("2.5"), InlineData("4.0")]
