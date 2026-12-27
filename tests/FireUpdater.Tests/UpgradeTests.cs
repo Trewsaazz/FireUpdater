@@ -1,3 +1,5 @@
+using FireUpdater.Terminal;
+
 namespace FireUpdater.Tests;
 
 public sealed class UpgradeTests : IDisposable
@@ -79,6 +81,27 @@ public sealed class UpgradeTests : IDisposable
         File.Delete(_folder.File("a.2"));
         File.Delete(Original("a.2"));
         Assert.Contains("part 2 of a.fdb, is not there", (await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options(_folder.File("a.fdb"))))).Message);
+    }
+
+    [Fact]
+    public async Task Runs_at_the_same_time_do_not_get_in_each_others_way()
+    {
+        var source = _folder.Fixture("fb20-reserved");
+        var hash = TestFolder.Hash(source);
+        // The program itself is a process for each run, so each gets its own view here too.
+        async Task<object> Run(string output)
+        {
+            try { return await new Upgrader(_folder.Options(source) with { Output = new Location(null, _folder.File(output)) }, new JsonView()).Upgrade(TestFolder.Cancel); }
+            catch (UserException error) { return error; }
+        }
+
+        var results = await Task.WhenAll(Run("same.fdb"), Run("same.fdb"), Run("same.fdb"), Run("other.fdb"));
+
+        Assert.True(Assert.IsType<UpgradeResult>(results[3]).Verified);
+        Assert.True(Assert.Single(results[..3].OfType<UpgradeResult>()).Verified);
+        Assert.All(results[..3].OfType<UserException>(), error => Assert.Contains("already exists", error.Message));
+        Assert.Equal(["fb20-reserved.fdb", "other.fdb", "same.fdb"], _folder.Contents);
+        Assert.Equal(hash, TestFolder.Hash(source));
     }
 
     [Fact]

@@ -1,0 +1,21 @@
+name: An upgrade went wrong
+description: FireUpdater stopped, crashed, or said something you do not understand
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Do not attach a database, a backup or a report: they hold names and data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: support
+    attributes:
+      label: The support file
+      description: Run `fireupdater support your.fdb`, read the file it writes, and paste it here. It has versions, steps and messages, and no names, rows or passwords.
+      render: text
+    validations:
+      required: true

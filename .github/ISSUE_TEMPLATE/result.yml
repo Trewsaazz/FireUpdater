@@ -1,0 +1,22 @@
+name: An upgrade worked
+description: Tell which versions and sizes work in real life. This becomes a public list
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: From which version to which?
+      placeholder: 2.1 to 5.0
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: Size of the database, and how long it took
+      placeholder: 3 GB, 6 minutes
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Did you have to correct anything first?
+      description: This page is public, so leave out names and data.

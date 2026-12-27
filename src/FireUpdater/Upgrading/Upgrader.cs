@@ -249,8 +249,10 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         // A result that did not pass is kept for a look, under a name nobody will mistake for the upgraded database.
         var final = result.Verified ? output.Path : NotIdentical(output);
         cancel.ThrowIfCancellationRequested();
-        if (File.Exists(final)) throw new UserException($"{final} already exists.", "Move that file away and run this again.");
-        await work.Publish(database, final, cancel);
+        var taken = new UserException($"{final} already exists.", "Move that file away and run this again.");
+        if (File.Exists(final)) throw taken;
+        try { await work.Publish(database, final, cancel); }
+        catch (IOException) when (File.Exists(final)) { throw taken; } // another run was a moment faster
         result.Output = new Location(null, final);
     }
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FireUpdater.Reporting;
 using FireUpdater.Terminal;
 
@@ -148,6 +149,25 @@ public sealed class ProgramTests : IDisposable
 
         var error = Assert.Throws<UserException>(() => HeaderPage.Read(file));
         Assert.Contains(why == "newer or older" ? "older than Firebird 1.0" : why, error.Message);
+    }
+
+    /// <summary>A command in the guide that does not exist is worse than none, and one that is not there cannot be found.</summary>
+    [Fact]
+    public async Task The_guide_and_the_program_know_the_same_commands()
+    {
+        var guide = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "user-guide.md"), TestFolder.Cancel) + await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "README.md"), TestFolder.Cancel);
+        var written = Regex.Matches(guide, @"fireupdater ([a-z]+)\b([^`\r\n]*)").ToLookup(match => match.Groups[1].Value, match => match.Groups[2].Value);
+        var known = Regex.Matches((await Run("--help")).Output.Split("COMMANDS:")[1], @"(?m)^    ([a-z]+) ").Select(match => match.Groups[1].Value).ToList();
+
+        Assert.NotEmpty(known);
+        Assert.Equal(known.Order(), written.Select(command => command.Key).Order());
+        var helps = await Task.WhenAll(known.Select(async command => (Command: command, Text: (await Run(command, "--help")).Output)));
+        foreach (var (command, text) in helps)
+            foreach (Match option in written[command].SelectMany(rest => Regex.Matches(rest, "--[a-z-]+")))
+                Assert.True(text.Contains($"{option.Value} ", StringComparison.Ordinal), $"The guide has {command} {option.Value}, which does not exist.");
+        // Options that are only mentioned.
+        var options = string.Join('\n', helps.Select(help => help.Text)) + " --no-build --filter-class --help ";
+        foreach (Match option in Regex.Matches(guide, "`(--[a-z-]+)")) Assert.True(options.Contains($"{option.Groups[1].Value} ", StringComparison.Ordinal), $"The guide has {option.Groups[1].Value}, which does not exist.");
     }
 
     /// <summary>People send it to strangers.</summary>

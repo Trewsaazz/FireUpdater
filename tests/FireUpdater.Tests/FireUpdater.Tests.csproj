@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <ProjectReference Include="..\..\src\FireUpdater\FireUpdater.csproj" />
     <None Include="..\fixtures\*.fdb" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\docs\user-guide.md;..\..\README.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
 </Project>

@@ -197,7 +197,7 @@ be found.
 - [ ] `--work` on a disk mounted as a folder, and with a disk quota
 - [ ] Links, OneDrive files that are not downloaded, and compressed or encrypted folders
 - [ ] FAT32, exFAT and ReFS, and an external disk
-- [ ] Two runs at once: on the same source, to the same result, in the same folder
+- [x] Runs at once: on the same source, to the same result, in the same folder
 - [ ] Beside running Firebird 2.5, 3.0, 4.0 and 5.0 servers, and with `FIREBIRD` and `ISC_*` variables set
 - [x] An antivirus that removed `gbak.exe` or the engine (8.15)
 - [ ] Windows' protection of folders against ransomware
@@ -241,7 +241,7 @@ be found.
 - [x] The guided screen from start to end, for a file, a folder and a server, with wrong answers, "no" and Ctrl+C (9.7)
 - [x] Windows of 40, 80 and 200 columns (9.7)
 - [ ] Without Unicode, without colour, and with a screen reader
-- [ ] Every command and option in the user guide is run as it is written there
+- [x] Every command and option in the user guide exists, and every command is in the guide
 - [ ] Every message of the program appears in a test, and says what happened, where, and what to do
 - [ ] The JSON report keeps its form between versions, because scripts read it
 

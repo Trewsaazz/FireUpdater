@@ -409,7 +409,8 @@ help.
       `eng/check-kits.ps1` does it; the job has not run yet
 - [x] **13.5** `fireupdater support` makes a file for a bug report: versions, steps and messages, and never rows,
       passwords or names without asking
-- [ ] **13.6** A public list of what has been upgraded and verified: versions, sizes, and where it did not work
+- [ ] **13.6** A public list of what has been upgraded and verified: versions, sizes, and where it did not work. The forms
+      for telling it are on GitHub; the list starts with the first answers
 - [ ] **13.7** The guide and the messages in more languages. Which ones is an open decision
 
 **Done when** a stranger can find it, install it without a warning, upgrade, and report a problem.
