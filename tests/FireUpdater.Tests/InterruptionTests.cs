@@ -161,18 +161,22 @@ public sealed class InterruptionTests : IDisposable
         await File.WriteAllTextAsync(_folder.File("work.sql"), $"set term ^;\n{work}", TestFolder.Cancel);
         using (var end = new CancellationTokenSource())
         {
-            var writing = Tool.Run(new Engine(engine), "isql", ["-q", "-i", "work.sql", source], _folder.Path, "SYSDBA", null, null, end.Token);
+            var writing = Tool.Run(new Engine(engine), "isql", ["-q", "-bail", "-i", "work.sql", source], _folder.Path, "SYSDBA", null, null, end.Token);
             while (!File.Exists(_folder.File("first.txt")) && !writing.IsCompleted) await Task.Delay(50, TestFolder.Cancel);
             await Task.Delay(1000, TestFolder.Cancel); // into one of the next
+            if (writing.IsCompleted) Assert.Fail(string.Join('\n', (await writing).Output));
             await end.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writing);
         }
+        const string rows = "select count(*) || ' rows, the last is ' || coalesce(max(id), 0) from t";
+        File.Copy(source, _folder.File("copy.fdb")); // reading would tidy the source up
+        var before = await _folder.Value(engine, _folder.File("copy.fdb"), rows);
 
         var result = await _folder.Upgrade(_folder.Options(source));
 
         Assert.True(result.Verified, UpgradeTests.Describe(result));
-        // Whole transactions, and at least one.
-        Assert.Equal("0/1", await _folder.Value("5.0", result.Output!.Path, "select mod(count(*), 1000) || '/' || iif(count(*) > 0 and count(*) = max(id), 1, 0) from t"));
+        Assert.Equal(before, await _folder.Value("5.0", result.Output!.Path, rows));
+        Assert.Matches(@"^([1-9]\d*000) rows, the last is \1$", before); // whole transactions
     }
 
     [Fact]
