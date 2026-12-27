@@ -59,15 +59,22 @@ public sealed class InterruptionTests : IDisposable
         var source = _folder.Fixture("fb21-employee");
         var killed = false;
 
-        var (code, lines) = await Upgrade(source, (process, name) =>
+        // An engine can be done in a third of a second, and a busy computer looks for it too late. Then the upgrade succeeds.
+        (int Code, List<JsonElement> Lines) run = (0, []);
+        for (var attempt = 0; attempt < 10 && !killed; attempt++)
         {
-            for (var wait = Stopwatch.StartNew(); name == step && !killed && wait.ElapsedMilliseconds < 5000;)
-                foreach (var child in Process.GetProcessesByName(program).Where(child => ParentOf(child) == process.Id))
-                {
-                    child.Kill();
-                    killed = true;
-                }
-        });
+            foreach (var finished in Directory.EnumerateFiles(_folder.Path, "*.fb50.*")) File.Delete(finished);
+            run = await Upgrade(source, (process, name) =>
+            {
+                for (var wait = Stopwatch.StartNew(); name == step && !killed && wait.ElapsedMilliseconds < 1000;)
+                    foreach (var child in Process.GetProcessesByName(program).Where(child => ParentOf(child) == process.Id))
+                    {
+                        child.Kill();
+                        killed = true;
+                    }
+            });
+        }
+        var (code, lines) = run;
 
         Assert.True(killed);
         Assert.Equal(ExitCodes.Failed, code);
