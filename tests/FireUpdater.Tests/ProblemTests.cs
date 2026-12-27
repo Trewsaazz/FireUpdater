@@ -85,8 +85,11 @@ public sealed class ProblemTests : IDisposable
             insert into t (id, code, name, note) values (1, 'ESPANAXY', 'Perú', rpad('', 8000, 'ESPANAXY'));
             insert into t (id, code, name) values (2, 'Perú', 'ESPANAXY');
             commit;
-            create trigger t_bu for t before update as begin new.stamp = 1; exception refused; end
-            """.Replace("create trigger", "set term ^;\ncreate trigger") + "^\nset term ;^", create: "");
+            set term ^;
+            create trigger t_bu for t before update as begin new.stamp = 1; exception refused; end^
+            create trigger t_off for t inactive before update as begin new.stamp = 2; end^
+            set term ;^
+            """, create: "");
         Patch(source, "ESPANAXY"u8, "ESPA\u00D1AXY");
 
         var stopped = await _folder.Upgrade(_folder.Options(source, target));
@@ -101,6 +104,7 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("2", await _folder.Value(target, output, "select count(*) from t where code in (_utf8 x'45535041C391415859', _utf8 x'506572C3BA') and name in (_utf8 x'45535041C391415859', _utf8 x'506572C3BA')"));
         Assert.Equal("8000", await _folder.Value(target, output, "select char_length(note) from t where id = 1"));
         Assert.Equal("0", await _folder.Value(target, output, "select count(*) from rdb$indices where rdb$index_inactive = 1"));
+        Assert.Equal("T_OFF", await _folder.Value(target, output, "select cast(list(trim(rdb$trigger_name)) as varchar(200)) from rdb$triggers where rdb$trigger_inactive = 1 and rdb$trigger_name starting with 'T_'"));
     }
 
     private async Task<string> TextFromTwoSystems()
