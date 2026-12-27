@@ -28,13 +28,19 @@ internal sealed class TestFolder : IDisposable, IProgressView
 
     public UpgradeOptions Options(string source, string target = "5.0") => new(Location.Parse(source), Engine.ForTarget(target));
 
-    /// <param name="isForeseen">False for the few things that no check can know beforehand. The test says why.</param>
+    /// <param name="isForeseen">False for the few things that no check can know beforehand, and for a server that refuses the new database: a check does not ask where that goes.</param>
     public async Task<UpgradeResult> Upgrade(UpgradeOptions options, bool isForeseen = true)
     {
         if (!ChecksFirst || !isForeseen) return await Run(options, new Upgrader(options, this).Upgrade);
         var foretold = (await Check(options)).Problems.Where(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer).Select(problem => problem.Title).ToList();
         Steps.Clear();
-        var result = await Run(options, new Upgrader(options, this).Upgrade);
+        UpgradeResult result;
+        try { result = await Run(options, new Upgrader(options, this).Upgrade); }
+        // A name that is taken is refused at once, and the check does not ask where the result goes.
+        catch (Exception error) when (error is not OperationCanceledException && !error.Message.Contains("already exists", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"The check did not foresee this: {error.Message}", error);
+        }
         Assert.Equal(foretold, result.Problems.Where(problem => problem.Kind is ProblemKind.Blocks or ProblemKind.NeedsAnswer).Select(problem => problem.Title));
         Assert.True(result.Verified || foretold.Count > 0, $"The check saw nothing in the way. {UpgradeTests.Describe(result)}");
         return result;

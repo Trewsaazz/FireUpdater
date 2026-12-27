@@ -19,8 +19,9 @@ A test that upgrades a database checks all of this, in one shared method, so tha
 - [ ] The result is verified, or the run stopped with the expected message
 - [x] The source has the same SHA-256 as before
 - [x] Nothing unfinished is left behind
-- [ ] `check` said beforehand what would happen. A problem that only shows up later is a failure of the check. With
-      `FIREUPDATER_CHECK_FIRST=1` every upgrade in the tests is checked first, and has to end as the check said
+- [x] `check` said beforehand what would happen. A problem that only shows up later is a failure of the check. With
+      `FIREUPDATER_CHECK_FIRST=1` every upgrade in the tests is checked first, and has to end as the check said, also
+      when it ends with an error. The nightly tests do this
 - [x] The result passes `gfix -validate -full`
 - [ ] The result can be backed up and restored again with its own version. `LimitsTests` does it
 - [ ] A second, independent comparison agrees: both databases exported as text with `isql` and compared. A mistake in our

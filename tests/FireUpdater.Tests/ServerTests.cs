@@ -562,7 +562,7 @@ public sealed class ServerTests : IDisposable
             var before = await File.ReadAllBytesAsync(server.PathOf(name), TestFolder.Cancel);
             var options = _folder.Options(source, target) with { Output = new Location(server.Host, server.PathOf(name)), TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password };
 
-            var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options));
+            var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options, isForeseen: false));
 
             Assert.StartsWith("The server cannot create", error.Message);
             Assert.Contains("never replaces a file", error.Advice);
@@ -579,7 +579,7 @@ public sealed class ServerTests : IDisposable
         using var server = new PrivateServer("Firebird-5.0", "create user JOE password 'joe' using plugin Srp;\ncommit;\n");
         var options = _folder.Options(_folder.Fixture("fb20-clean")) with { Output = new Location(server.Host, server.PathOf(name)), TargetUser = user, TargetPassword = password };
 
-        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options));
+        var error = await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(options, isForeseen: false));
 
         Assert.StartsWith(message, error.Message);
         Assert.Contains(advice, error.Advice);
