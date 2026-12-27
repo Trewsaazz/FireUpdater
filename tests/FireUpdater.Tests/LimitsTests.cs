@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace FireUpdater.Tests;
@@ -79,6 +80,62 @@ public sealed partial class LimitsTests : IDisposable
             Assert.True(run.ExitCode == 0, string.Join('\n', run.Output));
             return [.. run.Output.Where(line => line.Trim() != "")];
         }
+    }
+
+    /// <summary>
+    /// In a UNICODE_FSS column Firebird keeps an emoji as two halves, which gbak refuses to restore. It is not text in
+    /// another character set either.
+    /// </summary>
+    [Theory]
+    [InlineData("2.5", "3.0"), InlineData("2.5", "5.0"), InlineData("3.0", "4.0"), InlineData("4.0", "5.0")]
+    public async Task Emoji_in_old_Unicode_columns_stay_what_they_are(string engine, string target)
+    {
+        var source = _folder.File("emoji.fdb");
+        await _folder.Sql(engine, source, $"""
+            create table t (id integer not null primary key, f varchar(20) character set unicode_fss, c char(10) character set unicode_fss, u varchar(20) character set utf8,
+                b blob sub_type text character set unicode_fss, changed integer default 0);
+            create table "odd	name" (id integer not null primary key, "f	f" varchar(10) character set unicode_fss);
+            create unique index u_f on t (f);
+            insert into t (id, f, c, u, b) values (1, 'a😀b', '😀', '😀', 'text 😀');
+            insert into t (id, f, c, u, b) values (2, 'ñ', '€', 'ñ', 'ñ');
+            insert into t (id, f) values (3, '{string.Concat(Enumerable.Repeat("😀", 10))}');
+            insert into t (id, b) values (4, '{string.Concat(Enumerable.Repeat("long, 𝒜 and ü. ", 800))}');
+            insert into "odd	name" values (1, '𠜎');
+            commit;
+            set term ^;
+            create trigger t_changed for t before update as begin new.changed = 1; end^
+            create trigger t_off for t inactive before update as begin new.changed = 2; end^
+            set term ;^
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Automatic && problem.Items.Contains("T.F: 2 rows"));
+        // The new engine reads them as what they are, and no trigger took this for a change by a user.
+        Assert.Equal(["1", "1", "1", "0", "1"], await _folder.Values(target, result.Output!.Path, ["select count(*) from t where cast(f as varchar(20) character set utf8) = _utf8 x'61F09F988062'", "select count(*) from t where cast(c as varchar(10) character set utf8) = _utf8 x'F09F9880'",
+            "select count(*) from t where id = 1 and cast(b as varchar(20) character set utf8) = _utf8 x'7465787420F09F9880'",
+            "select sum(changed) from t", "select count(*) from \"odd	name\" where cast(\"f	f\" as varchar(10) character set utf8) = _utf8 x'F0A09C8E'"]));
+    }
+
+    [Theory]
+    [InlineData("3.0"), InlineData("5.0")]
+    public async Task Emoji_in_names_arrive(string target)
+    {
+        var source = _folder.File("names.fdb");
+        await _folder.Sql("2.5", source, """
+            create table "n😀" (id integer not null primary key, "c😀ñ" varchar(10));
+            commit;
+
+            commit;
+            insert into "n😀" values (1, 'x');
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains("\"n😀\"", string.Join(' ', result.TableRows.Select(table => $"\"{table.Name}\"")));
+        Assert.Equal("x", await _folder.Value(target, result.Output!.Path, Encoding.Latin1.GetString(Encoding.UTF8.GetBytes("select \"c😀ñ\" from \"n😀\""))));
     }
 
     [GeneratedRegex(@"\b[0-9a-f]+:[0-9a-f]+\b")]

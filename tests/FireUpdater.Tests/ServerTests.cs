@@ -128,6 +128,26 @@ public sealed class ServerTests : IDisposable
     }
 
     [Fact]
+    public async Task Emoji_in_an_old_Unicode_column_reach_a_server_but_cannot_be_read_from_one()
+    {
+        var source = _folder.File("emoji.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, a varchar(10) character set unicode_fss); commit; insert into t values (1, '😀');", create: "");
+        using (var server = new PrivateServer("Firebird-5.0"))
+        {
+            var there = new Location(server.Host, server.PathOf("emoji.fdb"));
+            var result = await _folder.Upgrade(_folder.Options(source) with { Output = there, TargetUser = "SYSDBA", TargetPassword = PrivateServer.Password });
+            Assert.True(result.Verified, UpgradeTests.Describe(result));
+        }
+        using (var server = new PrivateServer("Firebird-2.5.9"))
+        {
+            File.Copy(source, server.PathOf("emoji.fdb"));
+            var result = await _folder.Upgrade(From(server, "emoji.fdb") with { Output = new Location(null, _folder.File("out.fdb")) });
+            Assert.Null(result.Output);
+            Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.A: 1 row") && problem.Advice.Contains("Copy the database file from the server"));
+        }
+    }
+
+    [Fact]
     public async Task A_local_file_becomes_a_database_on_a_new_server()
     {
         using var server = new PrivateServer("Firebird-5.0");

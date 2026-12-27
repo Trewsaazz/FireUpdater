@@ -316,6 +316,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 
 **The engines.**
 
+- [x] **8.25 Emoji and other letters of four bytes in UNICODE_FSS columns.** Plain `gbak` cannot restore them in any
+      version, and FireUpdater took them for text in another character set. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

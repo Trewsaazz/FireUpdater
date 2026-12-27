@@ -46,6 +46,27 @@ internal static class TextRepair
     private static bool IsUndefined(Encoding encoding, char letter) =>
         letter is '\uFFFD' or (>= '\u0080' and <= '\u009F') || letter <= '\uF8FF' && letter >= (encoding.IsSingleByte ? '\uF700' : '\uF8F0');
 
+    /// <summary>
+    /// The text with whole letters where it has halves, or null when it has none or is no Unicode at all. Firebird writes a
+    /// letter beyond the first 65,536, such as an emoji, as two halves of three bytes when it converts text to UNICODE_FSS.
+    /// </summary>
+    public static byte[]? JoinHalves(ReadOnlySpan<byte> bytes)
+    {
+        if (IsValidUtf8(bytes)) return null;
+        var result = new List<byte>(bytes.Length);
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            if (i + 5 < bytes.Length && bytes[i] == 0xED && bytes[i + 1] is >= 0xA0 and <= 0xAF && bytes[i + 3] == 0xED && bytes[i + 4] is >= 0xB0 and <= 0xBF)
+            {
+                static char Half(ReadOnlySpan<byte> bytes) => (char)(0xD000 | (bytes[1] & 0x3F) << 6 | bytes[2] & 0x3F);
+                result.AddRange(Encoding.UTF8.GetBytes([Half(bytes[i..]), Half(bytes[(i + 3)..])]));
+                i += 5;
+            }
+            else result.Add(bytes[i]);
+        }
+        return IsValidUtf8(result.ToArray()) ? result.ToArray() : null;
+    }
+
     public static bool IsValidUtf8(ReadOnlySpan<byte> bytes) => System.Text.Unicode.Utf8.IsValid(bytes);
 
     /// <summary>
@@ -78,5 +99,5 @@ internal static class TextRepair
 
     /// <summary>UTF-8 when it is valid, else the Windows code page. For messages, never for comparing data.</summary>
     public static string Lenient(ReadOnlySpan<byte> bytes) =>
-        IsValidUtf8(bytes) ? StrictUtf8.GetString(bytes) : Encoding.GetEncoding(1252).GetString(bytes);
+        IsValidUtf8(bytes) ? StrictUtf8.GetString(bytes) : JoinHalves(bytes) is { } joined ? StrictUtf8.GetString(joined) : Encoding.GetEncoding(1252).GetString(bytes);
 }

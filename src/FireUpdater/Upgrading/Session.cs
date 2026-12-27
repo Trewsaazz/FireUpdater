@@ -142,11 +142,26 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     /// <summary>Of the source when it is a file; null for one on a server.</summary>
     public HeaderPage? Header { get; private set; }
 
+    /// <summary>Makes letters such as emoji whole in the working copy, so that gbak restores them.</summary>
+    public async Task JoinLetters(Fingerprint source, CancellationToken cancel)
+    {
+        if (WithSplitLetters(source) is { Count: > 0 } lines) await Repair(WorkerTask.JoinLetters, lines, cancel);
+    }
+
+    /// <summary>Lets the new Firebird store them again in its own way, which is that of the original.</summary>
+    public async Task SplitLetters(WorkerRequest target, Fingerprint source, CancellationToken cancel)
+    {
+        if (WithSplitLetters(source) is { Count: > 0 } lines) await Run<int>(target with { Task = WorkerTask.SplitLetters, Lines = lines }, cancel);
+    }
+
+    private static List<string> WithSplitLetters(Fingerprint source) =>
+        source.Tables.Where(table => table.SplitLetters.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.SplitLetters.Keys])).ToList();
+
     private async Task Repair(WorkerTask task, List<string> lines, CancellationToken cancel)
     {
-        HeaderPage.MakeCopyWritable(SourceRequest.Database, RepairableOds);
+        HeaderPage.MakeCopyWritable(SourceRequest.Database, Header!.OdsMajor);
         await Source<int>(task, cancel, request => request with { NameCharset = options.NameCharset, DataCharset = options.DataCharset, Lines = lines });
-        HeaderPage.MakeCopyReadOnly(SourceRequest.Database, RepairableOds);
+        HeaderPage.MakeCopyReadOnly(SourceRequest.Database, Header.OdsMajor);
     }
 
     public Task<T> Source<T>(WorkerTask task, CancellationToken cancel, Func<WorkerRequest, WorkerRequest>? change = null)
@@ -160,7 +175,7 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     public async Task<Fingerprint> ReadSource(CancellationToken cancel)
     {
         var source = CanRepair ? await ReadAndRepairNames(cancel) : await ReadSource(cancel, request => request);
-        var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join('\t', [table.Name, .. table.RepairedText.Keys])).ToList();
+        var wrong = source.Tables.Where(table => table.RepairedText.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.RepairedText.Keys])).ToList();
         if (CanRepair && wrong.Count > 0 && source.Tables.All(table => table.MalformedText.Count == 0)) await Repair(WorkerTask.RepairText, wrong, cancel);
         return source;
     }
@@ -172,14 +187,14 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         var source = await ReadSource(cancel, request => request with { StructureOnly = true });
         // Nothing is touched while some of it cannot be read: another answer may follow.
         var isRepairable = source.MalformedNames.Count == 0 && source.TooLongNames.Count == 0;
-        if (isRepairable && source.RepairedNames > 0) await Repair(WorkerTask.RepairNames, [], cancel);
+        if (isRepairable && source.RepairedNames + source.SplitNames > 0) await Repair(WorkerTask.RepairNames, [], cancel);
         try
         {
             var repaired = await ReadSource(cancel, request => request);
             (source.Tables, source.Computed, source.Views, source.UnreadableTables) = (repaired.Tables, repaired.Computed, repaired.Views, repaired.UnreadableTables);
             source.RowsAreMissing = !isRepairable && repaired.UnreadableTables.Count > 0;
             // The code was read with its old names in it. What the repair made of them is what the result must have.
-            if (source.RepairedNames > 0)
+            if (source.RepairedNames + source.SplitNames > 0)
                 foreach (var (key, row) in source.Objects)
                     if (repaired.Objects.TryGetValue(key, out var after))
                         foreach (var column in source.CodeColumns.Where(row.ContainsKey))

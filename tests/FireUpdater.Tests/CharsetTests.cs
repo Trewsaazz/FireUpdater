@@ -10,6 +10,16 @@ public sealed class CharsetTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
+    [Theory]
+    [InlineData("61EDA0BDEDB88062", "61F09F988062")] // a, two halves, b
+    [InlineData("EDA0BDEDB880EDA0B5EDB292", "F09F9880F09D9292")]
+    [InlineData("C3B1", null)] // right as it is
+    [InlineData("F1", null)] // not Unicode
+    [InlineData("EDA0BDEDB880F1", null)]
+    [InlineData("EDA0BD", null), InlineData("EDB880EDA0BD", null), InlineData("EDA0BDEDB8", null)] // one half, the wrong way round, cut off
+    public void Two_halves_make_a_letter(string bytes, string? whole) =>
+        Assert.Equal(whole, TextRepair.JoinHalves(Convert.FromHexString(bytes)) is { } joined ? Convert.ToHexString(joined) : null);
+
     [Fact]
     public async Task Every_character_means_the_same_to_Firebird()
     {

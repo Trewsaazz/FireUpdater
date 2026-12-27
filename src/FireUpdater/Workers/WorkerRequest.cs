@@ -1,6 +1,6 @@
 namespace FireUpdater.Workers;
 
-internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, ServerUsers, RepairNames, RepairText, BrokenKeys, BrokenRules }
+internal enum WorkerTask { Fingerprint, Identify, ServerVersion, Compile, ReservedNames, Rows, Execute, Users, ServerUsers, RepairNames, RepairText, JoinLetters, SplitLetters, BrokenKeys, BrokenRules }
 
 /// <summary>What a worker process is asked to do. Sent over its standard input, so passwords stay off command lines.</summary>
 internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Database, string? User = null, string? Password = null)
@@ -25,8 +25,11 @@ internal sealed record WorkerRequest(WorkerTask Task, string Engine, string Data
     public bool Views { get; init; }
     public List<string>? OnlyTables { get; init; }
 
-    /// <summary>Statements for Execute, queries for Rows, names for ReservedNames, a table and its columns separated by tabs for RepairText.</summary>
+    /// <summary>Statements for Execute, queries for Rows, names for ReservedNames, a table and its columns with a <see cref="Separator"/> between for the tasks that change text.</summary>
     public List<string> Lines { get; init; } = [];
+
+    /// <summary>The only character that no name has.</summary>
+    public const char Separator = '\0';
 }
 
 /// <summary>One line of a worker's output: progress, or the one final result or error.</summary>
@@ -40,7 +43,8 @@ internal sealed record BrokenKey(string Table, List<string> Columns, string? Par
 
 /// <param name="Rule">The text of a CHECK, of the table itself or of the domain of a column.</param>
 /// <param name="Rows">The first rows that break it by their primary key, and how many there are.</param>
-internal sealed record BrokenRule(string Table, string Rule, List<string> Rows);
+/// <param name="Reason">Why the rows could not be found, when the engine does not take the rule on its own.</param>
+internal sealed record BrokenRule(string Table, string Rule, List<string> Rows, string? Reason = null);
 
 /// <param name="Hidden">Code without its source.</param>
 /// <param name="TimeText">Code that makes text out of the current time.</param>

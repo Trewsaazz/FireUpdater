@@ -84,8 +84,9 @@ from 2.0 are refused, as they should be.
 - [x] Rows that break a CHECK of a table or a domain, in dialect 1 and 3 (10.6)
 - [ ] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
-- [ ] Malformed text in arrays, defaults, exception messages and the source of views
-- [ ] Letters of four bytes, combined letters, and text from right to left
+- [ ] Malformed text in arrays. In defaults, exception messages and the source of views it was tried by hand with 2.0
+- [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
+- [ ] Combined letters, and text from right to left
 - [x] A repair of 20,000 values, while they are read (8.16)
 - [ ] A repair of a million values, with a limit on memory
 
@@ -107,7 +108,7 @@ from 2.0 are refused, as they should be.
 - [x] Names with line ends and tabs, and in Japanese, Greek, Russian and Arabic
 - [x] A table whose name begins with `RDB$` (8.3), and code without source (8.2)
 - [ ] Code of 1 MB. 60 KB is covered, 500 KB was tried by hand
-- [ ] Settings of the database: sweep, page buffers, forced writes, linger
+- [ ] Settings of the database: sweep, page buffers, forced writes, linger. All were tried by hand from 2.5 and 3.0
 - [ ] 10,000 tables, 50,000 columns and 5,000 procedures
 
 ## 5. Old code and functions
@@ -119,8 +120,10 @@ from 2.0 are refused, as they should be.
 - [ ] Every function of ib_udf and fbudf under its usual and another name, with NULL, limits and invalid values, against
       the old library
 - [ ] The same functions called from every kind of code, including code without source
-- [ ] A text in code or data that looks like a call of such a function stays as it is
-- [ ] Every word that became reserved since 2.0, as each kind of name
+- [ ] A text in code or data that looks like a call of such a function stays as it is. Tried by hand, also in comments and
+      texts of a procedure, a view and a default
+- [ ] Every word that became reserved since 2.0, as each kind of name. The 52, 22 and 3 since 2.5, 3.0 and 4.0 were tried by
+      hand as table, column, parameter, sequence, exception, role, index and in all code
 - [ ] Each syntax that a later version refuses, from the release notes of 2.1 to 5.0
 - [x] Every view gives the same rows before and after; slow ones and ones that run code (10.7)
 - [ ] The same for every procedure that returns rows
@@ -155,15 +158,16 @@ from 2.0 are refused, as they should be.
 "Identical" is only worth something when every difference is noticed. So change one thing in a result, and expect it to
 be found.
 
-- [x] 28 changes to values, rows, a generator, permissions, an index, comments, columns, procedures and tables
+- [x] 29 changes to values, rows, a generator, permissions, an index, comments, columns, procedures and tables
 - [x] One test that goes through **every column of every system table** that is compared, changes it, and expects an
       error. Written as a loop, so that a new Firebird column is included without work
 - [ ] One changed bit in every type of section 2, in the first, a middle and the last row
 - [ ] Two values swapped between rows, two rows swapped between tables, one row twice and another missing
 - [ ] Each difference that `Comparer` lets pass, next to a real one that looks like it
 - [x] A comment that is only `0`
-- [ ] Mistakes put into our own code by a tool (Stryker.NET), in `Verify/`, `HeaderPage` and the repairs. Each one that no
-      test notices is a missing test
+- [x] The settings around the data, and one letter in an array
+- [ ] Mistakes put into our own code, in `Verify/`, `HeaderPage` and the repairs. Each one that no test notices is a missing
+      test. 32 in `Verify/` were tried by script: ten of them were missing tests, and have one now
 
 ## 8. Random databases
 

@@ -459,6 +459,20 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal(target == "3.0", result.Verified); // 3.0 still takes it
     }
 
+    /// <summary>The engine of 5.0 reads the 4.0 file, and does not take this name on its own.</summary>
+    [Fact]
+    public async Task A_rule_that_cannot_be_tried_says_nothing_about_the_rows()
+    {
+        var source = _folder.File("rule.fdb");
+        await _folder.Sql("4.0", source, "create table t (id integer not null primary key, rdb$reset_context integer, check (rdb$reset_context > 0)); commit; insert into t values (1, 1);", create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Single(result.Problems, problem => problem.Title == "1 rule could not be tried on the rows" && problem.Kind == ProblemKind.Attention);
+        Assert.DoesNotContain(result.Problems, problem => problem.Title.Contains("break the rule"));
+    }
+
     /// <summary>The rule was written down from what the engine does, so ask the engine about every pair of bytes.</summary>
     [Theory]
     [InlineData("SJIS_0208", 5), InlineData("EUCJ_0208", 6), InlineData("KSC_5601", 44), InlineData("BIG_5", 56), InlineData("GB_2312", 57)]

@@ -12,7 +12,8 @@ namespace FireUpdater.Workers;
 /// </remarks>
 internal sealed class NameRepair(WorkerRequest request) : CatalogRepair(request)
 {
-    private readonly Encoding _encoding = TextRepair.ForCharset(request.NameCharset!)!;
+    /// <summary>Not needed when all that is wrong are letters in two halves.</summary>
+    private readonly Encoding? _encoding = request.NameCharset is { } name ? TextRepair.ForCharset(name) : null;
     private List<(byte[] Wrong, byte[] Right)> _names = [];
 
     /// <summary>
@@ -75,7 +76,7 @@ internal sealed class NameRepair(WorkerRequest request) : CatalogRepair(request)
         return names.OrderByDescending(name => name.Length).Select(name => Encoding.Latin1.GetBytes(name)).Select(name => (name, Correct(name))).ToList();
     }
 
-    protected override byte[] Correct(ReadOnlySpan<byte> bytes) => Encoding.UTF8.GetBytes(_encoding.GetString(bytes));
+    protected override byte[] Correct(ReadOnlySpan<byte> bytes) => TextRepair.JoinHalves(bytes) ?? Encoding.UTF8.GetBytes(_encoding!.GetString(bytes));
 
     private int Repair(Database database, string table)
     {

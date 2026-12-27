@@ -20,6 +20,7 @@ internal static class WorkerTasks
         WorkerTask.ServerUsers => new Accounts(Database.ServerUsers(request.Database, request.User ?? "SYSDBA", request.Password ?? ""), []),
         WorkerTask.RepairNames => new NameRepair(request).Run(),
         WorkerTask.RepairText => new TableTextRepair(request, progress).Run(),
+        WorkerTask.JoinLetters or WorkerTask.SplitLetters => new SplitLetters(request, progress).Run(),
         WorkerTask.BrokenKeys => new KeyCheck(request, progress).Run(),
         WorkerTask.BrokenRules => new RuleCheck(request, progress).Run(),
         _ => throw new ArgumentOutOfRangeException(nameof(request)),

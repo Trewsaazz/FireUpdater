@@ -73,6 +73,9 @@ still lets system tables be written.
   belongs to a constraint, a generator's name or a permission, so those are taken off and put back.
 - `TableTextRepair` corrects rows. Triggers are switched off meanwhile. The indexes of those tables too, because the
   engine works out keys for the old text and fails; the new Firebird builds them.
+- `SplitLetters` deals with letters beyond the first 65,536, such as emoji. When Firebird converts text to UNICODE_FSS it
+  stores them as two halves, and then no `gbak` restores them. They are made whole in the working copy, of every version,
+  and the new Firebird stores them once more after the restore, which splits them again. The bytes end up the same.
 - A source on a server is never written to. There `gbak`'s options are used.
 - Text in tables can have another character set for each table and column (`TextCharsets`). A character set in which some
   of the bytes mean nothing is refused, because the result would hold invisible control characters.

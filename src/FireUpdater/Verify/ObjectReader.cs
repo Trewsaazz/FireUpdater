@@ -134,6 +134,11 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
         if (column.Charset is not (UnicodeFss or Utf8)) return Encoding.Latin1.GetString(bytes);
         var valid = TextRepair.IsValidUtf8(bytes);
         if (valid) result.NamesAlreadyUtf8++;
+        else if (TextRepair.JoinHalves(bytes) is { } joined)
+        {
+            result.SplitNames++;
+            return Encoding.UTF8.GetString(joined);
+        }
         if (encoding is not null && !(valid && onlyWrong) && TextRepair.TryDecode(encoding, bytes, out var text))
         {
             if (!valid) result.RepairedNames++;

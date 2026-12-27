@@ -59,6 +59,9 @@ internal sealed class Fingerprint
     /// <summary>How many names, comments and pieces of code were read in the given character set because they were wrong.</summary>
     public int RepairedNames { get; set; }
 
+    /// <summary>The same for those with letters such as emoji in two halves, which need no character set.</summary>
+    public int SplitNames { get; set; }
+
     /// <summary>Names and code outside ASCII that are valid UTF-8, which a character set repair would damage.</summary>
     public int NamesAlreadyUtf8 { get; set; }
 
@@ -99,6 +102,9 @@ internal sealed class TableFingerprint
     public Dictionary<string, long> RepairedText { get; set; } = [];
     public Dictionary<string, long> CorrectText { get; set; } = [];
 
+    /// <summary>Values with letters such as emoji that Firebird keeps as two halves. See <see cref="Workers.SplitLetters"/>.</summary>
+    public Dictionary<string, long> SplitLetters { get; set; } = [];
+
     /// <summary>A few malformed values, for a preview.</summary>
     public List<MalformedText> Samples { get; set; } = [];
 
@@ -113,7 +119,7 @@ internal sealed class TableFingerprint
         Hash = RowSum.Add(Hash, other.Hash);
         foreach (var (column, hash) in other.ColumnHashes ?? []) ColumnHashes![column] = RowSum.Add(ColumnHashes[column], hash);
         foreach (var (mine, others) in new[] { (ForbiddenNulls, other.ForbiddenNulls), (MalformedText, other.MalformedText), (BrokenAsianText, other.BrokenAsianText),
-            (UndeclaredText, other.UndeclaredText), (RepairedText, other.RepairedText), (CorrectText, other.CorrectText) })
+            (UndeclaredText, other.UndeclaredText), (RepairedText, other.RepairedText), (CorrectText, other.CorrectText), (SplitLetters, other.SplitLetters) })
             foreach (var (column, count) in others) mine[column] = mine.GetValueOrDefault(column) + count;
         foreach (var (column, rows) in other.WrongRows) WrongRows[column] = [.. WrongRows.GetValueOrDefault(column, []).Concat(rows).Take(MostWrongRows)];
         Samples = [.. Samples.Concat(other.Samples).GroupBy(sample => sample.Where).SelectMany(column => column.Take(MostSamples))];

@@ -83,6 +83,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             if (!result.IsBlocked) result.Estimate = TimeSpan.FromSeconds(1) + reading * 2.5;
             if (checkOnly || result.IsBlocked || Confirm?.Invoke(result) == false) return result;
 
+            await session.JoinLetters(source, cancel);
             try { await ConvertAndVerify(session, work, result, source, output, null, cancel); }
             catch when (output.IsServer)
             {
@@ -270,6 +271,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
                 var online = await Tool.Run(_options.Target, "gfix", ["-online", database], work.Folder, target.User, target.Password, null, cancel);
                 if (online.ExitCode != 0) throw new UserException("The restored database could not be brought online.", string.Join(Environment.NewLine, online.Output));
             }
+            await session.SplitLetters(target, source, cancel);
             replaced = await session.ReplaceFunctions(target, source, cancel);
             if (replaced.Count > 0) result.Repairs.Add($"{Words.Count(replaced.Count, "old library function")} replaced");
             await BuildIndexes(session, target, result, source, cancel);

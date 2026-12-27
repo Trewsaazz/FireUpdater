@@ -155,6 +155,52 @@ public sealed class ComparerTests : IDisposable
         Assert.Equal(["Table T"], Errors(new Fingerprint { Dialect = 3 }, damaged));
     }
 
+    [Fact]
+    public void What_is_around_the_data_is_compared_too()
+    {
+        static Fingerprint Any(Action<Fingerprint>? change = null)
+        {
+            var any = new Fingerprint { Dialect = 3, Owner = "JOE", ForcedWrites = true, SweepInterval = 20000, Shadows = 1, PageSize = 8192 };
+            any.Tables.Add(new TableFingerprint { Name = "T", Rows = 1, Hash = "1" });
+            any.Computed.Add(new TableFingerprint { Name = "T", Rows = 1, Hash = "1" });
+            any.ObjectColumns.Add("RDB$COLLATIONS.RDB$SPECIFIC_ATTRIBUTES");
+            any.Objects["RDB$COLLATIONS C"] = new() { ["RDB$SPECIFIC_ATTRIBUTES"] = "COLL-VERSION=49.192.5.41;NUMERIC-SORT=1" };
+            change?.Invoke(any);
+            return any;
+        }
+        static void Expect(Severity severity, string what, Action<Fingerprint> change) =>
+            Assert.Equal([(severity, what)], Comparer.Compare(Any(), Any(change), []).Select(difference => (difference.Severity, difference.What)));
+
+        Assert.Empty(Comparer.Compare(Any(), Any(), []));
+        Expect(Severity.Error, "Table U", after => after.Tables.Add(new TableFingerprint { Name = "U" }));
+        Expect(Severity.Warning, "Computed columns of T", after => after.Computed[0].Error = "no such function");
+        Expect(Severity.Warning, "Owner", after => after.Owner = "ANN");
+        Expect(Severity.Warning, "Forced writes", after => after.ForcedWrites = false);
+        Expect(Severity.Warning, "Sweep interval", after => after.SweepInterval = 0);
+        Expect(Severity.Warning, "Shadow", after => after.Shadows = 0);
+        Expect(Severity.Note, "Page size", after => after.PageSize = 16384);
+        // Another version of Unicode comes with another Firebird. Another order of sorting does not.
+        Expect(Severity.Note, "Collation C", after => after.Objects["RDB$COLLATIONS C"]["RDB$SPECIFIC_ATTRIBUTES"] = "COLL-VERSION=153.88;NUMERIC-SORT=1");
+        Expect(Severity.Error, "Collation C", after => after.Objects["RDB$COLLATIONS C"]["RDB$SPECIFIC_ATTRIBUTES"] = "COLL-VERSION=153.88");
+    }
+
+    /// <summary>No SQL can write an array, so the file is changed.</summary>
+    [Fact]
+    public async Task One_letter_in_an_array_counts()
+    {
+        var result = await _folder.Upgrade(_folder.Options(_folder.Fixture("fb21-employee")));
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var bytes = await File.ReadAllBytesAsync(result.Output!.Path, TestFolder.Cancel);
+        var at = bytes.AsSpan().IndexOf("Japanese"u8);
+        Assert.True(at > 0);
+        bytes[at] = (byte)'j';
+        await File.WriteAllBytesAsync(_folder.File("changed.fdb"), bytes, TestFolder.Cancel);
+
+        var errors = (await Verify(result.Output.Path, _folder.File("changed.fdb"))).Where(difference => difference.Severity == Severity.Error);
+
+        Assert.Equal("Table JOB", Assert.Single(errors).What);
+    }
+
     /// <summary>The same definitions and the same rows, but what is calculated from them is something else.</summary>
     [Fact]
     public async Task Computed_columns_and_views_are_compared_by_what_they_return()

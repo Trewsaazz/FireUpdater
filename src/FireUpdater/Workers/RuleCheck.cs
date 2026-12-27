@@ -42,7 +42,9 @@ internal sealed partial class RuleCheck(WorkerRequest request, Action<string, lo
             progress($"rules of {Display(table.Key)}", 0);
             foreach (var rule in Suspects(database, table.Key, [.. table]))
             {
-                var found = new BrokenRule(Display(rule.Table), Display(rule.Text), Rows(database, rule, keys.GetValueOrDefault(rule.Table, [])));
+                BrokenRule found;
+                try { found = new BrokenRule(Display(rule.Table), Display(rule.Text), Rows(database, rule, keys.GetValueOrDefault(rule.Table, []))); }
+                catch (FirebirdException error) { found = new BrokenRule(Display(rule.Table), Display(rule.Text), [], error.Message.ReplaceLineEndings(" ")); }
                 lock (broken) broken.Add(found);
             }
             return database;
@@ -92,17 +94,13 @@ internal sealed partial class RuleCheck(WorkerRequest request, Action<string, lo
     {
         var from = $"from {Sql.Name(rule.Table, database.Dialect)} where not ({rule.Condition}\n)";
         var result = new List<string>();
-        try
+        if (key.Count > 0)
         {
-            if (key.Count > 0)
-            {
-                using var rows = database.Query($"select first {Shown} {string.Join(", ", key.Select(column => Sql.Name(column, database.Dialect)))} {from}");
-                while (rows.Read()) result.Add(string.Join(", ", key.Select((column, i) => $"{Display(column)} = {rows.Text(i)}")));
-            }
-            var count = long.Parse(database.Scalar($"select count(*) {from}")!);
-            if (count > result.Count) result.Add($"{Words.Count(count, "row")} in total");
+            using var rows = database.Query($"select first {Shown} {string.Join(", ", key.Select(column => Sql.Name(column, database.Dialect)))} {from}");
+            while (rows.Read()) result.Add(string.Join(", ", key.Select((column, i) => $"{Display(column)} = {rows.Text(i)}")));
         }
-        catch (FirebirdException error) { return [$"This could not be found out: {error.Message.ReplaceLineEndings(" ")}"]; }
+        var count = long.Parse(database.Scalar($"select count(*) {from}")!);
+        if (count > result.Count) result.Add($"{Words.Count(count, "row")} in total");
         return result;
     }
 

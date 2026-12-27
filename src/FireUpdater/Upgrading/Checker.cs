@@ -84,6 +84,14 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                 source.Tables.SelectMany(table => table.MalformedText.Where(column => broken.Any(sample => sample.Where == $"{table.Name}.{column.Key}")).SelectMany(column => WithName(table, column))).ToList(),
                 "A newer Firebird refuses these rows. " + (options.Source.IsServer ? "Copy the database file from the server and upgrade the file: there FireUpdater can repair them." : "Correct them in the original, then run this again."));
 
+        var split = source.Tables.SelectMany(table => table.SplitLetters.Select(column => $"{table.Name}.{column.Key}: {Words.Count(column.Value, "row")}")).ToList();
+        if (source.SplitNames > 0 && !session.CanRepair) split.Add(Words.Count(source.SplitNames, "name, comment or piece of code", "names, comments and pieces of code"));
+        if (split.Count > 0)
+            Add(options.Source.IsServer ? ProblemKind.Blocks : ProblemKind.Automatic, "Some text has letters such as emoji in an old Unicode column", split,
+                "Firebird keeps these in two halves there (UNICODE_FSS), and no version restores that from a backup. " + (options.Source.IsServer
+                    ? "Copy the database file from the server and upgrade the file: there FireUpdater can deal with it."
+                    : "FireUpdater makes them whole for the restore, and the new Firebird then stores them as they were."));
+
         var asian = source.Tables.SelectMany(table => table.BrokenAsianText.SelectMany(column => WithName(table, column))).ToList();
         if (asian.Count > 0)
             Add(options.Target.IsAtLeast(Engine.V40) ? ProblemKind.Blocks : ProblemKind.Attention, "Some text is not valid in the character set of its column", asian,
@@ -142,9 +150,14 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
 
     private async Task CheckRules(CancellationToken cancel)
     {
-        foreach (var rule in await session.Source<List<BrokenRule>>(WorkerTask.BrokenRules, cancel, request => request with { NameCharset = options.NameCharset, OnlyWrongText = session.CanRepair, Threads = Session.Readers }))
+        var rules = await session.Source<List<BrokenRule>>(WorkerTask.BrokenRules, cancel, request => request with { NameCharset = options.NameCharset, OnlyWrongText = session.CanRepair, Threads = Session.Readers });
+        foreach (var rule in rules.Where(rule => rule.Reason is null))
             Add(ProblemKind.Attention, $"{rule.Table} has rows that break the rule {rule.Rule}", rule.Rows,
                 "They were probably there before the rule. They arrive unchanged, but neither the old nor the new version lets anyone change such a row without correcting it.");
+        var unknown = rules.Where(rule => rule.Reason is not null).ToList();
+        if (unknown.Count > 0)
+            Add(ProblemKind.Attention, $"{Words.Count(unknown.Count, "rule")} could not be tried on the rows", unknown.Select(rule => $"{rule.Table}, {rule.Rule}: {rule.Reason}").ToList(),
+                "Usually because of a library function that is not here, or a name that became a reserved word. Nothing is wrong with the rows as far as is known, and they arrive unchanged.");
     }
 
     /// <summary>Code in libraries that is not declared the old way: external routines since 3.0, and blob filters.</summary>

@@ -21,7 +21,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
     public long Run()
     {
         // The names are UTF-8 by now, and a NONE connection takes them as bytes.
-        var tables = Request.Lines.Select(line => line.Split('\t').Select(name => Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(name))).ToArray()).ToList();
+        var tables = Request.Lines.Select(line => line.Split(WorkerRequest.Separator).Select(name => Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(name))).ToArray()).ToList();
         var names = tables.Select(table => table[0]).ToHashSet(StringComparer.Ordinal);
         List<Constraint> keys;
         List<Row> triggers;
@@ -74,7 +74,7 @@ internal sealed class TableTextRepair(WorkerRequest request, Action<string, long
                     SqlType.Text => rows.Bytes(i + 1).TrimEnd((byte)' ').ToArray(),
                     _ => rows.Bytes(i + 1).ToArray(),
                 };
-                if (!TextRepair.IsValidUtf8(text)) texts.Add((columns[i], Encoding.UTF8.GetBytes(encodings[i].GetString(text))));
+                if (!TextRepair.IsValidUtf8(text) && TextRepair.JoinHalves(text) is null) texts.Add((columns[i], Encoding.UTF8.GetBytes(encodings[i].GetString(text))));
             }
             if (texts.Count == 0) continue;
             var key = Convert.ToHexString(rows.Bytes(0));

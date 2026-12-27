@@ -51,7 +51,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     }
 
     /// <param name="Raw">The name's stored bytes as Latin-1 characters, which is how it goes back into SQL.</param>
-    private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray);
+    private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray, bool IsChar, string Select);
 
     private sealed record Table(string Raw, string Name, List<Field> Fields, List<string> PrimaryKey)
     {
@@ -64,7 +64,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     internal static string Display(string raw, Encoding? encoding, bool onlyWrong)
     {
         var bytes = Encoding.Latin1.GetBytes(raw);
-        return encoding is not null && !(onlyWrong && TextRepair.IsValidUtf8(bytes)) ? encoding.GetString(bytes) : TextRepair.Lenient(bytes);
+        return encoding is not null && !(onlyWrong && TextRepair.IsValidUtf8(bytes)) && TextRepair.JoinHalves(bytes) is null ? encoding.GetString(bytes) : TextRepair.Lenient(bytes);
     }
 
     /// <summary>Without those on system tables, which differ between versions, and those that never show the same twice.</summary>
@@ -92,7 +92,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 case when coalesce(rf.rdb$null_flag, 0) = 1 or coalesce(f.rdb$null_flag, 0) = 1 then 1 else 0 end,
                 coalesce(f.rdb$character_set_id, 0), f.rdb$field_type, coalesce(f.rdb$field_sub_type, 0), coalesce(f.rdb$dimensions, 0),
                 case when r.rdb$external_file is null then 0 else 1 end,
-                {(hasTypes ? "coalesce(r.rdb$relation_type, 0)" : "0")}, r.rdb$external_file
+                {(hasTypes ? "coalesce(r.rdb$relation_type, 0)" : "0")}, r.rdb$external_file, f.rdb$field_length
             from rdb$relations r
             join rdb$relation_fields rf on rf.rdb$relation_name = r.rdb$relation_name
             join rdb$fields f on f.rdb$field_name = rf.rdb$field_source
@@ -111,7 +111,8 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             if (rows.Number(9) is 4 or 5) continue; // a global temporary table never has rows for a new connection
             if (!tables.TryGetValue(raw, out var table)) tables[raw] = table = new Table(raw, Display(raw), [], []);
             var isText = rows.Number(5) is 14 or 37 || (rows.Number(5) == 261 && rows.Number(6) == 1);
-            table.Fields.Add(new Field(rows.RawName(1), Display(rows.RawName(1)), rows.Number(2) == 1, rows.Number(3) == 1, (int)rows.Number(4), isText, rows.Number(7) > 0));
+            table.Fields.Add(new Field(rows.RawName(1), Display(rows.RawName(1)), rows.Number(2) == 1, rows.Number(3) == 1, (int)rows.Number(4), isText, rows.Number(7) > 0, rows.Number(5) == 14,
+                rows.Number(7) > 0 ? Sql.Quote(rows.RawName(1)) : Sql.Raw(rows.RawName(1), (int)rows.Number(4), (int)rows.Number(5), (int)rows.Number(11))));
         }
         using var keys = database.Query("""
             select c.rdb$relation_name, s.rdb$field_name from rdb$relation_constraints c join rdb$index_segments s on s.rdb$index_name = c.rdb$index_name
@@ -284,7 +285,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             var pending = 0;
             var key = table.PrimaryKey.Select(raw => fields.FindIndex(field => field.Raw == raw)).Where(i => i >= 0).ToArray();
 
-            using var rows = database.Query($"select {string.Join(", ", fields.Select(field => Sql.Quote(field.Raw)))} from {Sql.Quote(table.Raw)}{table.Share}");
+            using var rows = database.Query($"select {string.Join(", ", fields.Select(field => field.Select))} from {Sql.Quote(table.Raw)}{table.Share}");
             _rowName = () => string.Join(", ", key.Select(i => $"{fields[i].Name} = {rows.Text(i)}"));
             while (rows.Read())
             {
@@ -334,7 +335,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                     WriteLength(slice.Length);
                     Write(slice);
                     break;
-                case SqlType.Text when field.Charset != Octets:
+                case SqlType.Text or SqlType.Varying when field.IsChar && field.Charset != Octets:
                     // CHAR padding depends on how wide the engine describes the column, not on what was stored.
                     WriteText(rows.Bytes(i).TrimEnd((byte)' '), field, _encodings[i], result);
                     break;
@@ -352,7 +353,13 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             if (field.Charset is UnicodeFss or Utf8 && !Ascii.IsValid(bytes))
             {
                 var valid = TextRepair.IsValidUtf8(bytes);
-                if (encoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss) && TextRepair.TryDecode(encoding, bytes, out var text))
+                if (!valid && TextRepair.JoinHalves(bytes) is { } joined)
+                {
+                    Count(result.SplitLetters, field.Name);
+                    // Only the old set keeps halves. The new database has the same ones in the end.
+                    if (field.Charset == Utf8) bytes = joined;
+                }
+                else if (encoding is not null && (onlyWrong ? !valid : field.Charset == UnicodeFss) && TextRepair.TryDecode(encoding, bytes, out var text))
                 {
                     // gbak converts every value, so a correct one between wrong ones would be spoiled on both sides.
                     Count(valid ? result.CorrectText : result.RepairedText, field.Name);
