@@ -218,7 +218,8 @@ be found.
 - [ ] Mapped drives. Tried by hand
 - [x] The source without permission, and a result or a temporary folder where writing is not allowed
 - [x] A source that is write-protected, whose copy has to be repaired
-- [ ] The source on a read-only disk
+- [x] The source on a read-only disk. By hand, a mounted ISO file with two databases: one, and the whole disk. A folder that
+      cannot be written to is covered
 - [x] `--work` on another disk (8.8)
 - [ ] `--work` on a disk mounted as a folder, and with a disk quota
 - [ ] OneDrive files that are not downloaded, and encrypted folders. Links, compressed files and a read-only source were

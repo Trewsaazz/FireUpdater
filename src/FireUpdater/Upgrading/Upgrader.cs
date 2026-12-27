@@ -42,6 +42,8 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
             view.End($"{Words.Size(freed)} that an interrupted run had left");
         }
         using var work = interrupted ?? new WorkArea(folder);
+        // The result goes there in the end, and that would be late to hear that nothing can be written.
+        if (!checkOnly && !output.IsServer && Path.GetDirectoryName(output.Path)! is var place && place != folder) new WorkArea(place, forFirebird: false).Dispose();
         if (saved is not null)
         {
             result = saved.Result;

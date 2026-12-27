@@ -81,12 +81,14 @@ public sealed class FileTests : IDisposable
             var (code, output) = await Start(Program, "upgrade", secret.FullName);
             Assert.Equal(ExitCodes.Failed, code);
             Assert.Contains("There is no permission to read", output);
-            foreach (var option in new[] { "--out", "--work" })
+            Directory.CreateDirectory(_folder.File("work"));
+            foreach (var arguments in (string[][])[["--out", closed.FullName], ["--work", closed.FullName], ["--out", closed.FullName, "--work", _folder.File("work")]])
             {
-                (code, output) = await Start(Program, "upgrade", open, option, closed.FullName);
+                (code, output) = await Start(Program, ["upgrade", open, .. arguments]);
                 Assert.Equal(ExitCodes.Failed, code);
                 Assert.Contains("There is no permission to write in", output);
                 Assert.Contains("Choose another folder with --out or --work.", output);
+                Assert.DoesNotContain("Read ", output); // heard before the work
             }
         }
         finally
@@ -96,7 +98,7 @@ public sealed class FileTests : IDisposable
             closed.SetAccessControl(folderRights);
             secret.SetAccessControl(fileRights);
         }
-        Assert.Equal(["closed", "fb20-clean.fdb", "secret.fdb"], _folder.Contents);
+        Assert.Equal(["closed", "fb20-clean.fdb", "secret.fdb", "work"], _folder.Contents);
         Assert.Empty(closed.EnumerateFileSystemInfos());
     }
 

@@ -400,6 +400,8 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.56 A file of the program that is gone.** Windows took one of the same name from another Firebird on the computer, or
       ended the program, and the report blamed the database or the backup. The program knows its own files now, and names
       the one that is missing. A Firebird program that crashes no longer opens a window that waits for a click.
+- [x] **8.57 A folder for the result that cannot be written to, with temporary files elsewhere.** That was only found when
+      the result was ready. It is tried first now.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 
