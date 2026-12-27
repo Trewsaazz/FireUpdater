@@ -30,6 +30,11 @@ internal sealed class Fingerprint
     /// <summary>What people were allowed on system tables, without what every database allows. No restore keeps it.</summary>
     public SortedSet<string> SystemPermissions { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>How many letters each domain has to allow for the text that is there. A column without a domain has one of its own in RDB$FIELDS.</summary>
+    public Dictionary<string, int> NeededLengths() =>
+        Tables.Concat(Computed).Concat(Views).SelectMany(table => table.Longest.Select(column => (Domain: Objects.GetValueOrDefault($"RDB$RELATION_FIELDS {table.Name}{ObjectReader.Separator}{column.Key}")?.GetValueOrDefault("RDB$FIELD_SOURCE"), Letters: column.Value)))
+            .Where(column => column.Domain is not null).GroupBy(column => column.Domain!).ToDictionary(domain => domain.Key, domain => domain.Max(column => column.Letters));
+
     public bool IsBefore30 => EngineVersion.Contains("V2.", StringComparison.Ordinal);
 
     /// <summary>System table rows: "TABLE key" to column to value. Long values are hashed.</summary>
@@ -102,11 +107,20 @@ internal sealed class TableFingerprint
 
     /// <summary>
     /// Columns in ASCII that hold more than that. Firebird 2.5 and older store any byte there. Since 3.0 a CHAR with such a
-    /// letter cannot be read, a blob cannot be restored, and nothing like it can be stored again. See <see cref="Workers.AsciiRepair"/>.
+    /// letter cannot be read, a blob cannot be restored, and nothing like it can be stored again. See <see cref="Workers.ColumnRepair"/>.
     /// </summary>
     public Dictionary<string, long> AccentedAscii { get; set; } = [];
 
-    /// <summary>For the first three above: the primary keys of the first rows, by column.</summary>
+    /// <summary>
+    /// Columns in UNICODE_FSS that hold more letters than they are declared for. Every version before 4.0 only counted the
+    /// bytes, three for each letter. 4.0 refuses such a text, and cuts it off in a CHAR.
+    /// </summary>
+    public Dictionary<string, long> TooLongText { get; set; } = [];
+
+    /// <summary>The number of letters in the longest text of those columns.</summary>
+    public Dictionary<string, int> Longest { get; set; } = [];
+
+    /// <summary>The primary keys of the first rows with something wrong, by column.</summary>
     public Dictionary<string, List<string>> WrongRows { get; set; } = [];
 
     /// <summary>With a character set to repair text in tables: values that were wrong, and that were right already.</summary>
@@ -129,9 +143,10 @@ internal sealed class TableFingerprint
         Rows += other.Rows;
         Hash = RowSum.Add(Hash, other.Hash);
         foreach (var (column, hash) in other.ColumnHashes ?? []) ColumnHashes![column] = RowSum.Add(ColumnHashes[column], hash);
-        foreach (var (mine, others) in new[] { (ForbiddenNulls, other.ForbiddenNulls), (MalformedText, other.MalformedText), (BrokenAsianText, other.BrokenAsianText),
+        foreach (var (mine, others) in new[] { (ForbiddenNulls, other.ForbiddenNulls), (MalformedText, other.MalformedText), (BrokenAsianText, other.BrokenAsianText), (TooLongText, other.TooLongText),
             (UndeclaredText, other.UndeclaredText), (AccentedAscii, other.AccentedAscii), (RepairedText, other.RepairedText), (CorrectText, other.CorrectText), (SplitLetters, other.SplitLetters) })
             foreach (var (column, count) in others) mine[column] = mine.GetValueOrDefault(column) + count;
+        foreach (var (column, letters) in other.Longest) Longest[column] = Math.Max(letters, Longest.GetValueOrDefault(column));
         foreach (var (column, rows) in other.WrongRows) WrongRows[column] = [.. WrongRows.GetValueOrDefault(column, []).Concat(rows).Take(MostWrongRows)];
         Samples = [.. Samples.Concat(other.Samples).GroupBy(sample => sample.Where).SelectMany(column => column.Take(MostSamples))];
     }

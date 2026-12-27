@@ -166,4 +166,61 @@ public sealed class CharsetTests : IDisposable
         Assert.Equal(collations.Count, result.Tables);
         Assert.Empty(result.Problems);
     }
+
+    /// <summary>Before 4.0 only the bytes counted in UNICODE_FSS, three for each letter. A plain restore fails, or cuts a CHAR off.</summary>
+    [Theory]
+    [InlineData("2.5", "3.0"), InlineData("2.5", "4.0"), InlineData("2.5", "5.0"), InlineData("3.0", "5.0")]
+    public async Task Text_longer_than_its_column_arrives_whole(string engine, string target)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, """
+            create domain word as varchar(10) character set unicode_fss default 'x' not null check (value <> 'no');
+            create table t (id integer not null primary key, v varchar(10) character set unicode_fss not null constraint uq_v unique, c char(10) character set unicode_fss, d word, right_ varchar(10) character set unicode_fss, twice computed by (d || v));
+            create table child (id integer not null primary key, v varchar(10) character set unicode_fss constraint fk_v references t (v) on update cascade);
+            create view w (v, louder) as select v, upper(v) from t;
+            create index ix_c on t (c);
+            insert into t (id, v, c, d, right_) values (1, _unicode_fss 'thirty letters, all of them ok', _unicode_fss 'twenty-eight letters, not 10', _unicode_fss 'eleven ñ ab', _unicode_fss 'ñññññ€€€€€');
+            insert into t (id, v, c, d) values (2, _unicode_fss 'short', _unicode_fss 'short', _unicode_fss 'short');
+            insert into child values (1, _unicode_fss 'thirty letters, all of them ok');
+            """, create: "default character set win1252");
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        if (engine == "3.0")
+        {
+            var problem = Assert.Single(result.Problems);
+            Assert.Equal((ProblemKind.Blocks, true), (problem.Kind, problem.Advice.Contains("T.C 28, T.D 11, T.V 30")));
+            // What it says helps.
+            await _folder.Sql(engine, source, """
+                alter table child drop constraint fk_v; alter table t drop constraint uq_v; commit;
+                alter table t alter v type varchar(30) character set unicode_fss; alter table t alter c type char(28) character set unicode_fss;
+                alter table child alter v type varchar(30) character set unicode_fss; alter domain word type varchar(11) character set unicode_fss;
+                """);
+            result = await _folder.Upgrade(_folder.Options(source, target));
+            Assert.True(result.Verified, UpgradeTests.Describe(result));
+            return;
+        }
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.DoesNotContain(result.Differences, difference => difference.Severity == Severity.Warning);
+        Assert.Equal(target != "3.0", result.Problems.Any(problem => problem.Kind == ProblemKind.Automatic && problem.Items.Contains("T.C: ID = 1") && !problem.Items.Contains("T.RIGHT_: ID = 1")));
+        string[] queries = ["select v || '/' || d || '/' || right_ from t where id = 1", "select char_length(trim(c)) from t where id = 1", "select twice from t where id = 1", "select v || louder from w where v starting with 'thirty'", "select v from child", "select d from t where id = 2"];
+        Assert.Equal(await _folder.Values(engine, source, queries), await _folder.Values(target, result.Output!.Path, queries));
+        // Keys, their indexes and rules are there again.
+        await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql(target, result.Output.Path, "insert into child values (2, 'nobody');"));
+        await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql(target, result.Output.Path, "insert into t (id, v, d) values (3, 'short', 'x');"));
+        await Assert.ThrowsAnyAsync<Exception>(() => _folder.Sql(target, result.Output.Path, "insert into t (id, v, d) values (3, 'new', 'no');"));
+        Assert.Equal("0", await _folder.Value(target, result.Output.Path, "select count(*) from rdb$indices where rdb$index_inactive = 1"));
+    }
+
+    [Fact]
+    public async Task Text_too_long_for_any_column_in_UNICODE_FSS_is_said_beforehand()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, "create table t (id integer not null primary key, v varchar(10000) character set unicode_fss); insert into t values (1, rpad(_none '', 20000, _none 'a'));", create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.Null(result.Output);
+        Assert.Contains(result.Problems, problem => problem.Kind == ProblemKind.Blocks && problem.Items.Contains("T.V: ID = 1") && problem.Advice.Contains("T.V 20,000") && problem.Advice.Contains("BLOB SUB_TYPE TEXT"));
+    }
 }

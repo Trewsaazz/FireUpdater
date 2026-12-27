@@ -134,6 +134,9 @@ The report lists what applies to your database. These come up most:
 - **Columns in ASCII with accented letters.** Old versions stored such letters there, and Firebird 3.0 and later refuse
   them. If your database has any, its ASCII columns get no character set (`NONE`) in the new one: every byte stays, and
   programs read and write as before. Procedures with a variable in ASCII have to be changed by hand.
+- **Text longer than its column.** Before 4.0, a column in `UNICODE_FSS` took up to three times as many letters as it was
+  declared for. Newer versions refuse such a text. Coming from 2.5 or older, these columns become as long as their longest
+  text. Coming from 3.0, or from a server, the check tells you which columns to make longer first.
 - **Times with a time zone.** Every moment stays the same. Firebird 5.0 knows newer clock rules than 4.0, so a future time in
   a country that changed its rules can show as another hour there.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.

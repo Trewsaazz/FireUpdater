@@ -157,10 +157,18 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     private static List<string> WithSplitLetters(Fingerprint source) =>
         source.Tables.Where(table => table.SplitLetters.Count > 0).Select(table => string.Join(WorkerRequest.Separator, [table.Name, .. table.SplitLetters.Keys])).ToList();
 
-    /// <summary>Lets the new Firebird take accented letters in columns that are in ASCII.</summary>
-    public async Task FreeAscii(Fingerprint source, CancellationToken cancel)
+    /// <summary>Lets the new Firebird take what the old one let into columns: accented letters in ASCII, and more letters than declared.</summary>
+    public async Task AdaptColumns(Fingerprint source, CancellationToken cancel)
     {
-        if (CanRepair && source.Tables.Any(table => table.AccentedAscii.Count > 0)) await Repair(WorkerTask.RepairAscii, [], cancel);
+        if (!CanRepair) return;
+        List<string> lines = [];
+        // All in ASCII, because views and foreign keys bring them together.
+        if (source.Tables.Any(table => table.AccentedAscii.Count > 0))
+            lines.AddRange(source.Objects.Where(row => row.Key.StartsWith("RDB$RELATION_FIELDS ", StringComparison.Ordinal)).Select(row => row.Value["RDB$FIELD_SOURCE"]).Distinct()
+                .Where(domain => source.Objects.GetValueOrDefault($"RDB$FIELDS {domain}")?.GetValueOrDefault("RDB$CHARACTER_SET_ID") == "2").Select(domain => $"{domain}{WorkerRequest.Separator}rdb$character_set_id = 0"));
+        if (options.Target.IsAtLeast(Engine.V40))
+            lines.AddRange(source.NeededLengths().Select(domain => $"{domain.Key}{WorkerRequest.Separator}rdb$character_length = {domain.Value}, rdb$field_length = {domain.Value * 3}"));
+        if (lines.Count > 0) await Repair(WorkerTask.RepairColumns, lines, cancel);
     }
 
     private async Task Repair(WorkerTask task, List<string> lines, CancellationToken cancel)

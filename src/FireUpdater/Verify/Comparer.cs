@@ -77,6 +77,8 @@ internal static class Comparer
     private static void CompareObjects(Fingerprint source, Fingerprint target, IReadOnlyCollection<string> replacedFunctions, Action<Severity, string, string> add)
     {
         var freed = 0;
+        var needed = source.NeededLengths();
+        var widened = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in replacedFunctions) add(Severity.Note, $"Function {name}", "was in an old external library and has been replaced");
 
         foreach (var (key, before) in source.Objects)
@@ -105,11 +107,13 @@ internal static class Comparer
                 else if (old != now && column == "RDB$SPECIFIC_ATTRIBUTES" && WithoutVersions(old) == WithoutVersions(now))
                     add(Severity.Note, what, "sorts by the Unicode version of the new Firebird, which can order rare characters differently");
                 else if (old != now && column == "RDB$CHARACTER_SET_ID" && old == "2" && now is "" or "0" && source.Tables.Any(table => table.AccentedAscii.Count > 0)) freed++;
+                else if (old != now && table == "RDB$FIELDS" && needed.TryGetValue(name, out var letters) && now == (column switch { "RDB$CHARACTER_LENGTH" => $"{letters}", "RDB$FIELD_LENGTH" => $"{letters * 3}", _ => null })) widened.Add(name);
                 else if (old != now) add(Severity.Error, what, $"{column[4..].ToLowerInvariant().Replace('_', ' ')} was {Show(old)}, is {Show(now)}");
             }
         }
 
 
+        if (widened.Count > 0) add(Severity.Note, Words.Count(widened.Count, "column or domain", "columns and domains"), "are as long as the longest text in them now, which was longer than declared");
         if (freed > 0) add(Severity.Note, Words.Count(freed, "column or domain in ASCII", "columns and domains in ASCII"), "have no character set now, because there are accented letters in them");
         var newPermissions = 0;
         foreach (var key in target.Objects.Keys.Where(key => !source.Objects.ContainsKey(key)))

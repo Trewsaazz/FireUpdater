@@ -104,6 +104,21 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
             Add(options.Target.IsAtLeast(Engine.V40) ? ProblemKind.Blocks : ProblemKind.Attention, "Some text is not valid in the character set of its column", asian,
                 "Firebird 4.0 and later refuse these rows. Correct them in the original, then run this again.");
 
+        var tooLong = source.Tables.SelectMany(table => table.TooLongText.SelectMany(column => WithName(table, column))).ToList();
+        if (tooLong.Count > 0 && options.Target.IsAtLeast(Engine.V40))
+        {
+            var lengths = string.Join(", ", source.Tables.SelectMany(table => table.Longest.Select(column => $"{table.Name}.{column.Key} {column.Value:N0}")));
+            // A column has at most 32,765 bytes, and UNICODE_FSS reserves three for each letter.
+            var isPossible = source.NeededLengths().Values.All(letters => letters <= 32765 / 3);
+            Add(session.CanRepair && isPossible ? ProblemKind.Automatic : ProblemKind.Blocks, "Some text is longer than its column is declared", tooLong,
+                "Before 4.0, Firebird took up to three times as many letters in UNICODE_FSS. Now it refuses such a text, or cuts it off. " + (!isPossible
+                    ? $"A column in UNICODE_FSS can have at most 10,921 letters, and these need more: {lengths}. Turn them into a BLOB SUB_TYPE TEXT in the original, or shorten the text, then run this again."
+                    : session.CanRepair
+                    ? $"In the new database these columns are as long as their longest text: {lengths} letters. A CHAR is filled up with blanks to its new length."
+                    : $"Make these columns longer in the original, or shorten the text, then run this again. They need this many letters: {lengths}. For example: ALTER TABLE T ALTER C TYPE VARCHAR(50) CHARACTER SET UNICODE_FSS. "
+                        + "A key on such a column has to be dropped first, and made again."));
+        }
+
         var accented = source.Tables.SelectMany(table => table.AccentedAscii.Select(column => $"{table.Name}.{column.Key}: {Words.Count(column.Value, "row")}")).ToList();
         if (accented.Count > 0)
             Add(session.CanRepair ? ProblemKind.Automatic : source.IsBefore30 ? ProblemKind.Blocks : ProblemKind.Attention, $"{Words.Count(accented.Count, "column in ASCII holds", "columns in ASCII hold")} accented letters", accented,

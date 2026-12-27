@@ -51,7 +51,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     }
 
     /// <param name="Raw">The name's stored bytes as Latin-1 characters, which is how it goes back into SQL.</param>
-    private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray, bool IsChar, string? DateType, string Select);
+    private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray, bool IsChar, bool IsBlob, string? DateType, string Select, int Letters);
 
     private sealed record Table(string Raw, string Name, List<Field> Fields, List<string> PrimaryKey)
     {
@@ -92,7 +92,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 case when coalesce(rf.rdb$null_flag, 0) = 1 or coalesce(f.rdb$null_flag, 0) = 1 then 1 else 0 end,
                 coalesce(f.rdb$character_set_id, 0), f.rdb$field_type, coalesce(f.rdb$field_sub_type, 0), coalesce(f.rdb$dimensions, 0),
                 case when r.rdb$external_file is null then 0 else 1 end,
-                {(hasTypes ? "coalesce(r.rdb$relation_type, 0)" : "0")}, r.rdb$external_file, f.rdb$field_length
+                {(hasTypes ? "coalesce(r.rdb$relation_type, 0)" : "0")}, r.rdb$external_file, f.rdb$field_length, coalesce(f.rdb$character_length, 0)
             from rdb$relations r
             join rdb$relation_fields rf on rf.rdb$relation_name = r.rdb$relation_name
             join rdb$fields f on f.rdb$field_name = rf.rdb$field_source
@@ -111,9 +111,11 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             if (rows.Number(9) is 4 or 5) continue; // a global temporary table never has rows for a new connection
             if (!tables.TryGetValue(raw, out var table)) tables[raw] = table = new Table(raw, Display(raw), [], []);
             var isText = rows.Number(5) is 14 or 37 || (rows.Number(5) == 261 && rows.Number(6) == 1);
-            table.Fields.Add(new Field(rows.RawName(1), Display(rows.RawName(1)), rows.Number(2) == 1, rows.Number(3) == 1, (int)rows.Number(4), isText, rows.Number(7) > 0, rows.Number(5) == 14,
+            table.Fields.Add(new Field(rows.RawName(1), Display(rows.RawName(1)), rows.Number(2) == 1, rows.Number(3) == 1, (int)rows.Number(4), isText, rows.Number(7) > 0, rows.Number(5) == 14, rows.Number(5) == 261,
                 rows.Number(5) switch { 12 => "date", 35 => "timestamp", _ => null },
-                rows.Number(7) > 0 ? Sql.Quote(rows.RawName(1)) : Sql.Raw(rows.RawName(1), (int)rows.Number(4), (int)rows.Number(5), (int)rows.Number(11))));
+                rows.Number(7) > 0 ? Sql.Quote(rows.RawName(1)) : Sql.Raw(rows.RawName(1), (int)rows.Number(4), (int)rows.Number(5), (int)rows.Number(11)),
+                // Not every old version filled in the number of letters.
+                (int)(rows.Number(12) > 0 ? rows.Number(12) : rows.Number(11) / 3)));
         }
         using var keys = database.Query("""
             select c.rdb$relation_name, s.rdb$field_name from rdb$relation_constraints c join rdb$index_segments s on s.rdb$index_name = c.rdb$index_name
@@ -426,7 +428,21 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             }
             else if (!TextRepair.IsValidAsian(field.Charset, bytes)) CountRow(result, result.BrokenAsianText, field.Name);
             else if (field.Charset is 0 or PlainAscii && !Ascii.IsValid(bytes)) Count(field.Charset == 0 ? result.UndeclaredText : result.AccentedAscii, field.Name);
+            if (field.Charset == UnicodeFss && bytes.Length > field.Letters && !field.IsBlob && Letters(bytes) is var letters && letters > field.Letters)
+            {
+                CountRow(result, result.TooLongText, field.Name);
+                result.Longest[field.Name] = Math.Max(letters, result.Longest.GetValueOrDefault(field.Name));
+            }
             return bytes;
+        }
+
+        /// <summary>As Firebird counts them in UTF-8 and UNICODE_FSS: every byte that begins one.</summary>
+        private static int Letters(ReadOnlySpan<byte> text)
+        {
+            var count = 0;
+            foreach (var value in text)
+                if ((value & 0xC0) != 0x80) count++;
+            return count;
         }
 
         /// <summary>Counts a row that the new Firebird may refuse, and names the first ones.</summary>

@@ -76,8 +76,10 @@ still lets system tables be written.
   belongs to a constraint, a generator's name or a permission, so those are taken off and put back.
 - `TableTextRepair` corrects rows. Triggers are switched off meanwhile. The indexes of those tables too, because the
   engine works out keys for the old text and fails; the new Firebird builds them.
-- `AsciiRepair` takes the character set off columns in ASCII when some hold accented letters, which 2.5 accepts and 3.0
-  refuses. Only the system tables change. Keys are taken off meanwhile, and `Comparer` expects this one difference.
+- `ColumnRepair` changes how columns are declared, not their rows, where the old version let in what the new one refuses:
+  columns in ASCII lose their character set when some hold accented letters, and columns in UNICODE_FSS become as long as
+  their longest text, because before 4.0 only the bytes counted. Keys are taken off meanwhile. `Comparer` expects exactly
+  these differences and notes them.
 - `SplitLetters` deals with letters beyond the first 65,536, such as emoji. When Firebird converts text to UNICODE_FSS it
   stores them as two halves, and then no `gbak` restores them. They are made whole in the working copy, of every version,
   and the new Firebird stores them once more after the restore, which splits them again. The bytes end up the same.
