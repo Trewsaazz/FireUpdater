@@ -840,4 +840,30 @@ public sealed class ProblemTests : IDisposable
             System.Text.Encoding.Latin1.GetBytes(latin1).CopyTo(bytes, at);
         File.WriteAllBytes(file, bytes);
     }
+
+    /// <summary>What 2.5 took and a later version refuses. gbak brings the compiled code, so it all runs, until someone edits it.</summary>
+    [Fact]
+    public async Task Code_in_a_syntax_that_the_new_version_dropped_is_named()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer not null primary key, n integer);
+            create view tomorrow (o) as select date 'TOMORROW' from rdb$database;
+            create view fine (a, b) as select 0xFF, cast('TODAY' as date) - current_date from rdb$database;
+            set term ^;
+            create procedure moment returns (o timestamp) as begin o = timestamp 'NOW'; suspend; end^
+            create procedure word returns (o integer) as declare offset integer; begin offset = 1; o = offset; suspend; end^
+            create procedure good returns (o integer) as begin for select n from t where n ~= 1 and n !< 1 plan (t natural) into o do suspend; end^
+            set term ;^
+            """, create: "");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var problem = Assert.Single(result.Problems, problem => problem.Title == "3 pieces of code will run, but cannot be edited until corrected");
+        Assert.Equal(["procedure MOMENT", "procedure WORD", "view TOMORROW"], problem.Items.Select(item => item[..item.IndexOf(':')]).Order(StringComparer.Ordinal));
+        Assert.Contains("CURRENT_TIMESTAMP", problem.Advice);
+        Assert.Contains("double quotes", problem.Advice);
+        Assert.Equal("1", await _folder.Value("5.0", result.Output!.Path, "select o from word"));
+    }
 }

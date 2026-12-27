@@ -42,6 +42,8 @@ internal sealed class RandomDatabase
     /// <summary>For isql: all that can be compared as text. The numbers of blobs differ from file to file.</summary>
     public string Dump => "set list on;\n" + string.Concat(_tables.Select(table =>
         $"select {string.Join(", ", table.Columns.Where(column => !column.Type.StartsWith("blob", StringComparison.Ordinal) && !column.Type.Contains('[')).Select(column => column.Text is "OCTETS" or "NONE" ? $"octet_length({column.Name}) as l"
+            // 2.x cannot print a text that is longer than its column. trim, because a longer CHAR has more blanks.
+            : column.Text == "UNICODE_FSS" && !Has("3.0") ? $"octet_length(trim({column.Name})) as n, substring(trim({column.Name}) from 1 for {column.Length}) as t"
             // Each version prints the 16th digit in its own way.
             : column.Type == "double precision" ? $"case when {column.Name} between -1000 and 1000 then cast({column.Name} as numeric(18,14)) end as d" : column.Name))} from {table.Name} order by id;\n"));
 
@@ -144,7 +146,9 @@ internal sealed class RandomDatabase
             default:
             {
                 var (charset, length) = (Pick(Charsets), Pick(1, 5, 30, 30, 60, 400));
-                return ($"{Pick("varchar", "varchar", "char")}({length}) character set {charset}", charset, length, () => Text(charset, length));
+                // Before 4.0 this one only counted the bytes, and 3.0 has to be corrected by hand.
+                var most = charset == "UNICODE_FSS" && !Has("3.0") && Chance(40) ? length * 3 : 0;
+                return ($"{Pick("varchar", "varchar", "char")}({length}) character set {charset}", charset, length, () => most > 0 && Chance(50) ? $"'{new string('w', _random.Next(1, most + 1))}'" : Text(charset, length));
             }
         }
     }

@@ -88,7 +88,8 @@ from 2.0 are refused, as they should be.
 - [x] Rows that break a CHECK of a table or a domain, in dialect 1 and 3 (10.6)
 - [x] Unique indexes that ignore case or accents, where the new Firebird finds duplicates that the old one did not
 - [ ] Text that is valid UTF-8 by chance and was typed in another character set
-- [ ] Malformed text in arrays. In defaults, exception messages and the source of views it was tried by hand with 2.0
+- [ ] Malformed text in arrays: tried by hand from 2.5, also accented text in ASCII and text that is too long, and every
+      byte is the same. In defaults, exception messages and the source of views it was tried by hand with 2.0
 - [x] Letters of four bytes in every kind of Unicode column, from 2.5, 3.0 and 4.0, and in names
 - [ ] Combined letters, and text from right to left
 - [x] A repair of 20,000 values, while they are read (8.16)
@@ -128,7 +129,8 @@ from 2.0 are refused, as they should be.
       texts of a procedure, a view and a default
 - [ ] Every word that became reserved since 2.0, as each kind of name. The 52, 22 and 3 since 2.5, 3.0 and 4.0 were tried by
       hand as table, column, parameter, sequence, exception, role, index and in all code
-- [ ] Each syntax that a later version refuses, from the release notes of 2.1 to 5.0
+- [x] Syntax that a later version refuses: whatever it is, the new version compiles all code in a trial and names it. About
+      50 old constructs were tried by hand, of which 4.0 and 5.0 refuse three, and those are in a test
 - [x] Every view gives the same rows before and after; slow ones and ones that run code (10.7)
 - [ ] The same for every procedure that returns rows
 - [ ] The functions of FreeAdhocUDF and rFunc (10.3)

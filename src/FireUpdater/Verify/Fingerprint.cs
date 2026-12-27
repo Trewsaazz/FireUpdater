@@ -36,6 +36,27 @@ internal sealed class Fingerprint
             .Where(column => column.Domain is not null).GroupBy(column => column.Domain!, column => column.Letters)
             .ToDictionary(domain => domain.Key, domain => (domain.Max(), domain.Max() * (Objects.GetValueOrDefault($"RDB$FIELDS {domain.Key}")?.GetValueOrDefault("RDB$CHARACTER_SET_ID") == "4" ? 4 : 3)));
 
+    /// <summary>The bytes of the longest index key that a column which has to be longer is in.</summary>
+    public int LongestWidenedKey()
+    {
+        var needed = NeededLengths();
+        var segments = Objects.Keys.Where(key => key.StartsWith("RDB$INDEX_SEGMENTS ", StringComparison.Ordinal)).Select(key => key["RDB$INDEX_SEGMENTS ".Length..].Split(ObjectReader.Separator)).ToLookup(key => key[0], key => key[1]);
+        var longest = 0;
+        foreach (var (key, index) in Objects.Where(row => row.Key.StartsWith("RDB$INDICES ", StringComparison.Ordinal)))
+        {
+            var columns = segments[key["RDB$INDICES ".Length..]].ToList();
+            var table = $"RDB$RELATION_FIELDS {index["RDB$RELATION_NAME"]}{ObjectReader.Separator}";
+            // An index on an expression has no columns, and may use any of its table.
+            if (columns.Count == 0) columns = Objects.Keys.Where(row => row.StartsWith(table, StringComparison.Ordinal)).Select(row => row[table.Length..]).Where(column => needed.ContainsKey(Objects[table + column]["RDB$FIELD_SOURCE"])).ToList();
+            var domains = columns.Select(column => Objects[table + column]["RDB$FIELD_SOURCE"]).ToList();
+            if (!domains.Any(needed.ContainsKey)) continue;
+            var length = domains.Sum(domain => needed.TryGetValue(domain, out var widened) ? widened.Bytes : int.Parse(Objects[$"RDB$FIELDS {domain}"]["RDB$FIELD_LENGTH"]));
+            // Measured: Firebird keeps a few bytes for itself, and in a key of several columns every fifth.
+            longest = Math.Max(longest, 16 + (domains.Count == 1 ? length : length * 5 / 4 + 5 * domains.Count));
+        }
+        return longest;
+    }
+
     /// <summary>3.0 still counts the bytes, so there only text that was corrected can need more than its column has.</summary>
     public bool HasTooLongText(Engine target) =>
         Tables.Any(table => table.TooLongText.Count > 0 && (target.IsAtLeast(Engine.V40) || table.TooLongText.Keys.Any(table.RepairedText.ContainsKey)));

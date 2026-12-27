@@ -258,4 +258,18 @@ public sealed class CharsetTests : IDisposable
         Assert.Equal([full, wide, "señor", full], await _folder.Values(target, result.Output!.Path, ["select v from t order by id", "select v from child"]));
         Assert.Equal([full, wide, "señor"], await _folder.Values(target, result.Output.Path, ["select trim(c) from t order by id"]));
     }
+
+    /// <summary>A key takes up to a quarter of a page.</summary>
+    [Theory]
+    [InlineData(4096, 300, "create index ix on t (v);", 16384), InlineData(8192, 500, "create index ix on t (n, v);", 32768), InlineData(8192, 600, "create index ix on t computed by (upper(v));", 32768), InlineData(8192, 600, "", 8192)]
+    public async Task A_longer_column_gets_pages_that_its_index_fits_in(int page, int letters, string index, int expected)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, $"create table t (id integer not null primary key, n integer, v varchar({letters}) character set unicode_fss); {index} commit; insert into t values (1, 5, rpad('', {letters * 3 - 5}, 'a'));", create: $"page_size {page}");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(expected, HeaderPage.Read(result.Output!.Path).PageSize);
+    }
 }

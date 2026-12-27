@@ -261,7 +261,8 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         if (errors.Count > 0)
             Add(ProblemKind.Attention, $"{Words.Count(errors.Count, "piece of code", "pieces of code")} will run, but cannot be edited until corrected",
                 errors.Select(error => $"{error.Item}: {error.Message.ReplaceLineEndings(" ")}").ToList(),
-                $"{options.Target} no longer accepts how they are written, often because a name became a reserved word. Put the name in double quotes, or change it, the next time you edit them.");
+                $"{options.Target} no longer accepts how they are written, often because a name became a reserved word. Put the name in double quotes, or change it, the next time you edit them."
+                + (errors.Any(error => error.Message.Contains("conversion error from string", StringComparison.Ordinal)) ? " DATE 'TODAY' and TIMESTAMP 'NOW' are now CURRENT_DATE and CURRENT_TIMESTAMP." : ""));
 
         if (compiled.TimeText.Count > 0 && options.Target.IsAtLeast(Engine.V40) && !session.SourceEngine.IsAtLeast(Engine.V40))
             Add(ProblemKind.Attention, $"{Words.Count(compiled.TimeText.Count, "piece of code makes", "pieces of code make")} text out of the current time", compiled.TimeText,

@@ -259,6 +259,16 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
     }
 
 
+    /// <summary>At least 8 KB, and more when a column that is made longer needs it for its index: a key takes up to a quarter of a page.</summary>
+    private int PageSize(Fingerprint source)
+    {
+        var page = Math.Max(SourcePageSize, 8192);
+        if (!CanRepair || !source.HasTooLongText(options.Target)) return page;
+        var longest = source.LongestWidenedKey();
+        while (page < (options.Target.IsAtLeast(Engine.V40) ? 32768 : 16384) && page / 4 < longest) page *= 2;
+        return page;
+    }
+
     public sealed record ConvertResult(bool Created, bool HasInactiveIndexes, List<string> Messages);
 
     /// <summary>Creates the database in the new version: the old version's gbak writes a backup, and the new one's restores it at the same time.</summary>
@@ -275,7 +285,8 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         // write where the source has its own.
         List<string> restore = ["-c", "-v", "-k", "-mode", "read_write"];
         // Small pages limit how long an index key can be, and 8 KB is the default since Firebird 3.0.
-        if (structureOnly || SourcePageSize < 8192) restore.AddRange(["-p", "8192"]);
+        var pageSize = structureOnly ? 8192 : PageSize(source);
+        if (structureOnly || SourcePageSize != pageSize) restore.AddRange(["-p", $"{pageSize}"]);
         if (structureOnly) restore.Add("-m");
         if (options.NameCharset is not null && !CanRepair) restore.AddRange(["-fix_fss_metadata", options.NameCharset]);
         if (options.DataCharset is not null && !CanRepair) restore.AddRange(["-fix_fss_data", options.DataCharset]);
