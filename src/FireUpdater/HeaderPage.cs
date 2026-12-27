@@ -149,6 +149,10 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         {
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
         }
+        catch (UnauthorizedAccessException)
+        {
+            throw new UserException($"There is no permission to read {path}.", "Start the terminal as administrator, or copy the file to a folder of your own.");
+        }
         catch (IOException error) when ((error.HResult & 0xFFFF) is 32 or 33)
         {
             throw new UserException($"{path} is in use, probably by a Firebird server. A copy made now could be damaged.",

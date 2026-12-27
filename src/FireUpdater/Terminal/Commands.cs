@@ -53,7 +53,7 @@ internal class SourceSettings : CommandSettings
 
 internal sealed class UpgradeSettings : SourceSettings
 {
-    [CommandOption("--out <TARGET>"), Description("The new file, or SERVER:PATH to create it on a server. By default next to the source")]
+    [CommandOption("--out <TARGET>"), Description("The new file, a folder for it, or SERVER:PATH to create it on a server. By default next to the source")]
     public string? Out { get; init; }
 
     [CommandOption("--to-user <NAME>"), Description("The login for a result on a server. The password comes from FIREUPDATER_TO_PASSWORD, or is asked")]
@@ -97,6 +97,7 @@ internal sealed class UpgradeCommand : AsyncCommand<UpgradeSettings>
             if (settings.Out is not null)
             {
                 var output = Location.Parse(settings.Out);
+                if (!output.IsServer && Directory.Exists(output.Path)) output = output with { Path = Path.Combine(output.Path, Path.GetFileName(Upgrader.DefaultOutput(options).Path)) };
                 options = options with { Output = output };
                 if (output.IsServer)
                 {
@@ -230,7 +231,7 @@ internal sealed class SupportCommand : AsyncCommand<SupportSettings>
     public override async Task<int> ExecuteAsync(CommandContext context, SupportSettings settings, CancellationToken cancel)
     {
         var output = Path.GetFullPath(settings.Out);
-        if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
+        if (Path.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
         if (Directory.Exists(settings.Source)) throw new UserException("A support file is about one database.", "Give the file that makes the trouble.");
         var view = new ConsoleView(AnsiConsole.Console);
         try { await File.WriteAllTextAsync(output, await new SupportFile(view).Write(settings.ToOptions(), cancel), cancel); }
@@ -275,7 +276,7 @@ internal static class Runner
 
     public static async Task<int> WriteUsers(Location source, string user, bool keepPasswords, string output, IProgressView view, CancellationToken cancel)
     {
-        if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
+        if (Path.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
         if (source.IsServer && keepPasswords) throw new UserException("A running server does not give out its passwords.", "Copy its security database (security2.fdb, security3.fdb or security4.fdb) and give that file.");
         var accounts = await UserScript.Read(source, user, source.IsServer ? Passwords.Get("FIREUPDATER_PASSWORD", user, source.Host!) : null, view, cancel);
         await File.WriteAllTextAsync(output, UserScript.Write(accounts, keepPasswords), cancel);

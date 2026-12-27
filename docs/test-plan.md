@@ -199,8 +199,9 @@ be found.
 - [x] Names with accents, spaces, quotes and `&`; an existing result is never replaced; pages of 1 to 16 KB
 - [x] Names in other scripts, also for the folder and the result; paths of 230 and 300 characters (8.12); a network
       folder (8.11); `\\?\` paths
-- [ ] Mapped drives. Names with emoji were tried by hand
-- [ ] The source on a read-only disk or without permission, and a result where writing is not allowed
+- [ ] Mapped drives and names with emoji. Both were tried by hand
+- [ ] The source without permission, and a result where writing is not allowed. Both were tried by hand
+- [ ] The source on a read-only disk
 - [x] `--work` on another disk (8.8)
 - [ ] `--work` on a disk mounted as a folder, and with a disk quota
 - [ ] OneDrive files that are not downloaded, and encrypted folders. Links, compressed files and a read-only source were

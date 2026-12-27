@@ -35,6 +35,26 @@ public sealed class FolderTests : IDisposable
     }
 
     [Fact]
+    public async Task Databases_that_differ_only_in_their_extension_each_get_a_result()
+    {
+        // The first was upgraded before the others came.
+        _folder.Fixture("fb20-clean", "sales.gdb");
+        Assert.Equal(ExitCodes.Done, await Run(_ => null, (_, _) => true));
+        Assert.Equal(["sales.fb50.fdb"], Results);
+        _folder.Fixture("fb21-clean", "sales.fdb");
+        _folder.Fixture("fb20-udf", "sales.ib");
+
+        Assert.Equal(ExitCodes.Done, await Run(_ => null, (_, _) => true));
+
+        Assert.Equal(["sales.fb50.fdb", "sales.fdb.fb50.fdb", "sales.ib.fb50.fdb"], Results);
+        // All are done now, and no result is taken for another database.
+        var before = _folder.Contents.ToList();
+        Assert.Equal(ExitCodes.Done, await Run(_ => null, (_, _) => true));
+        Assert.Equal(before, _folder.Contents);
+        Assert.Equal(["sales.fdb", "sales.gdb", "sales.ib"], FolderRun.Find(_folder.Path, ".fb40").Select(Path.GetFileName));
+    }
+
+    [Fact]
     public async Task Saying_no_creates_nothing()
     {
         _folder.Fixture("fb20-clean", "b.fdb");

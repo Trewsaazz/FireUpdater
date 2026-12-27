@@ -36,6 +36,21 @@ internal static class Report
         return free;
     }
 
+    /// <summary>False when the reports next to a result say that it was made from another database, such as sales.gdb beside sales.fdb.</summary>
+    public static bool IsFrom(string result, string source)
+    {
+        try
+        {
+            var made = Directory.EnumerateFiles(Path.GetDirectoryName(result)!, Path.GetFileNameWithoutExtension(result) + "*.report.json").Select(report =>
+            {
+                using var content = JsonDocument.Parse(File.ReadAllText(report));
+                return Path.GetFileName(content.RootElement.GetProperty("source").GetString()); // the folder may have been moved
+            }).ToList();
+            return made.Count == 0 || made.Contains(Path.GetFileName(source), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { return true; }
+    }
+
     /// <summary>The same for programs.</summary>
     public static object Content(UpgradeResult result) => new
     {

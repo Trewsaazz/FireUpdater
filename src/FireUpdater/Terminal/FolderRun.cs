@@ -17,7 +17,7 @@ internal static partial class FolderRun
             .Where(file => Extensions.Contains(Path.GetExtension(file).ToLowerInvariant()) || HeaderPage.IsDatabase(file))
             .Where(file => !file.EndsWith(".not-identical.fdb", StringComparison.OrdinalIgnoreCase) && !Leftover().IsMatch(Path.GetRelativePath(folder, file)))
             .Order(StringComparer.OrdinalIgnoreCase).ToList();
-        var names = files.Select(file => Path.ChangeExtension(file, null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = files.Select(file => Path.ChangeExtension(file, null)).Concat(files).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // A result for another version counts as one when what it was made from is there. Otherwise it is a database.
         return files.Where(file => Path.ChangeExtension(file, null) is var name && !name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && !(Result().IsMatch(name) && names.Contains(name[..^5]))).ToList();
     }
@@ -48,6 +48,11 @@ internal static partial class FolderRun
                 var result = Path.Combine(output is null ? item.Root : Path.GetFullPath(output), Path.GetDirectoryName(name)!, Path.GetFileNameWithoutExtension(item.File) + suffix + ".fdb");
                 return new FolderItem(name, options with { Source = new Location(null, item.File), Output = checkOnly ? null : new Location(null, result) });
             }).ToList();
+        // sales.fdb and sales.gdb would get the same result, and the second would pass for done.
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items.Where(_ => !checkOnly).OrderBy(item => !item.Name.EndsWith(".fdb", StringComparison.OrdinalIgnoreCase)))
+            if (item.Options.Output!.Path is var usual && (File.Exists(usual) && !Report.IsFrom(usual, item.Options.Source.Path) || !taken.Add(usual)))
+                item.Options = item.Options with { Output = new Location(null, Path.Combine(Path.GetDirectoryName(usual)!, item.Options.Source.DisplayName + suffix + ".fdb")) };
         if (items.Count == 0) throw new UserException($"There are no databases in {string.Join(", ", sources)}.", "FireUpdater looks at the content of every file. Backups are upgraded one by one.");
 
         // A result gets its name only after it was verified, so a file with that name is finished.

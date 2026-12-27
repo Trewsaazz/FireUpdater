@@ -38,9 +38,9 @@ internal sealed record Engine(string Version)
 
     public static Engine ForTarget(string version)
     {
-        if (Array.Find(Targets, engine => engine.Version == version || engine.Version == version + ".0" || engine.Release == version) is { } target) return target;
+        if (Array.Find(Targets, engine => engine.Version == version || engine.Version == version + ".0") is { } target) return target;
         if (Array.Find(Targets, engine => version.StartsWith(engine.Version + ".", StringComparison.Ordinal)) is { } other)
-            throw new UserException($"FireUpdater brings Firebird {other.Release}, not {version}.", $"Use --to {other.Version}. The database is the same for every {other.Version}.x server.");
+            return other.Release == version ? other : throw new UserException($"FireUpdater brings Firebird {other.Release}, not {version}.", $"Use --to {other.Version}. The database is the same for every {other.Version}.x server.");
         throw new UserException($"\"{version}\" is not a version FireUpdater can upgrade to.", "Choose 3.0, 4.0 or 5.0.");
     }
 

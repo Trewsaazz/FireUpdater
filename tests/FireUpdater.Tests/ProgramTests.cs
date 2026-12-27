@@ -82,6 +82,25 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact]
+    public async Task The_result_may_be_put_in_a_folder()
+    {
+        _folder.Fixture("fb20-clean");
+        Directory.CreateDirectory(_folder.File("new"));
+
+        var (code, output) = await Run("upgrade", "fb20-clean.fdb", "--out", "new");
+
+        Assert.True(code == ExitCodes.Done, output);
+        Assert.Equal(["fb20-clean.fb50.fdb", "fb20-clean.fb50.report.html", "fb20-clean.fb50.report.json"], Directory.GetFiles(_folder.File("new")).Select(Path.GetFileName).Order());
+
+        // A folder that is called like the file: said before the work, not after it.
+        Directory.CreateDirectory(_folder.File("fb20-clean.fb50.fdb"));
+        (code, output) = await Run("upgrade", "fb20-clean.fdb");
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("already exists", output);
+        Assert.DoesNotContain("Copy", output);
+    }
+
+    [Fact]
     public async Task Other_programs_get_a_line_of_json_for_everything()
     {
         _folder.Fixture("fb20-charset", "in.fdb");

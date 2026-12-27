@@ -42,8 +42,10 @@ internal sealed class TestFolder : IDisposable, IProgressView
             var result = await run(Cancel);
             if (result is { Verified: true, Output: { IsServer: false } output })
             {
-                // An opinion that is not ours: Firebird's own check of the file.
-                var check = await Tool.Run(options.Target, "gfix", ["-validate", "-full", output.Path], Path, "SYSDBA", null, null, Cancel);
+                // An opinion that is not ours: Firebird's own check of the file. Of a copy, under a name that gfix can take.
+                System.IO.File.Copy(output.Path, File("checked.fdb"));
+                var check = await Tool.Run(options.Target, "gfix", ["-validate", "-full", File("checked.fdb")], Path, "SYSDBA", null, null, Cancel);
+                System.IO.File.Delete(File("checked.fdb"));
                 Assert.True(check.ExitCode == 0 && check.Output.Count == 0, string.Join("\n", check.Output));
             }
             return result;

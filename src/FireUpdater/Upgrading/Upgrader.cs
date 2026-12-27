@@ -118,7 +118,7 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         if (output.IsServer) return; // gbak itself refuses to replace a database
         // The second is where a result goes that turns out not to be identical.
         foreach (var file in new[] { output.Path, NotIdentical(output) })
-            if (File.Exists(file)) throw new UserException($"{file} already exists.", "Choose another name with --out, or move that file away. FireUpdater never replaces a file.");
+            if (Path.Exists(file)) throw new UserException($"{file} already exists.", "Choose another name with --out, or move that file away. FireUpdater never replaces a file.");
         if (!Directory.Exists(Path.GetDirectoryName(output.Path))) throw new UserException($"There is no folder {Path.GetDirectoryName(output.Path)}.");
     }
 

@@ -58,6 +58,8 @@ Databases are found by what is in the file, so their names do not matter. Backup
 command never asks: a database with a question is left for later, and the others are done. At the end there is one report
 for the folder, `fireupdater.report.html`, with a link to that of each database.
 
+When `sales.fdb` and `sales.gdb` are in one folder, the second result is called `sales.gdb.fb50.fdb`.
+
 ## Backups, and Firebird 1.x
 
 A backup is known by its content, whatever its name. The old Firebird restores it first, and the comparison starts from
