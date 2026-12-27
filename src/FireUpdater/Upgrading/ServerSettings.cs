@@ -56,7 +56,7 @@ internal static partial class ServerSettings
         return EnginePlugin().Replace(text.ToString(), target.IsAtLeast(Engine.V40) ? "Engine13" : "Engine12");
     }
 
-    [GeneratedRegex(@"\bEngine1\d\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<=^\s*Providers\s*=.*)\bEngine1\d\b", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex EnginePlugin();
 
     /// <summary>Every line that is no comment, with the block in braces that can follow it.</summary>

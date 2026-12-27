@@ -129,9 +129,9 @@ public sealed class UsersTests : IDisposable
     [Fact]
     public void Aliases_and_settings_are_brought_along()
     {
-        File.WriteAllText(_folder.File("aliases.conf"), $"# dummy = c:\\x.fdb\r\n\r\nsales = {_folder.File("sales.fdb")}\r\nold stock=D:\\data\\stock.fdb\r\n");
+        File.WriteAllText(_folder.File("aliases.conf"), $"# dummy = c:\\x.fdb\r\n\r\nsales = {_folder.File("sales.fdb")}\r\nold stock=D:\\data\\stock.fdb\r\nplugin = D:\\Engine12\\s.fdb\r\n");
         File.WriteAllText(_folder.File("sales.fb50.fdb"), "");
-        File.WriteAllText(_folder.File("firebird.conf"), "#RemoteServicePort = 3050\nDefaultDbCachePages = 4096\n  LegacyHash = 0\nRemotePipeName = x\nExternalFileAccess = Restrict D:\\ext\n");
+        File.WriteAllText(_folder.File("firebird.conf"), "#RemoteServicePort = 3050\nProviders = Remote, Engine12, Loopback\nDefaultDbCachePages = 4096\n  LegacyHash = 0\nRemotePipeName = x\nExternalFileAccess = Restrict D:\\ext\n");
 
         var text = ServerSettings.Write(_folder.Path, Engine.V50).Split('\n').Select(line => line.TrimEnd()).ToArray();
         Assert.Contains($"sales = {_folder.File("sales.fb50.fdb")}", text); // the upgraded file is there
@@ -140,6 +140,8 @@ public sealed class UsersTests : IDisposable
         Assert.Contains(@"ExternalFileAccess = Restrict D:\ext", text);
         Assert.Contains("# LegacyHash = 0   (Firebird 3.0 no longer has this)", text);
         Assert.Contains("# RemotePipeName = x   (Firebird 5.0 no longer has this)", text);
+        Assert.Contains(@"plugin = D:\Engine12\s.fdb", text); // a folder that is only called like the engine
+        Assert.Contains("Providers = Remote, Engine13, Loopback", text);
         Assert.DoesNotContain(text, line => line.Contains("dummy") || line.Contains("RemoteServicePort"));
         Assert.Contains("RemotePipeName = x", ServerSettings.Write(_folder.Path, Engine.V40).Split('\n').Select(line => line.TrimEnd()));
     }
