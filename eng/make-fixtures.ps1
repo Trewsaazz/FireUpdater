@@ -11,8 +11,7 @@
 #>
 param([string[]] $Only)
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+. (Join-Path $PSScriptRoot 'download.ps1')
 
 $root = Split-Path -Parent $PSScriptRoot
 $fixtures = Join-Path $root 'tests/fixtures'
@@ -23,7 +22,7 @@ New-Item -ItemType Directory $work, $downloads -Force | Out-Null
 
 function Get-Kit($url, $sha256, $name) {
     $archive = Join-Path $downloads ([IO.Path]::GetFileName($url))
-    if (-not (Test-Path $archive)) { Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing -UserAgent 'curl/8' }
+    if (-not (Test-Path $archive)) { Save-Download $url $archive }
     $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
     if ($hash -ne $sha256) { throw "SHA-256 mismatch for ${url}: got $hash" }
     Expand-Archive $archive -DestinationPath (Join-Path $work $name)

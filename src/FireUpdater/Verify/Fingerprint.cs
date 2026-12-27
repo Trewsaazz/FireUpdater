@@ -103,6 +103,24 @@ internal sealed class TableFingerprint
     public List<MalformedText> Samples { get; set; } = [];
 
     public string? Error { get; set; }
+
+    /// <summary>Takes in what another reader found in other rows of the same table.</summary>
+    public void Add(TableFingerprint other)
+    {
+        Error ??= other.Error;
+        if (Error is not null) return;
+        Rows += other.Rows;
+        Hash = RowSum.Add(Hash, other.Hash);
+        foreach (var (column, hash) in other.ColumnHashes ?? []) ColumnHashes![column] = RowSum.Add(ColumnHashes[column], hash);
+        foreach (var (mine, others) in new[] { (ForbiddenNulls, other.ForbiddenNulls), (MalformedText, other.MalformedText), (BrokenAsianText, other.BrokenAsianText),
+            (UndeclaredText, other.UndeclaredText), (RepairedText, other.RepairedText), (CorrectText, other.CorrectText) })
+            foreach (var (column, count) in others) mine[column] = mine.GetValueOrDefault(column) + count;
+        foreach (var (column, rows) in other.WrongRows) WrongRows[column] = [.. WrongRows.GetValueOrDefault(column, []).Concat(rows).Take(MostWrongRows)];
+        Samples = [.. Samples.Concat(other.Samples).GroupBy(sample => sample.Where).SelectMany(column => column.Take(MostSamples))];
+    }
+
+    /// <summary>Of each column.</summary>
+    public const int MostWrongRows = 20, MostSamples = 5;
 }
 
 /// <summary>Text that is not valid in the character set it is stored as.</summary>

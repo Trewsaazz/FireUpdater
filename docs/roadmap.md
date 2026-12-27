@@ -366,7 +366,9 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 
 - [x] **11.1** Show a percentage and the time left. `check` estimates the time, so that a night can be planned. While
       reading the source nobody knows how much there is, so only the rows are counted
-- [ ] **11.2** Share one very large table between several readers. Today a table is read by one, whatever its size
+- [x] **11.2** Share one very large table between several readers, in a file. A million rows, most of them in one table:
+      9 seconds for the whole upgrade instead of 13. On a server a table is still read by one, because every reader there
+      sees another moment
 - [x] **11.3** Parallel backup of 4.0 sources, and parallel restore to a 5.0 server, if measuring shows a gain. The backup
       gains half a second on a million rows, so it stays as it is. The restore to a file is parallel
 - [x] **11.4** Keep the computer from going to sleep during a run

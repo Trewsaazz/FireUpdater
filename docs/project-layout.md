@@ -14,6 +14,9 @@
 | `tests/FireUpdater.Tests/` | Tests, against real engines and real servers |
 | `tests/fixtures/` | Databases made by real Firebird 1.5, 2.0 and 2.1, and the SQL they come from |
 | `eng/fetch-engines.ps1` | Downloads the Firebird kits by pinned hash. The build runs it |
+| `eng/download.ps1` | The download step of the other scripts, with retries |
 | `eng/make-fixtures.ps1` | Rebuilds the fixtures |
 | `eng/run-tests.ps1`, `eng/package.ps1` | Tests and the release zip |
+| `eng/check-kits.ps1` | Tells when Firebird has a newer kit than the pinned one |
+| `.github/workflows/` | `build` on every push, `nightly` with more random databases, `weekly` with `check-kits.ps1`. A `v*` tag makes a draft release |
 | `third_party/` | Downloaded kits and assembled engines. Not in git |

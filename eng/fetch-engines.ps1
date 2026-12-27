@@ -11,8 +11,7 @@
     ./eng/fetch-engines.ps1
 #>
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue' # Windows PowerShell's progress bar slows downloads a lot
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+. (Join-Path $PSScriptRoot 'download.ps1')
 
 $root = Split-Path -Parent $PSScriptRoot
 $engines = Join-Path $root 'third_party/engines'
@@ -114,8 +113,7 @@ foreach ($kit in $kits) {
         $archive = Join-Path $downloads ([IO.Path]::GetFileName($part.Url))
         if (-not (Test-Path $archive) -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne $part.Sha256) {
             Write-Host "Downloading $($part.Url)"
-            # SourceForge answers a browser with a page instead of the file.
-            Invoke-WebRequest -Uri $part.Url -OutFile $archive -UseBasicParsing -UserAgent 'curl/8'
+            Save-Download $part.Url $archive
         }
         $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
         if ($hash -ne $part.Sha256) { throw "SHA-256 mismatch for $($part.Url): expected $($part.Sha256), got $hash" }

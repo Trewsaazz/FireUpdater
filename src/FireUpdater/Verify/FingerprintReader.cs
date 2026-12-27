@@ -53,7 +53,11 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
     /// <param name="Raw">The name's stored bytes as Latin-1 characters, which is how it goes back into SQL.</param>
     private sealed record Field(string Raw, string Name, bool Computed, bool NotNull, int Charset, bool IsText, bool IsArray);
 
-    private sealed record Table(string Raw, string Name, List<Field> Fields, List<string> PrimaryKey);
+    private sealed record Table(string Raw, string Name, List<Field> Fields, List<string> PrimaryKey)
+    {
+        /// <summary>Which rows to read, as an SQL condition, when several readers share the table.</summary>
+        public string Share { get; init; } = "";
+    }
 
     private string Display(string raw) => Display(raw, _nameEncoding, request.OnlyWrongText);
 
@@ -122,7 +126,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
 
     private void ReadData(Database first, List<Table> tables, List<Table> views)
     {
-        var queue = new Queue<Table>(tables.Concat(views));
+        var queue = new Queue<Table>(Share(first, tables).Concat(views));
         var isView = views.ToHashSet();
         var viewTime = new Stopwatch();
         var failures = new List<Exception>();
@@ -150,7 +154,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             }
         }
 
-        void Store(List<TableFingerprint> list, TableFingerprint table) { lock (list) list.Add(table); }
+
 
         var threads = Enumerable.Range(1, Math.Max(0, request.Threads - 1)).Select(_ => new Thread(() =>
         {
@@ -169,9 +173,51 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         catch (Exception error) { lock (queue) failures.Add(error); }
         threads.ForEach(thread => thread.Join());
         if (failures.Count > 0) throw failures[0];
+        // Another reader can have finished its share before the damage was found.
+        _result.Tables.RemoveAll(table => _result.UnreadableTables.ContainsKey(table.Name));
         _result.Tables.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         _result.Computed.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         _result.Views.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+    }
+
+    private static void Store(List<TableFingerprint> list, TableFingerprint table)
+    {
+        lock (list)
+        {
+            if (list.Find(known => known.Name == table.Name) is { } known) known.Add(table);
+            else list.Add(table);
+        }
+    }
+
+    /// <summary>
+    /// Large tables first, each split between all readers by the lowest byte of the record number. Every reader goes
+    /// through the whole table, side by side with the others, but passing over a row takes a tenth of what reading it does.
+    /// Not on a server: there each reader sees another moment, and a row that comes or goes could count twice or never.
+    /// </summary>
+    private List<Table> Share(Database database, List<Table> tables)
+    {
+        if (request.Threads < 2 || !File.Exists(request.Database)) return tables;
+        var large = new HashSet<string>(StringComparer.Ordinal);
+        // One pointer page has room for the addresses of 4 MB of rows with pages of 4 KB, and of 60 MB with 16 KB.
+        using (var rows = database.Query("""
+            select r.rdb$relation_name from rdb$pages p join rdb$relations r on r.rdb$relation_id = p.rdb$relation_id
+            where p.rdb$page_type = 4 group by r.rdb$relation_name having count(*) > 1
+            """))
+            while (rows.Read()) large.Add(rows.RawName(0));
+        return
+        [
+            .. tables.Where(table => large.Contains(table.Raw)).SelectMany(table => Enumerable.Range(0, request.Threads).Select(share =>
+                table with { Share = $" where {string.Join(" and ", Bounds(share))}" })),
+            .. tables.Where(table => !large.Contains(table.Raw)),
+        ];
+
+        // No functions: a database can have declared its own MOD or ASCII_VAL, in a library that is gone.
+        IEnumerable<string> Bounds(int share)
+        {
+            const string lowest = "substring(rdb$db_key from 5 for 1)";
+            if (share > 0) yield return $"{lowest} >= x'{256 * share / request.Threads:X2}'";
+            if (share < request.Threads - 1) yield return $"{lowest} < x'{256 * (share + 1) / request.Threads:X2}'";
+        }
     }
 
     private static readonly TimeSpan LimitForView = TimeSpan.FromSeconds(10), LimitForAllViews = TimeSpan.FromMinutes(1);
@@ -199,7 +245,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         try
         {
             var read = ReadRows(hasher, table, fields);
-            lock (_result) _result.Tables.Add(read);
+            Store(_result.Tables, read);
             return true;
         }
         catch (FirebirdException error)
@@ -238,7 +284,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
             var pending = 0;
             var key = table.PrimaryKey.Select(raw => fields.FindIndex(field => field.Raw == raw)).Where(i => i >= 0).ToArray();
 
-            using var rows = database.Query($"select {string.Join(", ", fields.Select(field => Sql.Quote(field.Raw)))} from {Sql.Quote(table.Raw)}");
+            using var rows = database.Query($"select {string.Join(", ", fields.Select(field => Sql.Quote(field.Raw)))} from {Sql.Quote(table.Raw)}{table.Share}");
             _rowName = () => string.Join(", ", key.Select(i => $"{fields[i].Name} = {rows.Text(i)}"));
             while (rows.Read())
             {
@@ -316,7 +362,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
                 else if (!valid)
                 {
                     CountRow(result, result.MalformedText, field.Name);
-                    if (result.MalformedText[field.Name] <= 5) // of each column, because each may need another answer
+                    if (result.MalformedText[field.Name] <= TableFingerprint.MostSamples) // each column may need another answer
                         result.Samples.Add(new MalformedText($"{result.Name}.{field.Name}", bytes[..Math.Min(bytes.Length, 200)].ToArray(), onlyWrong || field.Charset == UnicodeFss));
                 }
             }
@@ -330,7 +376,7 @@ internal sealed partial class FingerprintReader(WorkerRequest request, Action<st
         private void CountRow(TableFingerprint result, Dictionary<string, long> counts, string column)
         {
             Count(counts, column);
-            if (counts[column] > 20 || _rowName() is not { Length: > 0 } name) return;
+            if (counts[column] > TableFingerprint.MostWrongRows || _rowName() is not { Length: > 0 } name) return;
             if (!result.WrongRows.TryGetValue(column, out var names)) result.WrongRows[column] = names = [];
             names.Add(name);
         }

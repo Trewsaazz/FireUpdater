@@ -32,12 +32,15 @@ default: its shared memory has machine-wide names, and a private folder fails wh
    marked read-only. A source on a server is not copied. `WorkArea` works next to the result, or in the user's temporary
    folder when Firebird cannot work there: on a network share, under a very long path, or with letters outside the code
    page of this Windows.
+   A database split over several files is joined into one working copy (`HeaderPage.Join`): every file but the first loses
+   its own header page, and the first no longer names another.
    A backup is restored here instead (`Session.TakeFile`), by the oldest engine that reads its format. For all formats
    before 2.1 that is 2.0: it accepts names in an unknown character set, which every later `gbak` refuses even with its
    own option for them. A 1.x database is backed up by 1.5 and restored by 2.0, and the rows of each table are counted on
    both sides.
 2. **Read.** `FingerprintReader` hashes every row (SHA-256) and adds the hashes up per table, so row order does not
-   matter. `ObjectReader` reads all structure from the system tables. Text in a wrong character set is then corrected in
+   matter. For the same reason several readers can share one large table, each taking the rows whose number ends in its
+   part of a byte. `ObjectReader` reads all structure from the system tables. Text in a wrong character set is then corrected in
    the working copy (see below), and the fingerprint has the corrected text to compare with.
 3. **Check.** `Checker` looks for known problems, restores an empty copy in the new version and compiles all stored code
    there (`Compiler`). `KeyCheck` then looks for rows that break a unique or foreign key, without using the indexes: a
@@ -71,6 +74,15 @@ still lets system tables be written.
 - `TableTextRepair` corrects rows. Triggers are switched off meanwhile. The indexes of those tables too, because the
   engine works out keys for the old text and fails; the new Firebird builds them.
 - A source on a server is never written to. There `gbak`'s options are used.
+- Text in tables can have another character set for each table and column (`TextCharsets`). A character set in which some
+  of the bytes mean nothing is refused, because the result would hold invisible control characters.
+
+## Damage
+
+A damaged database shows itself in many ways: an error number, a crash of the engine, or nonsense in the header.
+`FirebirdException.IsDamage` knows the numbers, and `WorkerProcess` turns a crash into the same advice. Every table that
+cannot be read is named, not only the first (`Fingerprint.UnreadableTables`), and nothing is converted then. `RandomTests`
+damages pages at random and expects either a refusal or an identical result.
 
 ## Old library functions
 

@@ -41,6 +41,50 @@ public sealed class VerifyTests : IClassFixture<VerifyTests.Pair>, IDisposable
 
     public void Dispose() => _folder.Dispose();
 
+    /// <summary>A large table is shared between readers. Together they have to find what one finds alone.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0"), InlineData("5.0")]
+    public async Task Several_readers_of_one_table_find_what_one_finds(string engine)
+    {
+        var file = _folder.File("large.fdb");
+        var noise = string.Join(" || ", Enumerable.Repeat("uuid_to_char(gen_uuid())", 9));
+        await _folder.Sql(engine, file, $"""
+            create table t (id integer not null primary key, noise varchar(400), old varchar(10), note blob, twice computed by (id * 2));
+            create table small (id integer);
+            set term ^;
+            execute block as declare i integer = 0; begin
+                while (i < 16000) do begin i = i + 1; insert into t values (:i, {noise}, ascii_char(iif(mod(:i, 3) = 0, 233, 101)), :i); end
+                insert into small values (1);
+            end^
+            set term ;^
+            commit;
+            {(engine == "2.5" ? "alter table t add missing varchar(5) not null;" : "") /* later ones refuse this */}
+            """, create: "page_size 4096");
+        Assert.NotEqual("1", await _folder.Value(engine, file, "select count(*) from rdb$pages p join rdb$relations r on r.rdb$relation_id = p.rdb$relation_id where r.rdb$relation_name = 'T' and p.rdb$page_type = 4"));
+        Task<Fingerprint> Read(int threads) => WorkerProcess.Run<Fingerprint>(new WorkerRequest(WorkerTask.Fingerprint, engine, file) { Threads = threads, PerColumn = true }, _folder.Path, null, TestFolder.Cancel);
+
+        var (alone, together) = (await Read(1), await Read(6));
+
+        Assert.Equal(["SMALL", "T"], together.Tables.Select(table => table.Name));
+        var (one, many) = (alone.Tables[1], together.Tables[1]);
+        Assert.Equal((16000, one.Hash), (many.Rows, many.Hash));
+        Assert.Equal(one.ColumnHashes!, many.ColumnHashes!);
+        Assert.Equal(5333, many.UndeclaredText["OLD"]);
+        Assert.Equal(engine == "2.5" ? 16000 : 0, many.ForbiddenNulls.GetValueOrDefault("MISSING"));
+        Assert.Equal(one.WrongRows.Select(rows => (rows.Key, rows.Value.Count)), many.WrongRows.Select(rows => (rows.Key, rows.Value.Distinct().Count())));
+        Assert.Equal((alone.Computed[0].Hash, 16000), (Assert.Single(together.Computed).Hash, together.Computed[0].Rows));
+
+        // A page of rows in the middle: the shares of the readers that were done before must not pass for the table.
+        var bytes = await File.ReadAllBytesAsync(file, TestFolder.Cancel);
+        const int dataPage = 5;
+        var page = Enumerable.Range(bytes.Length / 4096 / 2, 100).First(number => bytes[number * 4096] == dataPage);
+        bytes.AsSpan(page * 4096, 4096).Fill(0xEE);
+        await File.WriteAllBytesAsync(file, bytes, TestFolder.Cancel);
+        var damaged = await Read(6);
+        Assert.Equal("T", Assert.Single(damaged.UnreadableTables).Key);
+        Assert.Equal("SMALL", Assert.Single(damaged.Tables).Name);
+    }
+
     private async Task<List<Difference>> CompareAfter(string change)
     {
         File.Copy(_pair.Folder.File("after.fdb"), _folder.File("after.fdb"));
