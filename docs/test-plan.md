@@ -116,12 +116,11 @@ from 2.0 are refused, as they should be.
 
 ## 5. Old code and functions
 
-- [x] Most functions of ib_udf give the same answer as before, for a few values each
 - [x] Functions of ib_udf and fbudf in indexes, views and computed columns
 - [x] A function of another vendor, also when it has the name of a standard one
 - [x] Reserved words in tables, views, triggers, procedures and checks
-- [ ] Every function of ib_udf and fbudf under its usual and another name, with NULL, limits and invalid values, against
-      the old library
+- [x] Every function of ib_udf and fbudf under its usual and another name, with NULL, limits and invalid values, against
+      the old library. Not the mathematics that is built in today, and the names of days
 - [ ] The same functions called from every kind of code, including code without source
 - [ ] A text in code or data that looks like a call of such a function stays as it is. Tried by hand, also in comments and
       texts of a procedure, a view and a default

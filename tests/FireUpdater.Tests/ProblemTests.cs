@@ -311,6 +311,71 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal(await _folder.Value(target, result.Output.Path, "select positive || half from t"), await _folder.Value(target, _folder.File("again.fdb"), "select positive || half from t"));
     }
 
+    /// <summary>Compared with the libraries themselves, which the 2.5 engine still has. Firebird's own script fails this in many places.</summary>
+    [Theory]
+    [InlineData("4.0"), InlineData("5.0")]
+    public async Task Library_functions_give_the_answers_they_always_gave(string target)
+    {
+        const string text = "cstring(80) free_it", number = "double precision by value", whole = "integer by value", described = "by descriptor";
+        List<string> declarations = [], calls = [];
+        string[] doubles = ["null", "0", "-0e0", "0.5e0", "-0.5e0", "1e0", "-1.5e0", "2.5e0", "0.9999999999999999e0", "4503599627370497.5e0", "-1e18", "1e300"], integers = ["null", "0", "1", "-1", "2", "-3", "7", "255", "256", "257", "2147483647", "-2147483647"];
+        string[] texts = ["null", "''", "' '", "'a'", "'ABC'", "' lead'", "'trail  '", "'  both  '", "'Zürich ÑÇ'"], fillers = ["null", "''", "' '", "'x'", "'abc'"], places = ["null", "0", "1", "2", "5", "-1", "32767"], sizes = ["null", "0", "1", "5", "-1", "70"];
+        void Ib(string entry, string arguments, string returns, params string[][] values) => Add("ib_udf", "x_" + entry, "IB_UDF_" + entry, arguments, "returns " + returns, values);
+        void Add(string module, string name, string entry, string arguments, string returns, params string[][] values)
+        {
+            declarations.Add($"declare external function {name} {arguments} {returns} entry_point '{entry}' module_name '{module}';");
+            calls.AddRange(values.Aggregate(new List<string> { "" }, (lists, next) => lists.SelectMany(list => next.Select(value => list == "" ? value : $"{list}, {value}")).ToList()).Select(list => $"{name}({list})"));
+        }
+        foreach (var name in new[] { "abs", "atan", "ceiling", "cos", "floor", "frac", "sin" }) Ib(name, "double precision", number, doubles);
+        Ib("sign", "double precision", whole, doubles);
+        Ib("sqrt", "double precision", number, ["null", "0", "2e0"]);
+        Ib("atan2", "double precision, double precision", number, doubles, [.. doubles.Where(value => value != "-0e0")]); // the direction of nothing
+        foreach (var name in new[] { "bin_and", "bin_or", "bin_xor" }) Ib(name, "integer, integer", whole, integers, integers);
+        foreach (var name in new[] { "mod", "div" }) Ib(name, "integer, integer", number, integers, ["1", "-2", "3", "2147483647"]);
+        foreach (var name in new[] { "lower", "ltrim", "rtrim" }) Ib(name, "cstring(80)", text, texts);
+        foreach (var name in new[] { "lpad", "rpad" }) Ib(name, "cstring(80), integer, cstring(5)", text, texts, sizes, fillers);
+        foreach (var name in new[] { "substr", "substrlen" }) Ib(name, "cstring(80), smallint, smallint", text, texts, places, places);
+        Ib("strlen", "cstring(80)", whole, texts);
+        Ib("ascii_char", "integer", "cstring(1) free_it", ["null", "0", "1", "65", "200", "255", "256", "321", "-56"]);
+        Ib("ascii_val", "char(1)", whole, ["null", "''", "' '", "'A'", "'Ñ'"]);
+        // Declared with NULL, and the names from the script that came with the library, which Firebird's own script goes by.
+        Add("ib_udf", "n_rtrim", "IB_UDF_rtrim", "cstring(80) null", "returns " + text, texts);
+        Add("ib_udf", "n_lpad", "IB_UDF_lpad", "cstring(80) null, integer, cstring(5) null", "returns " + text, texts, sizes, fillers);
+        Add("ib_udf", "substr", "IB_UDF_substr", "cstring(80), smallint, smallint", "returns " + text, texts, places, places);
+        Add("ib_udf", "ltrim", "IB_UDF_ltrim", "cstring(300)", "returns cstring(300) free_it", [.. texts, "rpad('', 299, 'long ')"]);
+
+        string[] amounts = ["null", "0", "0.3", "0.4999", "0.49999", "0.5", "-0.3", "-0.5", "-0.51", "-1.4999", "-1.5", "2.5", "12.345", "7", "-7", "-1.0000", "999999999.9999", "-999999999.9999"];
+        foreach (var (name, type) in new[] { ("round", "integer"), ("i64round", "numeric(18, 4)") }) Add("fbudf", name, "fbround", $"{type} {described}, {type} {described}", "returns parameter 2", amounts);
+        foreach (var (name, type) in new[] { ("truncate", "integer"), ("i64truncate", "numeric(18)") }) Add("fbudf", name, "fbtruncate", $"{type} {described}, {type} {described}", "returns parameter 2", amounts);
+        calls.AddRange(["i64round(12.345) / 5", "i64truncate(10.5) / 3", "round(10.5) / 3"]);
+        Add("fbudf", "dpower", "power", $"double precision {described}, double precision {described}, double precision {described}", "returns parameter 3", ["null", "0", "2", "-8", "10.25"], ["null", "0", "3", "-2"]);
+        foreach (var (name, type) in new[] { ("invl", "integer"), ("dnvl", "double precision") }) Add("fbudf", name, "idNvl", $"{type} {described}, {type} {described}", $"returns {type} {described}", ["null", "1", "12.6"], ["null", "2"]);
+        Add("fbudf", "snvl", "sNvl", $"varchar(100) {described}, varchar(100) {described}, varchar(100) {described}", "returns parameter 3", texts, ["null", "'b'"]);
+        Add("fbudf", "snullif", "sNullIf", $"varchar(100) {described}, varchar(100) {described}, varchar(100) {described}", "returns parameter 3", texts, ["null", "''", "'a'", "'a '"]);
+        Add("fbudf", "inullif", "iNullIf", $"integer {described}, integer {described}", $"returns integer {described}", ["null", "1", "2"], ["null", "1"]);
+        Add("fbudf", "sright", "right", $"varchar(100) {described}, smallint, varchar(100) {described}", "returns parameter 3", texts, ["null", "0", "2", "50", "-1"]);
+        Add("fbudf", "string2blob", "string2blob", $"varchar(300) {described}, blob", "returns parameter 2", [.. texts, "rpad('', 3000, 'long')"]);
+        string[] moments = ["null", "timestamp '2024-01-31 23:59:59.5'", "timestamp '2024-02-29 00:00:00'", "timestamp '1999-12-31 12:00'", "timestamp '0100-01-01 00:00:00.1'"];
+        foreach (var name in new[] { "addDay", "addWeek", "addMonth", "addYear", "addMilliSecond", "addSecond", "addMinute", "addHour" })
+            Add("fbudf", name, name, "timestamp, integer", "returns timestamp", moments, ["null", "0", "1", "-1", "13", "-13", "50000"]);
+        Add("fbudf", "addDay2", "addDay2", "timestamp, integer, timestamp", "returns parameter 3", moments, ["null", "1"]);
+        Add("fbudf", "isLeapYear", "isLeapYear", "timestamp", "returns integer by value", [.. moments, "timestamp '2100-01-01'", "timestamp '2000-01-01'"]);
+        calls.RemoveAll(call => call.StartsWith("addYear(") && call.EndsWith("50000)"));
+
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, string.Join("\n", declarations), create: "default character set win1252");
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.DoesNotContain(result.Problems, problem => problem.Kind == ProblemKind.Attention);
+        static string Known(string call) => $"select '[' || cast({call} as varchar(5000)) || ']' from rdb$database";
+        var queries = calls.Select(call => Known(call).Replace("'Zürich ÑÇ'", "_win1252 x'5AFC7269636820D1C7'").Replace("'Ñ'", "_win1252 x'D1'")).ToList();
+        var (before, after) = (await _folder.Values("2.5", source, queries), await _folder.Values(target, result.Output!.Path, queries));
+        static double Number(string? value) => double.TryParse(value?.Trim('[', ']'), System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : double.NaN;
+        var wrong = calls.Zip(before, after).Where(call => call.Second != call.Third && !(Math.Abs(Number(call.Second) - Number(call.Third)) <= 1e-14 * Math.Abs(Number(call.Second)))).Select(call => $"{call.First} was {call.Second} and is now {call.Third}").ToList();
+        Assert.True(wrong.Count == 0, $"{wrong.Count} of {calls.Count}:\n{string.Join("\n", wrong.Take(30))}");
+    }
+
     [Fact]
     public async Task Permissions_on_library_functions_from_3_0_are_understood()
     {
@@ -554,7 +619,9 @@ public sealed class ProblemTests : IDisposable
             declare external function strlen cstring(32767) returns integer by value entry_point 'IB_UDF_strlen' module_name 'ib_udf';
             insert into t values (1, 'one', 10.25, 0.1); insert into t values (2, null, 20.5, 0.2); insert into t values (3, 'three', 1, 0.3);
             create view same (cnt, total, average, dsum, txt) as select count(*), sum(n), avg(n), sum(d), max(name || 'x') from t;
+            declare external function sin double precision returns double precision by value entry_point 'IB_UDF_sin' module_name 'ib_udf';
             create view length (l) as select strlen(name) from t;
+            create view sine (s) as select sin(char_length(name)) from t;
             create view next_number (n) as select gen_id(g, 1) from rdb$database;
             create view what_time (t) as select current_timestamp from rdb$database;
             create view tables (name) as select rdb$relation_name from rdb$relations;
@@ -564,9 +631,10 @@ public sealed class ProblemTests : IDisposable
 
         Assert.True(result.Verified, UpgradeTests.Describe(result));
         var views = result.Differences.Where(difference => difference.What.StartsWith("View ")).ToDictionary(difference => difference.What[5..]);
-        // The replacement gives NULL for NULL, which is said beforehand, and here is where it shows.
-        Assert.Equal(["LENGTH", "NEXT_NUMBER"], views.Keys.Order());
-        Assert.Equal(Severity.Warning, views["LENGTH"].Severity);
+        // The built-in function gives NULL for NULL, which is said beforehand, and here is where it shows.
+        Assert.Equal(["NEXT_NUMBER", "SINE"], views.Keys.Order());
+        Assert.Equal(Severity.Warning, views["SINE"].Severity);
+        Assert.Contains(result.Problems, problem => problem.Advice.Contains("SIN gives NULL"));
         Assert.Equal(Severity.Note, views["NEXT_NUMBER"].Severity);
         Assert.Equal("5", await _folder.Value("5.0", result.Output!.Path, "select gen_id(g, 0) from rdb$database"));
         Assert.False(HeaderPage.Read(result.Output.Path).ReadOnly);

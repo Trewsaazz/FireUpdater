@@ -124,8 +124,9 @@ The report lists what applies to your database. These come up most:
   with `--keep-passwords`, for which it needs the security database: a running server does not give out passwords. The
   script also has the comments and extra attributes of accounts, who may create databases, and mappings. It says how to
   run it. Keep it private.
-- **Old library functions.** Firebird 4.0 and later replace the functions of `ib_udf` and `fbudf` with built-in ones.
-  Given NULL, most of the new ones return NULL, where the old ones returned 0 or empty text.
+- **Old library functions.** Firebird 4.0 and later no longer have `ib_udf` and `fbudf`. Their functions are replaced by
+  ones that give the same answers, also for amounts that are rounded. Only mathematics such as `SIN` and `BIN_AND` give
+  NULL for NULL now, where the library calculated with 0. The report names the ones your database has.
 - **Functions from other vendors** need a 64-bit version of their library on the new server.
 - **Reserved words.** A column named `OFFSET` or `BOOLEAN` still works, but SQL must write it in double quotes.
 - **Old programs** may need a newer Firebird client library, or the old login method switched on at the server.

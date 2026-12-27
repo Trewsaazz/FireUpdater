@@ -144,4 +144,12 @@ internal sealed record ExternalFunction(string Name, string Module, string Entry
 }
 
 /// <param name="Type">Firebird's number for the type, as in RDB$FIELD_TYPE.</param>
-internal sealed record FunctionArgument(int Position, int Type, int Length, int Scale, string? Charset, int BytesPerCharacter);
+/// <param name="Mechanism">How it is passed, as in RDB$MECHANISM.</param>
+internal sealed record FunctionArgument(int Position, int Type, int Length, int Scale, string? Charset, int BytesPerCharacter, int Mechanism = 1)
+{
+    /// <summary>Declared with NULL. Without that word a library is given 0 or an empty text in its place.</summary>
+    public bool KeepsNull => Mechanism == 5;
+
+    /// <summary>BY DESCRIPTOR: a library is given the value as it is, in its own type and length, and sees whether it is NULL.</summary>
+    public bool IsDescribed => Mechanism is 2 or 3;
+}

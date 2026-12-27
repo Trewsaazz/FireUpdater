@@ -295,16 +295,16 @@ internal sealed partial class Session(UpgradeOptions options, WorkArea work, IPr
         var result = await Tool.Run(options.Target, "isql", ["-q", "-bail", "-nodbtriggers", "-i", "functions.sql", target.Database], work.Folder, target.User, target.Password, null, cancel);
         if (result.ExitCode != 0) throw new UserException("The old library functions could not be replaced.", string.Join(Environment.NewLine, result.Output.Take(20)));
 
-        // What Firebird's script leaves out: mostly functions whose name is a built-in function today. The dead
-        // declarations go first, so that the replacements reach the built-in functions.
+        // Functions whose name is a built-in one today are called as that. The dead declarations go first, so that the
+        // replacements reach the built-in functions.
         var builtIn = standard.Where(LegacyFunctions.IsBuiltIn).ToList();
         var drops = builtIn.Select(function => $"drop function {Sql.Quote(function.Name)}");
-        var replacements = standard.Select(function => LegacyFunctions.Replacement(function, options.Target)).OfType<string>();
+        var replacements = standard.Select(function => LegacyFunctions.Replacement(function)).OfType<string>();
         StillCalled.Clear();
         foreach (var failure in await Run<List<string>>(target with { Task = WorkerTask.Execute, Lines = [.. drops, .. replacements] }, cancel))
         {
             // Firebird refuses to drop a function that some code still calls: a call that could not be adapted.
-            var function = builtIn.Find(function => failure.StartsWith($"drop function {Sql.Quote(function.Name)}:", StringComparison.Ordinal));
+            var function = standard.Find(function => failure.StartsWith($"drop function {Sql.Quote(function.Name)}:", StringComparison.Ordinal) || failure.StartsWith($"alter function {Sql.Quote(function.Name)} ", StringComparison.Ordinal));
             StillCalled.Add(function ?? throw new UserException("The old library functions could not be replaced.", failure));
         }
         return standard.Except(StillCalled).Where(function => LegacyFunctions.CanReplace(function, options.Target)).Select(function => function.Name).ToList();

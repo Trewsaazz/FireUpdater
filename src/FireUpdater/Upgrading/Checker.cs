@@ -188,9 +188,12 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
         var dropsUdfs = options.Target.IsAtLeast(Engine.V40);
         var standard = source.Functions.Where(LegacyFunctions.IsStandard).ToList();
         var replaced = dropsUdfs ? standard.Where(function => LegacyFunctions.CanReplace(function, options.Target)).ToList() : [];
+        var emptied = replaced.Where(LegacyFunctions.GivesNullForNull).Select(function => function.Name).ToList();
         if (replaced.Count > 0)
             Add(ProblemKind.Automatic, $"{Words.Count(replaced.Count, "function comes", "functions come")} from the old ib_udf and fbudf libraries", replaced.Select(Describe).ToList(),
-                $"{options.Target} no longer has these libraries. Functions with the same names, written in SQL, replace them. Two things change. Given NULL, most of them return NULL, where the old library returned 0 or empty text. Impossible calculations, such as MOD(X, 0) or LN(0), give an error instead of infinity. Look for code that relies on that, such as STRLEN(X) = 0. Stored data is not affected.");
+                $"{options.Target} no longer has these libraries. Functions with the same names, written in SQL, replace them and give the same answers. "
+                + (emptied.Count == 0 ? "" : $"Only for NULL, {string.Join(", ", emptied)} {(emptied.Count == 1 ? "gives" : "give")} NULL now, where the old library calculated with 0: look for code that relies on it. ")
+                + "Impossible calculations, such as MOD(X, 0) or LN(0), give an error, where the libraries of some old versions gave infinity. Stored data is not affected.");
 
         var left = (dropsUdfs ? standard.Except(replaced) : []).Concat(source.Functions.Except(standard)).ToList();
         if (left.Count == 0) return;

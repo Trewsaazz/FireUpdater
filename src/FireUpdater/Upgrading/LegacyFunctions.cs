@@ -4,7 +4,8 @@ namespace FireUpdater.Upgrading;
 
 /// <summary>
 /// The functions of ib_udf and fbudf, the libraries every old Firebird came with. Firebird 4.0 dropped them and ships a
-/// script that puts built-in versions in their place. Those return NULL for NULL, where the libraries returned 0 or empty text.
+/// script that puts others in their place, but those give other answers: NULL for NULL, where the libraries gave 0 or empty
+/// text, and 1 for ROUND(0.4999). So the functions are written here again, and give what they always gave.
 /// </summary>
 internal static class LegacyFunctions
 {
@@ -22,7 +23,9 @@ internal static class LegacyFunctions
         var script = File.ReadAllText(Path.Combine(target.Folder, "misc", "upgrade", "v4.0", "udf_replace.sql"));
         if (!script.Contains(ScriptCondition, StringComparison.Ordinal)) throw new InvalidOperationException("udf_replace.sql changed; its conditions are not where they were.");
         var modules = string.Join(", ", standard.Select(function => Sql.Text(function.Module)).Distinct());
-        return script.Replace(ScriptCondition, $"RDB$MODULE_NAME in ({modules})", StringComparison.Ordinal);
+        // It is hardly used: it cuts texts to 255 characters, and rounds and cuts off amounts in another way than the library.
+        var others = string.Join(", ", standard.Where(function => Replacement(function) is not null).Select(function => Sql.Text(function.Name)).Prepend("''"));
+        return script.Replace(ScriptCondition, $"RDB$MODULE_NAME in ({modules}) and RDB$FUNCTION_NAME not in ({others})", StringComparison.Ordinal);
     }
 
     /// <summary>The names the script knows.</summary>
@@ -31,7 +34,7 @@ internal static class LegacyFunctions
             .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
     public static bool CanReplace(ExternalFunction function, Engine target) =>
-        IsStandard(function) && (Replaceable(target).Contains(function.Name) || IsBuiltIn(function) || Replacement(function, target) is not null);
+        IsStandard(function) && (Replaceable(target).Contains(function.Name) || IsBuiltIn(function) || Replacement(function) is not null);
 
     /// <summary>
     /// Functions that Firebird's script leaves out and whose built-in namesake gives the same result in the same type.
@@ -42,6 +45,10 @@ internal static class LegacyFunctions
 
     public static bool IsBuiltIn(ExternalFunction function) =>
         BuiltIns.Contains(function.Name) && function.EntryPoint.Equals(EntryPrefix + function.Name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>No SQL can put 0 in the place of NULL for these, because the built-in function is called directly, or by Firebird's script.</summary>
+    public static bool GivesNullForNull(ExternalFunction function) =>
+        Replacement(function) is null && function.Arguments.Exists(argument => argument.Position > 0 && argument.Position != function.ReturnPosition);
 
     /// <summary>
     /// Changes calls to a declared function into calls to the built-in one of that name, in a backup on its way. In compiled
@@ -96,8 +103,9 @@ internal static class LegacyFunctions
 
     /// <summary>
     /// What each function of ib_udf does, by its name in the library, because a database can give it another name.
-    /// Follows examples/udf/ib_udf.cpp of Firebird 2.5. None calls a built-in function that has a name from that
-    /// library, except those in <see cref="BuiltIns"/>: it could call itself.
+    /// Follows examples/udf/ib_udf.cpp of Firebird 2.5, which works with bytes: p1 is the first argument, and s1 the bytes
+    /// of it when it is text. A text of blanks equals an empty one in SQL, so only lengths are compared. None calls a
+    /// built-in function that has a name from that library, except those in <see cref="BuiltIns"/>: it could call itself.
     /// </summary>
     private static readonly Dictionary<string, string> Bodies = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -109,18 +117,18 @@ internal static class LegacyFunctions
         ["mod"] = "begin return p1 - p1 / p2 * p2; end", // whole numbers, so the division drops the remainder
         ["div"] = "begin return p1 / p2; end",
         ["pi"] = "begin return cast(884279719003555 as double precision) / 281474976710656; end", // exact; Firebird reads 3.14159... one bit off
-        ["ascii_char"] = $"begin return case when p1 = 0 then '' else cast(substring({AllBytes} from p1 for 1) as {{returns}}) end; end", // a zero byte ended the old library's text
-        ["ascii_val"] = $"declare code integer; begin code = position(cast(substring(p1 from 1 for 1) as varchar(4) character set octets), {AllBytes}); return case when code > 127 then code - 256 else code end; end", // it used signed bytes
-        ["lower"] = "begin return lower(cast(p1 as varchar({length}) character set none)); end", // only A to Z, like the library
-        ["lpad"] = "declare pad {returns} = ''; begin if (p2 < 0) then return null; while (p3 <> '' and char_length(pad) + char_length(p1) < p2) do pad = pad || p3; return left(pad, maxvalue(p2 - char_length(p1), 0)) || left(p1, p2); end",
-        ["rpad"] = "declare padded {returns}; begin if (p2 < 0) then return null; padded = left(p1, p2); while (p3 <> '' and char_length(padded) < p2) do padded = padded || left(p3, p2 - char_length(padded)); return padded; end",
-        ["ltrim"] = "begin return trim(leading from p1); end",
-        ["rtrim"] = "begin return trim(trailing from p1); end",
-        ["strlen"] = "begin return octet_length(p1); end",
-        ["substr"] = "begin return case when p2 > p3 or p2 < 1 or p3 < 1 then '' else substring(p1 from p2 for p3 - p2 + 1) end; end",
-        ["substrlen"] = "begin return case when p2 < 1 or p3 < 1 then '' else substring(p1 from p2 for p3) end; end",
+        ["ascii_char"] = $"declare code integer; begin code = p1 - p1 / 256 * 256; if (code < 0) then code = code + 256; return case when code = 0 then '' else cast(substring({AllBytes} from code for 1) as {{returns}}) end; end", // a zero byte ended the old library's text
+        ["ascii_val"] = $"declare code integer; begin if (p1 is null) then return 0; if (octet_length(s1) = 0) then return {{empty}}; code = position(substring(s1 from 1 for 1), {AllBytes}); return case when code > 127 then code - 256 else code end; end", // it used signed bytes
+        ["lower"] = "begin return lower(cast(s1 as varchar({bytes1}) character set none)); end", // only A to Z, like the library
+        ["lpad"] = "declare pad varchar({bytes0}) character set octets = ''; begin if (p2 < 0) then return null; while (octet_length(s3) > 0 and octet_length(pad) + octet_length(s1) < p2) do pad = pad || substring(s3 from 1 for p2 - octet_length(s1) - octet_length(pad)); return pad || substring(s1 from 1 for p2); end",
+        ["rpad"] = "declare padded varchar({bytes0}) character set octets; begin if (p2 < 0) then return null; padded = substring(s1 from 1 for p2); while (octet_length(s3) > 0 and octet_length(padded) < p2) do padded = padded || substring(s3 from 1 for p2 - octet_length(padded)); return padded; end",
+        ["ltrim"] = "begin return trim(leading ' ' from s1); end",
+        ["rtrim"] = "begin return trim(trailing ' ' from s1); end",
+        ["strlen"] = "begin return octet_length(s1); end",
+        ["substr"] = "begin return case when p2 > p3 or p2 < 1 or p3 < 1 then '' else substring(s1 from p2 for p3 - p2 + 1) end; end",
+        ["substrlen"] = "begin return case when p2 < 1 or p3 < 1 then '' else substring(s1 from p2 for p3) end; end",
         ["srand"] = "begin return rand(); end",
-        ["atan2"] = "begin return atan2(p1, p2); end", ["log"] = "begin return log(p1, p2); end",
+        ["atan2"] = "begin return case when p1 = 0 and p2 = 0 then 0 else atan2(p1, p2) end; end", ["log"] = "begin return case when p1 = 0 and p2 > 0 then 0 else log(p1, p2) end; end",
         ["bin_and"] = "begin return bin_and(p1, p2); end", ["bin_or"] = "begin return bin_or(p1, p2); end", ["bin_xor"] = "begin return bin_xor(p1, p2); end",
         ["acos"] = "begin return acos(p1); end", ["asin"] = "begin return asin(p1); end", ["atan"] = "begin return atan(p1); end",
         ["cos"] = "begin return cos(p1); end", ["cosh"] = "begin return cosh(p1); end", ["cot"] = "begin return cot(p1); end",
@@ -129,28 +137,100 @@ internal static class LegacyFunctions
         ["tan"] = "begin return tan(p1); end", ["tanh"] = "begin return tanh(p1); end",
     };
 
-    /// <summary>SQL that turns a function into one written in SQL, or null when Firebird's script does it, or nothing can.</summary>
-    public static string? Replacement(ExternalFunction function, Engine target)
+    /// <summary>
+    /// The same for fbudf, after examples/udf/fbudf.cpp. Its own way of rounding is kept: a half always goes up, and what
+    /// is cut off goes down. Adding months or years drops the fraction of the second, and a leap day becomes 1 March.
+    /// The names of days depend on the language of the server, so those functions are left to Firebird's script.
+    /// </summary>
+    private static readonly Dictionary<string, string> OtherBodies = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (Replaceable(target).Contains(function.Name) || IsBuiltIn(function) || function.ReturnPosition != 0) return null;
-        if (!function.EntryPoint.StartsWith(EntryPrefix, StringComparison.OrdinalIgnoreCase) || !Bodies.TryGetValue(function.EntryPoint[EntryPrefix.Length..], out var body)) return null;
-        var types = function.Arguments.ToDictionary(argument => argument.Position, SqlType);
-        if (types.Values.Contains(null) || !types.TryGetValue(0, out var returns)) return null;
-        var parameters = string.Join(", ", types.Where(type => type.Key > 0).OrderBy(type => type.Key).Select(type => $"p{type.Key} {type.Value}"));
-        body = body.Replace("{length}", Characters(function.Arguments[0]).ToString(), StringComparison.Ordinal).Replace("{returns}", returns, StringComparison.Ordinal);
-        return $"alter function {Sql.Quote(function.Name)}{(parameters == "" ? "" : $" ({parameters})")} returns {returns} as {body}";
+        ["idNvl"] = "begin return coalesce(p1, p2); end",
+        ["sNvl"] = "begin return coalesce(p1, p2); end",
+        ["iNullIf"] = "begin return case when p1 = p2 or p2 is null then null else p1 end; end",
+        ["dNullIf"] = "begin return case when p1 = p2 or p2 is null then null else p1 end; end",
+        ["sNullIf"] = "begin return case when p2 is null or octet_length(s1) = octet_length(s2) and s1 = s2 then null else p1 end; end",
+        ["right"] = "begin return case when p2 < 0 then null when octet_length(s1) <= p2 then s1 else substring(s1 from octet_length(s1) - p2 + 1) end; end",
+        ["addDay"] = "begin return dateadd(p2 day to p1); end",
+        ["addDay2"] = "begin return dateadd(p2 day to p1); end",
+        ["addWeek"] = "begin return dateadd(p2 week to p1); end",
+        ["addMonth"] = $"declare d1 date; declare days integer; begin d1 = dateadd(p2 month to {MonthOf}); days = extract(day from dateadd(-1 day to dateadd(1 month to d1))); return dateadd({SecondsOf} second to cast(dateadd(minvalue(extract(day from p1), days) - 1 day to d1) as timestamp)); end",
+        ["addYear"] = $"begin return dateadd({SecondsOf} second to cast(dateadd(extract(day from p1) - 1 day to dateadd(p2 year to {MonthOf})) as timestamp)); end",
+        ["addMilliSecond"] = "begin return dateadd(p2 millisecond to p1); end",
+        ["addSecond"] = "begin return dateadd(p2 second to p1); end",
+        ["addMinute"] = "begin return dateadd(p2 minute to p1); end",
+        ["addHour"] = "begin return dateadd(p2 hour to p1); end",
+        ["isLeapYear"] = "declare y integer; begin y = extract(year from p1); return case when y - y / 4 * 4 = 0 and y - y / 100 * 100 <> 0 or y - y / 400 * 400 = 0 then 1 else 0 end; end",
+        ["fbtruncate"] = "begin return -ceil(-p1); end",
+        ["fbround"] = "begin return -ceil(-(p1 + 0.5)); end",
+        ["power"] = "begin if (p1 = 0 and p2 < 0) then return null; if (p1 < 0 and p2 = ceil(p2) and p2 between -1e15 and 1e15) then return power(p1, cast(p2 as bigint)); return power(p1, p2); end",
+        ["string2blob"] = "begin return s1; end",
+    };
+
+    private const string MonthOf = "dateadd(1 - extract(day from p1) day to cast(p1 as date))", SecondsOf = "datediff(second from cast(cast(p1 as date) as timestamp) to p1)";
+
+    /// <summary>SQL that turns a function into one written in SQL, or null when only Firebird's script does it, or nothing can.</summary>
+    public static string? Replacement(ExternalFunction function)
+    {
+        if (IsBuiltIn(function)) return null;
+        var isOurs = function.EntryPoint.StartsWith(EntryPrefix, StringComparison.OrdinalIgnoreCase);
+        if (!(isOurs ? Bodies.TryGetValue(function.EntryPoint[EntryPrefix.Length..], out var body) : OtherBodies.TryGetValue(function.EntryPoint, out body))) return null;
+        // It would call itself, for ever.
+        if (function.Name == "CEIL") body = body.Replace("ceil(", "ceiling(", StringComparison.Ordinal);
+        if (function.Name == "POWER") return null;
+
+        // The library writes its answer into one of the arguments, or returns it (0).
+        var result = function.Arguments.Find(argument => argument.Position == function.ReturnPosition);
+        var arguments = function.Arguments.Where(argument => argument.Position > 0 && argument != result).OrderBy(argument => argument.Position).ToList();
+        if (result is null || TypeOfResult(result) is not { } returns || arguments.Exists(argument => TypeOf(argument) is null)) return null;
+
+        // An empty CHAR(1) reaches a library as a blank.
+        body = body.Replace("{returns}", returns, StringComparison.Ordinal).Replace("{empty}", arguments.FirstOrDefault()?.Type == 14 ? "32" : "0", StringComparison.Ordinal)
+            .Replace("{bytes0}", Bytes(result).ToString(), StringComparison.Ordinal);
+        var (parameters, declarations, preparations) = (new List<string>(), "", "");
+        foreach (var (argument, i) in arguments.Select((argument, i) => (argument, i + 1)))
+        {
+            body = body.Replace($"{{bytes{i}}}", Bytes(argument).ToString(), StringComparison.Ordinal);
+            parameters.Add($"p{i} {TypeOf(argument)}");
+            if (argument.KeepsNull) preparations += $"if (p{i} is null) then return null; ";
+            if (IsText(argument))
+            {
+                declarations += $"declare s{i} varchar({Bytes(argument)}) character set octets; ";
+                preparations += argument.IsDescribed ? $"s{i} = p{i}; " : $"s{i} = coalesce(p{i}, ''); ";
+            }
+            // A date of nothing but zeros.
+            else if (!argument.IsDescribed) preparations += $"p{i} = coalesce(p{i}, {argument.Type switch { 12 => "date '1858-11-17'", 35 => "timestamp '1858-11-17 00:00'", _ => "0" }}); ";
+        }
+        var begin = body.IndexOf("begin ", StringComparison.Ordinal) + "begin ".Length;
+        return $"alter function {Sql.Quote(function.Name)}{(parameters.Count == 0 ? "" : $" ({string.Join(", ", parameters)})")} returns {returns} as {declarations}{body[..begin]}{preparations}{body[begin..]}";
     }
 
-    private static int Characters(FunctionArgument argument) => Math.Clamp(argument.Length, 1, 32764 / argument.BytesPerCharacter);
+    private static bool IsText(FunctionArgument argument) => argument.Type is 14 or 37 or 40;
 
-    private static string? SqlType(FunctionArgument argument) => argument.Type switch
+    private static int Bytes(FunctionArgument argument) => Characters(argument) * argument.BytesPerCharacter;
+
+    private static int Characters(FunctionArgument argument) =>
+        argument is { IsDescribed: true } ? 32764 / argument.BytesPerCharacter : Math.Clamp(argument.Length, 1, 32764 / argument.BytesPerCharacter);
+
+    /// <summary>What a function takes. By descriptor it was given any number of digits, whatever its declaration said.</summary>
+    private static string? TypeOf(FunctionArgument argument) =>
+        argument.Type is 7 or 8 or 16 ? argument.IsDescribed ? "numeric(38, 18)" : argument.Scale == 0 ? TypeOfResult(argument) : null
+        : IsText(argument) ? $"varchar({Characters(argument)}){Charset(argument)}"
+        : TypeOfResult(argument);
+
+    /// <summary>What it returns is what its declaration says, because sums are calculated with as many digits.</summary>
+    private static string? TypeOfResult(FunctionArgument argument) => argument.Type switch
     {
-        7 when argument.Scale == 0 => "smallint",
-        8 when argument.Scale == 0 => "integer",
-        16 when argument.Scale == 0 => "bigint",
+        7 => argument.Scale == 0 ? "smallint" : $"numeric(4, {-argument.Scale})",
+        8 => argument.Scale == 0 ? "integer" : $"numeric(9, {-argument.Scale})",
+        16 => argument.Scale == 0 ? "bigint" : $"numeric(18, {-argument.Scale})",
         10 => "float",
+        12 => "date",
         27 => "double precision",
-        14 or 37 or 40 => $"varchar({Characters(argument)}){(argument.Charset is null ? "" : $" character set {argument.Charset}")}",
+        35 => "timestamp",
+        261 => "blob",
+        _ when IsText(argument) => $"varchar({Math.Clamp(argument.Length, 1, 32764 / argument.BytesPerCharacter)}){Charset(argument)}",
         _ => null,
     };
+
+    private static string Charset(FunctionArgument argument) => argument.Charset is null ? "" : $" character set {argument.Charset}";
 }

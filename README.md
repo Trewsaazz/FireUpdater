@@ -48,8 +48,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   or the old login method switched on.
 - Users and passwords are not in the database. `fireupdater users` makes a script for them. The script contains
   passwords or hashes, so keep it private and delete it after use.
-- Replaced library functions return NULL when given NULL, where most old ones returned 0 or empty text. Impossible
-  calculations, such as `MOD(X, 0)`, give an error instead of infinity. Look for code such as `STRLEN(X) = 0`.
+- Replaced library functions give the same answers as before. Only mathematics such as `SIN` and `BIN_AND` give NULL for
+  NULL, where the library calculated with 0. The report names the ones a database has.
 - Functions from other vendors' libraries cannot be converted. The report lists them and what uses them.
 - Aliases and server settings are outside the database: `fireupdater settings` shows what the new server needs, and
   `fireupdater test` tells why a program cannot sign in. The files of external tables are moved by hand.

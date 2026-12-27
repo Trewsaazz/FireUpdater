@@ -332,6 +332,9 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.31 Reading a server could raise a generator of the original.** A computed column or a CHECK with `GEN_ID`, by
       itself or in a procedure or function, was calculated to compare it, and raising a generator is never undone. Such
       code is found first now and does not run on a server. *Seen*
+- [x] **8.32 The functions of ib_udf and fbudf give exactly the old answers.** Compared with the libraries themselves on
+      3,500 calls. `LPAD(X, 10, ' ')` added nothing, NULL gave NULL instead of 0 or empty text, and Firebird's own script,
+      which was used for fbudf, rounds 0.4999 to 1 and cuts -7 off to -8. *Seen*
 - [x] **8.24 Ship Firebird 5.0.5,** released on 2026-12-25.
 
 **Done when** every item has a test that failed before the fix and passes after it.

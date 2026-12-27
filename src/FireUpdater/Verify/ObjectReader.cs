@@ -223,8 +223,8 @@ internal sealed class ObjectReader(Database database, Encoding? encoding, bool o
             using var rows = database.Query($"select distinct rdb$dependent_name, rdb$dependent_type from rdb$dependencies where rdb$depended_on_name = {Sql.Text(name)} and rdb$depended_on_type = 15");
             while (rows.Read()) users.Add(DescribeDependent(Display(rows.RawName(0)), (int)rows.Number(1)));
             var arguments = new List<FunctionArgument>();
-            using var parts = database.Query($"select a.rdb$argument_position, a.rdb$field_type, a.rdb$field_length, a.rdb$field_scale, c.rdb$character_set_name, c.rdb$bytes_per_character from rdb$function_arguments a left join rdb$character_sets c on c.rdb$character_set_id = a.rdb$character_set_id where a.rdb$function_name = {Sql.Text(name)} order by 1");
-            while (parts.Read()) arguments.Add(new FunctionArgument((int)parts.Number(0), (int)parts.Number(1), (int)parts.Number(2), (int)parts.Number(3), parts.IsNull(4) ? null : parts.RawName(4), Math.Max(1, (int)parts.Number(5))));
+            using var parts = database.Query($"select a.rdb$argument_position, a.rdb$field_type, a.rdb$field_length, a.rdb$field_scale, c.rdb$character_set_name, c.rdb$bytes_per_character, a.rdb$mechanism from rdb$function_arguments a left join rdb$character_sets c on c.rdb$character_set_id = a.rdb$character_set_id where a.rdb$function_name = {Sql.Text(name)} order by 1");
+            while (parts.Read()) arguments.Add(new FunctionArgument((int)parts.Number(0), (int)parts.Number(1), (int)parts.Number(2), (int)parts.Number(3), parts.IsNull(4) ? null : parts.RawName(4), Math.Max(1, (int)parts.Number(5)), (int)parts.Number(6)));
             result.Functions.Add(new ExternalFunction(Display(name), module, entry, users) { Arguments = arguments, ReturnPosition = returned });
         }
     }

@@ -94,10 +94,14 @@ damages pages at random and expects either a refusal or an identical result.
 
 Firebird 4.0 has no ib_udf and fbudf. `LegacyFunctions` replaces their functions in three ways:
 
-- **Firebird's own script** (`udf_replace.sql`), limited to these two libraries. It goes by name alone, and would also
-  replace another vendor's `TRUNCATE`.
-- **Functions in SQL** for what the script skips and for functions with another name, such as `ABS`, `MOD` and `LPAD`.
-  They keep the declared types and follow the library's source, because code such as `MOD(A, B) / 2` depends on that.
+- **Functions in SQL** for nearly all of them, whatever name the database gave them. They keep the declared types and
+  follow the library's source, because code such as `MOD(A, B) / 2` depends on that: they count bytes, take NULL for 0 or
+  empty text unless the function was declared with `NULL`, and round as the library did. `ProblemTests` compares them
+  with the libraries themselves, which the 2.5 engine still has.
+- **Firebird's own script** (`udf_replace.sql`) for the few that are left, such as `DOW`, whose answer depends on the
+  language of the server. The script is limited to these two libraries, because it goes by name alone and would also
+  replace another vendor's `TRUNCATE`. For the others it is not good enough: its `ROUND(0.4999)` is 1, its `TRUNCATE(0)`
+  is -1, and its texts end after 255 characters.
 - **The built-in function** for plain mathematics, such as `SIN` and `SQRT`. Stored code still calls the declared
   function, and SQL cannot name the built-in one beside it. So the calls are changed in the backup on its way, one byte
   each, and the declaration is dropped. Firebird refuses the drop when a call was missed, and the user is told.
