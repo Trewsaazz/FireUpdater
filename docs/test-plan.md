@@ -298,8 +298,9 @@ be found.
 - [ ] Windows 10 and 11, Server 2016, 2019, 2022 and 2025, freshly installed, with nothing else on them
 - [ ] Windows on ARM
 - [ ] Windows in Spanish, German, Russian, Japanese and Turkish, and with UTF-8 as its system code page
-- [ ] A user without administrator rights, and a server without a desktop
-- [ ] The zip as it is downloaded: unpacked to a path with spaces, on a USB stick, and with SmartScreen on
+- [ ] A user without administrator rights, and a server without a desktop. By hand: all tests ran without such rights
+- [ ] The zip as it is downloaded: unpacked to a path with spaces, on a USB stick, and with SmartScreen on. By hand: a path
+      with spaces and accents, and every file with the mark that Windows gives to downloads, started from a terminal
 
 ## 15. Size and speed
 
