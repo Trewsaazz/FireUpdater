@@ -126,7 +126,9 @@ from 2.0 are refused, as they should be.
 - [x] Duplicates in a unique index are never called identical
 - [x] Damaged data and blob pages stop the run, and every such table is named (10.10)
 - [x] Dialect 1, read-only, and left in shutdown
-- [x] Refused with a reason: shadow files, locked for nbackup, encrypted, split over files, older than 2.0
+- [x] Refused with a reason: shadow files, locked for nbackup, encrypted, older than 2.0
+- [x] Split over several files, full and nearly empty, moved to another folder, with a part missing, cut or of another
+      database (10.9)
 - [x] Duplicate keys and broken foreign keys, with the rows named by `check` (8.6)
 - [x] Rows that break a check or the rule of a domain (10.6)
 - [x] Each type of page damaged, at random: pointer, data, index, blob, transactions, generators. The header is below

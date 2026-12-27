@@ -201,7 +201,7 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact]
-    public async Task An_encrypted_or_split_database_is_refused()
+    public async Task An_encrypted_database_is_refused()
     {
         var encrypted = _folder.File("encrypted.fdb");
         await _folder.Sql("3.0", encrypted, "create table t (id integer);", create: "");
@@ -210,8 +210,7 @@ public sealed class ProgramTests : IDisposable
         await File.WriteAllBytesAsync(encrypted, bytes, TestFolder.Cancel);
         Assert.Contains("encrypted", Assert.Throws<UserException>(() => HeaderPage.Read(encrypted)).Message);
 
-        await _folder.Sql("2.5", _folder.File("split.fdb"), "create table t (id integer);", create: $"file '{_folder.File("split.2")}' starting at page 300");
-        Assert.Contains("several files", Assert.Throws<UserException>(() => HeaderPage.Read(_folder.File("split.fdb"))).Message);
+
     }
 
     [Fact]

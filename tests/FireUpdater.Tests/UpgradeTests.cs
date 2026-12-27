@@ -41,6 +41,46 @@ public sealed class UpgradeTests : IDisposable
         Assert.Equal("mine", await File.ReadAllTextAsync(_folder.File("fb20-clean.fb50.fdb"), TestFolder.Cancel));
     }
 
+    [Theory]
+    [InlineData("2.5", true), InlineData("3.0", true), InlineData("4.0", true), InlineData("2.5", false), InlineData("3.0", false), InlineData("4.0", false)]
+    public async Task A_database_split_over_several_files_becomes_one(string engine, bool isFull)
+    {
+        Directory.CreateDirectory(_folder.File("original"));
+        string Original(string name) => _folder.File(Path.Combine("original", name));
+        await _folder.Sql(engine, Original("a.fdb"), $"""
+            create table t (id integer not null primary key, v varchar(1000));
+            set term ^;
+            execute block as declare i integer = 0; begin while (i < {(isFull ? 1500 : 3)}) do begin insert into t values (:i, rpad('', 1000, 'x' || :i)); i = i + 1; end end^
+            set term ;^
+            """, create: $"page_size 4096 length 300 pages file '{Original("a.2")}' starting at page 301 length 100 pages file '{Original("a.3")}'");
+        // A copy in another folder still names the files of the original, which can have changed since.
+        string[] files = ["a.fdb", "a.2", "a.3"];
+        foreach (var name in files) File.Copy(Original(name), _folder.File(name));
+        foreach (var name in files[1..]) File.WriteAllText(Original(name), "changed");
+        var before = files.Select(name => TestFolder.Hash(_folder.File(name))).ToList();
+
+        var result = await _folder.Upgrade(_folder.Options(_folder.File("a.fdb")));
+
+        Assert.True(result.Verified, Describe(result));
+        Assert.Equal(isFull ? 1500 : 3, result.Rows);
+        Assert.Equal(3, Assert.Single(result.Problems, problem => problem.Title.Contains("split over 3 files")).Items.Count);
+        Assert.Equal(before, files.Select(name => TestFolder.Hash(_folder.File(name))));
+        Assert.Equal("0", await _folder.Value("5.0", result.Output!.Path, "select count(*) from rdb$files"));
+        Assert.DoesNotContain(await Verifier.Run(Location.Parse(_folder.File("a.fdb")), result.Output!, _folder.Options(_folder.File("a.fdb")), _folder, TestFolder.Cancel), difference => difference.Severity == Severity.Error);
+
+        Assert.Contains("is part 2", Assert.Throws<UserException>(() => HeaderPage.Read(_folder.File("a.2"))).Message);
+        if (isFull)
+        {
+            using (var cut = new FileStream(_folder.File("a.fdb"), FileMode.Open)) cut.SetLength(cut.Length - 4096);
+            Assert.Contains("shorter", (await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options(_folder.File("a.fdb"))))).Message);
+        }
+        File.Copy(_folder.File("a.3"), _folder.File("a.2"), overwrite: true);
+        Assert.Contains("is not part 2", (await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options(_folder.File("a.fdb"))))).Message);
+        File.Delete(_folder.File("a.2"));
+        File.Delete(Original("a.2"));
+        Assert.Contains("part 2 of a.fdb, is not there", (await Assert.ThrowsAsync<UserException>(() => _folder.Check(_folder.Options(_folder.File("a.fdb"))))).Message);
+    }
+
     [Fact]
     public async Task A_file_in_use_is_refused()
     {

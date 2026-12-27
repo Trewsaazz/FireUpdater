@@ -54,6 +54,8 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         var raw = At(18);
         var major = raw & 0x7FFF;
         if (!IsPageSize(pageSize)) throw NotADatabase(path);
+        if (raw == 0 && At(SequenceOffset) > 0)
+            throw new UserException($"{Path.GetFileName(path)} is part {At(SequenceOffset) + 1} of a database that is split over several files.", "Give the first file, and keep the others in the same folder.");
         // Firebird marks its files since 2.0, where InterBase went its own way.
         if ((raw & 0x8000) == 0 && major >= 11)
             throw new UserException($"{Path.GetFileName(path)} is an InterBase database (on-disk structure {major}), not a Firebird one.",
@@ -72,12 +74,40 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         if ((flags & BackupMask) != 0)
             throw new UserException($"{Path.GetFileName(path)} is locked for an nbackup copy, so recent changes are in a separate .delta file.",
                 "Unlock it on its own server first: nbackup -N <database>.");
-        if (HasSecondFile(page, major, pageSize))
-            throw new UserException($"{Path.GetFileName(path)} is split over several files.",
-                major == 10 ? "Back it up with its own gbak, and give the backup to FireUpdater." : "Upgrade it through its server instead: fireupdater upgrade SERVER:PATH --to VERSION.");
+        var next = NextFile(page, major);
+        if (next is not null && major == 10)
+            throw new UserException($"{Path.GetFileName(path)} is split over several files.", "Back it up with its own gbak, and give the backup to FireUpdater.");
 
         return new HeaderPage(major, At(major <= 11 ? 62 : 64), pageSize,
-            (flags & (major <= 11 ? 0x100 : 0x10)) != 0 ? 3 : 1, (flags & ReadOnlyFlag(major)) != 0);
+            (flags & (major <= 11 ? 0x100 : 0x10)) != 0 ? 3 : 1, (flags & ReadOnlyFlag(major)) != 0) { Files = next is null ? [] : FindFiles(path, next, major) };
+    }
+
+    /// <summary>All files of a database that is split over several, in order and with the first; otherwise empty.</summary>
+    public IReadOnlyList<PartFile> Files { get; init; } = [];
+
+    /// <param name="LastPage">The number of its last page in the whole database, or null for the last file.</param>
+    public sealed record PartFile(string Path, uint? LastPage);
+
+    private const int SequenceOffset = 40, EndOffset = 66;
+
+    private static List<PartFile> FindFiles(string first, PartFile next, int major)
+    {
+        var files = new List<PartFile> { new(first, next.LastPage) };
+        for (var following = next; following is not null;)
+        {
+            var name = $"part {files.Count + 1} of {Path.GetFileName(first)}";
+            // Beside the first file before where the header says: that can still be the original of a copy.
+            var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(first))!, Path.GetFileName(following.Path));
+            if (!File.Exists(path)) path = following.Path;
+            if (!File.Exists(path)) throw new UserException($"{following.Path}, {name}, is not there.", $"This database is split over several files. Put all of them in the folder of {Path.GetFileName(first)}.");
+            var page = new byte[1024];
+            using (var file = OpenShared(path))
+                if (file.ReadAtLeast(page, page.Length, throwOnEndOfStream: false) < page.Length || page[0] != 1 || BinaryPrimitives.ReadUInt16LittleEndian(page.AsSpan(SequenceOffset)) != files.Count)
+                    throw new UserException($"{path} is not {name}.", "A file of another database has its name. Put the right one in its place.");
+            following = NextFile(page, major);
+            files.Add(new PartFile(path, following?.LastPage));
+        }
+        return files;
     }
 
     /// <summary>
@@ -123,13 +153,66 @@ internal sealed record HeaderPage(int OdsMajor, int OdsMinor, int PageSize, int 
         }
     }
 
-    private static bool HasSecondFile(byte[] page, int major, int pageSize)
+    /// <summary>Entries of type, length and data follow the fixed part of the header.</summary>
+    private static IEnumerable<(int Type, Range Data)> Entries(byte[] page, int major)
     {
-        // Entries of <type> <length> <data> follow the fixed part of the header.
-        var secondFile = major <= 11 ? 3 : 2;
-        for (var at = major switch { 10 or 11 => 96, 12 => 132, _ => 128 }; at + 1 < Math.Min(page.Length, pageSize) && page[at] != 0; at += page[at + 1] + 2)
-            if (page[at] == secondFile) return true;
-        return false;
+        for (var at = major switch { 10 or 11 => 96, 12 => 132, _ => 128 }; at + 1 < page.Length && page[at] != 0 && at + 2 + page[at + 1] <= page.Length; at += page[at + 1] + 2)
+            yield return (page[at], (at + 2)..(at + 2 + page[at + 1]));
+    }
+
+    /// <summary>The types of the entries with the name of the next file and the last page of this one.</summary>
+    private static (int NextFile, int LastPage) EntryTypes(int major) => major <= 11 ? (3, 4) : (2, 3);
+
+    /// <summary>The next file of a split database, with the last page of this one, or null.</summary>
+    private static PartFile? NextFile(byte[] page, int major)
+    {
+        var types = EntryTypes(major);
+        var (name, last) = ((string?)null, 0u);
+        foreach (var (type, data) in Entries(page, major))
+        {
+            if (type == types.NextFile) name = Firebird.TextRepair.Lenient(page[data]);
+            if (type == types.LastPage && page[data] is { Length: 4 } number) last = BinaryPrimitives.ReadUInt32LittleEndian(number);
+        }
+        return name is null ? null : new PartFile(name, last);
+    }
+
+    /// <summary>
+    /// Writes a split database into one file. Every file but the first starts with a header of its own, which is left out,
+    /// and the header of the first no longer names another.
+    /// </summary>
+    public async Task Join(Stream to, CancellationToken cancel)
+    {
+        long pages = 0;
+        var buffer = new byte[1 << 20];
+        for (var i = 0; i < Files.Count; i++)
+        {
+            await using var from = OpenShared(Files[i].Path);
+            if (i > 0) from.Position = PageSize;
+            // A file can be longer than what is used of it.
+            var left = Files[i].LastPage is { } last ? (last + 1 - pages) * PageSize : long.MaxValue;
+            var written = 0L;
+            for (int read; left > 0 && (read = await from.ReadAsync(buffer.AsMemory(0, (int)Math.Min(left, buffer.Length)), cancel)) > 0; left -= read, written += read)
+                await to.WriteAsync(buffer.AsMemory(0, read), cancel);
+            pages += written / PageSize;
+            if (left == 0 || Files[i].LastPage is null) continue;
+            // This file is not full yet, so nothing is in the next ones but the two pages they were created with.
+            if (Files.Skip(i + 1).Any(file => new FileInfo(file.Path).Length > 2 * PageSize))
+                throw new UserException($"{Files[i].Path} is shorter than the database says.", Firebird.FirebirdException.DamageAdvice);
+            break;
+        }
+
+        var page = new byte[1024];
+        to.Position = 0;
+        await to.ReadExactlyAsync(page, cancel);
+        var types = EntryTypes(OdsMajor);
+        var entries = Entries(page, OdsMajor).ToList();
+        var (start, end) = (entries[0].Data.Start.Value - 2, entries[^1].Data.End.Value);
+        var kept = entries.Where(entry => entry.Type != types.NextFile && entry.Type != types.LastPage).SelectMany(entry => page[(entry.Data.Start.Value - 2)..entry.Data.End.Value]).ToArray();
+        page.AsSpan(start, end - start).Clear();
+        kept.CopyTo(page, start);
+        BinaryPrimitives.WriteUInt16LittleEndian(page.AsSpan(EndOffset), (ushort)(start + kept.Length));
+        to.Position = 0;
+        await to.WriteAsync(page, cancel);
     }
 
     private static UserException NotADatabase(string path) =>

@@ -147,8 +147,9 @@ internal sealed partial class WorkArea : IDisposable
     {
         var copy = File(name);
         await using (var from = HeaderPage.OpenShared(file))
-        await using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
-            await from.CopyToAsync(to, 4 << 20, cancel);
+        await using (var to = new FileStream(copy, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))
+            if (header is { Files.Count: > 0 }) await header.Join(to, cancel);
+            else await from.CopyToAsync(to, 4 << 20, cancel);
         if (header is not null) HeaderPage.MakeCopyReadOnly(copy, header.OdsMajor);
     }
 

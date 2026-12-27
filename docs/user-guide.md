@@ -15,6 +15,8 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 
 ## Before you start
 
+- **A database in several files** is upgraded by giving the first one. Keep the others in the same folder. The new
+  database is one file.
 - **Close the programs that use the database,** or upgrade it through its server (see below).
 - **Have free space** for about two and a half times the size of the database. With `--work` on another disk, the disk
   of the result needs one and a half times.

@@ -39,7 +39,7 @@ included. How to use it is in the [user guide](docs/user-guide.md).
   text typed in two different old character sets comes out half right.
 - Prefer upgrading the file over upgrading through a server when old text needs repair. Most of it can only be corrected
   in a copy of the file, and FireUpdater says so when it matters.
-- A database split over several files can only be upgraded through its server, or from a backup (`.fbk`, `.gbk`).
+- A database of Firebird 1.x that is split over several files can only be upgraded from a backup.
 
 **After**
 

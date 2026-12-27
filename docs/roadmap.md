@@ -355,7 +355,8 @@ The full list, with what is covered today, is in [test-plan.md](test-plan.md). T
 - [x] **10.8 Say what will behave differently.** Firebird 4.0 gives `CURRENT_TIMESTAMP` a time zone and calculates with
       larger numbers, which old client programs may not understand. The check lists code that makes text out of the time,
       which now ends with the zone, and the report mentions the `DataTypeCompatibility` setting
-- [ ] **10.9 Databases split over several files,** without needing their server
+- [x] **10.9 Databases split over several files,** without needing their server: from 2.0 on, the working copy is one file.
+      For Firebird 1.x their own `gbak` is still needed
 - [x] **10.10 Damaged databases:** list every table that cannot be read, not only the first, and explain the engine's
       many words for damage. Repair stays a person's decision
 

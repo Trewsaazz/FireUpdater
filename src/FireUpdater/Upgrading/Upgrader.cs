@@ -119,12 +119,14 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
         }
 
         var backup = BackupFile.Read(_options.Source.Path);
-        var isOld = backup is null && HeaderPage.Read(_options.Source.Path).OdsMajor == 10;
+        var header = backup is null ? HeaderPage.Read(_options.Source.Path) : null;
+        var isOld = header?.OdsMajor == 10;
         view.Begin(backup is null ? "Copy" : "Unpack");
-        result.SourceVersion = backup?.Engine.Version ?? HeaderPage.Read(_options.Source.Path).Version;
+        result.SourceVersion = backup?.Engine.Version ?? header!.Version;
         RequireUpgrade(result.SourceVersion);
         await RequireTargetServer(session, cancel);
-        var size = new FileInfo(_options.Source.Path).Length;
+        string[] files = header is { Files.Count: > 0 } ? [.. header.Files.Select(file => file.Path)] : [_options.Source.Path];
+        var size = files.Sum(file => new FileInfo(file).Length);
         // The copy, a result that is a little larger, and room to sort its keys. A check needs no result.
         void RequireRoom(long database, long present)
         {
@@ -140,6 +142,8 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
             RequireRoom(size, size);
             result.Problems.Add(new Problem(ProblemKind.Attention, "This is a backup, not a database", [], $"{backup.Engine} restored it first, and the comparison starts from there. Whatever the backup itself left out cannot be noticed."));
         }
+        if (files.Length > 1)
+            result.Problems.Add(new Problem(ProblemKind.Attention, $"This database is split over {files.Length} files", [.. files], "The new one is a single file, because no version since 2.0 needs more. Check that these are the files you mean."));
         if (isOld)
             result.Problems.Add(new Problem(ProblemKind.Attention, $"This is a Firebird {result.SourceVersion} database", [],
                 "Firebird 1.5 made a backup of it and 2.0 restored that, with the same number of rows in every table. The comparison of the contents starts from there."));
