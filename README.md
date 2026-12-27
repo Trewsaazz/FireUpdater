@@ -35,8 +35,8 @@ included. How to use it is in the [user guide](docs/user-guide.md).
 - Free space needed: about two and a half times the size of the database. `--work` puts temporary files on another
   disk.
 - If it asks for a character set, look at the samples. A wrong answer changes accented letters for good in the new
-  database, and nothing can detect that afterwards. There is one answer for all names and one for all text in tables, so
-  text typed in two different old character sets comes out half right.
+  database, and nothing can detect that afterwards. There is one answer for all names. Text in
+  tables can have another one for each table and column.
 - Prefer upgrading the file over upgrading through a server when old text needs repair. Most of it can only be corrected
   in a copy of the file, and FireUpdater says so when it matters.
 - A database of Firebird 1.x that is split over several files can only be upgraded from a backup.

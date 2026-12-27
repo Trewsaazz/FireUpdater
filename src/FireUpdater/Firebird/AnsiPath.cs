@@ -7,7 +7,7 @@ namespace FireUpdater.Firebird;
 internal static partial class AnsiPath
 {
     [LibraryImport("kernel32")]
-    private static partial uint GetACP();
+    public static partial uint GetACP();
 
     /// <summary>Null when some letter is not in the code page.</summary>
     public static byte[]? TryEncode(string text)

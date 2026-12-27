@@ -150,6 +150,41 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains(why == "newer or older" ? "older than Firebird 1.0" : why, error.Message);
     }
 
+    /// <summary>People send it to strangers.</summary>
+    [Fact]
+    public async Task A_support_file_tells_about_the_problem_and_nothing_private()
+    {
+        await _folder.Sql("2.5", _folder.File("secretfile.fdb"), """
+            create table secrettable (secretcolumn integer not null primary key, "Secret Name" varchar(30), state varchar(20));
+            create table child (id integer, parent integer references secrettable);
+            create procedure secretproc returns (offset integer) as begin suspend; end^
+            insert into secrettable values (1, 'SECRETVALUE', 'secretstate')^
+            commit^
+            alter table secrettable add constraint secretrule check (state <> 'secretstate')^
+            alter table secrettable add secretnew varchar(5) not null^
+            comment on table secrettable is 'secretcomment'^
+            """.Replace("create procedure", "set term ^;\ncreate procedure") + "set term ;^", create: "");
+
+        var (code, output) = await Run("support", "secretfile.fdb");
+        var text = await File.ReadAllTextAsync(_folder.File("fireupdater-support.txt"), TestFolder.Cancel);
+
+        Assert.Equal(ExitCodes.Done, code);
+        Assert.Contains("structure 11.2", text);
+        Assert.Contains("must not be empty", text);
+        Assert.Contains("break the rule", text);
+        Assert.Contains("stopped", text);
+        Assert.DoesNotContain("secret", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Environment.UserName, text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Environment.MachineName, text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(ExitCodes.Failed, (await Run("support", "secretfile.fdb")).Code); // never over an older one
+
+        await File.WriteAllTextAsync(_folder.File("secretnote.txt"), "secret", TestFolder.Cancel);
+        await Run("support", "secretnote.txt", "--out", "second.txt");
+        text = await File.ReadAllTextAsync(_folder.File("second.txt"), TestFolder.Cancel);
+        Assert.Contains("is not a Firebird database", text);
+        Assert.DoesNotContain("secret", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The program reads the header itself, before any engine does.</summary>
     [Fact]
     public void Headers_without_sense_are_refused_or_read_but_never_break_the_program()

@@ -290,6 +290,10 @@ internal sealed partial class Upgrader(UpgradeOptions options, IProgressView vie
 
     private static void Describe(UpgradeResult result, Fingerprint source)
     {
+        foreach (var row in source.Objects.Values)
+            foreach (var (column, value) in row)
+                if (value is not null && (column.EndsWith("_NAME", StringComparison.Ordinal) || column is "RDB$USER" or "RDB$GRANTOR" or "RDB$FOREIGN_KEY")) result.Names.Add(value);
+        result.Names.UnionWith(source.Tables.Select(table => table.Name));
         result.Tables = source.Tables.Count;
         result.Rows = source.Tables.Sum(table => table.Rows);
         result.SourceDescription = $"{Words.Size(source.SizeInBytes)}, character set {source.Charset}, dialect {source.Dialect}";

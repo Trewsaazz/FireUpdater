@@ -219,6 +219,30 @@ internal sealed class UsersCommand : AsyncCommand<UsersSettings>
     }
 }
 
+internal sealed class SupportSettings : SourceSettings
+{
+    [CommandOption("--out <FILE>"), Description("The file to write"), DefaultValue("fireupdater-support.txt")]
+    public string Out { get; init; } = "fireupdater-support.txt";
+}
+
+internal sealed class SupportCommand : AsyncCommand<SupportSettings>
+{
+    public override async Task<int> ExecuteAsync(CommandContext context, SupportSettings settings, CancellationToken cancel)
+    {
+        var output = Path.GetFullPath(settings.Out);
+        if (File.Exists(output)) throw new UserException($"{output} already exists.", "Choose another name with --out.");
+        if (Directory.Exists(settings.Source)) throw new UserException("A support file is about one database.", "Give the file that makes the trouble.");
+        var view = new ConsoleView(AnsiConsole.Console);
+        try { await File.WriteAllTextAsync(output, await new SupportFile(view).Write(settings.ToOptions(), cancel), cancel); }
+        catch { view.Interrupt(); throw; }
+        AnsiConsole.WriteLine();
+        AnsiConsole.Write("  Support file   ");
+        Runner.WritePath(output);
+        AnsiConsole.WriteLine("  It holds versions, steps and messages, and no names, rows or passwords. Read it before you send it.");
+        return ExitCodes.Done;
+    }
+}
+
 internal sealed class SettingsSettings : CommandSettings
 {
     [CommandArgument(0, "<folder>"), Description("The folder of the old Firebird, or a copy of its .conf files")]

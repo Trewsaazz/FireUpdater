@@ -53,6 +53,7 @@ try
         config.AddCommand<VerifyCommand>("verify").WithDescription("Compare two databases of any version, row by row").WithExample("verify", "sales.fdb", "sales.fb50.fdb");
         config.AddCommand<TestCommand>("test").WithDescription("Sign in at a server as programs do, and explain what is in the way").WithExample("test", "newserver:sales", "--user", "MARIA");
         config.AddCommand<SettingsCommand>("settings").WithDescription("Show which aliases and settings of an old server the new one needs").WithExample("settings", @"C:\Firebird_2_5");
+        config.AddCommand<SupportCommand>("support").WithDescription("Check a database and write what a bug report needs, without names or data").WithExample("support", "sales.fdb");
         config.AddCommand<UsersCommand>("users").WithDescription("Turn an old server's accounts into a script for the new one").WithExample("users", "security2.fdb");
     });
     return await app.RunAsync(args, cancel.Token);

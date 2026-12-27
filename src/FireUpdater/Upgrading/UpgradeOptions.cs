@@ -37,6 +37,9 @@ internal sealed class UpgradeResult
     public List<Difference> Differences { get; set; } = [];
     public Location? Output { get; set; }
 
+    /// <summary>Every name in the database, for taking them out of a support file. Not in any report.</summary>
+    public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+
     /// <summary>True only when the comparison ran and everything matched.</summary>
     public bool Verified { get; set; }
 

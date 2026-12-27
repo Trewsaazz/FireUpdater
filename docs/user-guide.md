@@ -35,6 +35,7 @@ The new database is saved next to the old one, as `sales.fb50.fdb` for `sales.fd
 | `fireupdater users oldserver:C:\data\sales.fdb` | The same from the running server. Any database on it will do |
 | `fireupdater settings "C:\Program Files\Firebird\Firebird_2_5"` | Shows which aliases and settings of the old server the new one needs |
 | `fireupdater test newserver:sales --user MARIA` | Signs in as a program would, with a new and an old client library, and explains what is in the way |
+| `fireupdater support sales.fdb` | Checks the database and writes a file for a bug report: versions, steps and messages, without names, rows or passwords |
 
 Add `--help` to a command for its options. The common ones are `--out` for another name or folder, and `--work` for
 temporary files on another disk. `check` also says roughly how long the upgrade takes on this computer.

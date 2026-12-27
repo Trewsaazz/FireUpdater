@@ -10,7 +10,7 @@
 | `src/FireUpdater/Verify/` | Reading and comparing databases |
 | `src/FireUpdater/Upgrading/` | The upgrade steps, the checks, the users script, and the help with a new server (`ServerSettings`, `ConnectionTest`) |
 | `src/FireUpdater/Terminal/` | Banner, guided screen, commands, folders, progress as text and as JSON |
-| `src/FireUpdater/Reporting/` | HTML and JSON report, the report of a folder, and the log of unexpected errors |
+| `src/FireUpdater/Reporting/` | HTML and JSON report, the report of a folder, the support file, and the log of unexpected errors |
 | `tests/FireUpdater.Tests/` | Tests, against real engines and real servers |
 | `tests/fixtures/` | Databases made by real Firebird 1.5, 2.0 and 2.1, and the SQL they come from |
 | `eng/fetch-engines.ps1` | Downloads the Firebird kits by pinned hash. The build runs it |
