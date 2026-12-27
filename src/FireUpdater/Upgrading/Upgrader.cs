@@ -299,6 +299,7 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
         result.Verified = result.Differences.All(difference => difference.Severity != Severity.Error);
         var wrong = result.Differences.Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).ToHashSet(StringComparer.Ordinal);
         result.TableRows = source.Tables.Select(table => new TableRows(table.Name, table.Rows, !wrong.Contains($"Table {table.Name}"))).ToList();
+        if (!result.Verified && _options.Source.IsServer) await ExplainByChanges(session, result, source, cancel);
         view.End(result.Verified ? $"{Words.Count(result.Tables, "table")}, {Words.Count(result.Rows, "row")}, all identical" : $"NOT identical: {Words.Count(wrong.Count, "difference")}");
 
         if (output.IsServer)
@@ -315,6 +316,17 @@ internal sealed class Upgrader(UpgradeOptions options, IProgressView view)
         try { await work.Publish(database, final, cancel); }
         catch (IOException) when (File.Exists(final)) { throw taken; } // another run was a moment faster
         result.Output = new Location(null, final);
+    }
+
+    /// <summary>Reads the source again. When others changed it in the meantime, that is why the result differs.</summary>
+    private static async Task ExplainByChanges(Session session, UpgradeResult result, Fingerprint source, CancellationToken cancel)
+    {
+        Fingerprint now;
+        try { now = await session.ReadSource(cancel); }
+        catch (Exception error) when (error is FirebirdException or UserException) { return; } // what was found out is worth more than this
+        var changed = Comparer.Compare(source, now, []).Where(difference => difference.Severity == Severity.Error).Select(difference => difference.What).Distinct().ToList();
+        if (changed.Count > 0)
+            result.Differences.Add(new Difference(Severity.Warning, "The original", $"was changed by others during the run: {string.Join(", ", changed.Take(10))}{(changed.Count > 10 ? $" and {changed.Count - 10:N0} more" : "")}. That explains differences. Run this again when nobody is working. To try it while people work, make a backup with the server's gbak, and upgrade the backup."));
     }
 
     /// <summary>Builds the indexes the restore left out because their function was not there yet.</summary>

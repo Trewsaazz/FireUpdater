@@ -111,6 +111,7 @@ public sealed class ServerTests : IDisposable
             Confirm = _ => { ChangeOn(old, "sales.fdb").GetAwaiter().GetResult(); return true; },
         }.Upgrade(TestFolder.Cancel);
         Assert.False(busy.Verified);
+        Assert.StartsWith("was changed by others during the run: Table ADDED_MEANWHILE", Assert.Single(busy.Differences, difference => difference.What == "The original").Detail);
     }
 
     private Task ChangeOn(PrivateServer server, string name) => RunOn(server, name, "create table added_meanwhile (id integer);");

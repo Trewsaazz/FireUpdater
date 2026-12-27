@@ -249,7 +249,9 @@ be found.
       writing the address. Open: behind a firewall, and a server that does not answer
 - [x] A server that stops in each step: it is said, no result is left here, and one that is left there is named
 - [ ] A connection that is slow, or loses packets. Seen by hand: Firebird gives up after a while, and that is said
-- [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup
+- [x] A change during the run is noticed, and named as the reason
+- [ ] Heavy work on the source during the run, by 50 users. The source must not notice more than a normal backup. By hand,
+      with 4.0: 50 connections kept writing without an error, and the run said what they changed
 - [x] A computed column or a rule that raises a generator does not change the source
 - [ ] An encrypted database read through its server
 

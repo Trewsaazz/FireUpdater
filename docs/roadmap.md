@@ -384,6 +384,12 @@ has to be reproduced. Every fix starts with a test that fails, as `AGENTS.md` as
 - [x] **8.49 Two releases of 4.0 side by side,** such as 4.0.0 and 4.0.7. When their programs start and end at the same time,
       Firebird can wait for minutes and then fail, and the run said that Firebird "refuses the structure of this database".
       Now it says that Firebird waited for another program. Beside a server that runs all the time nothing of that happens.
+- [x] **8.50 Servers that insist on another login method.** Srp224, Srp384 and Srp512 are offered too, and a server that
+      allows none of the known ones is explained, instead of "please check server firebird.log".
+- [x] **8.51 Library functions declared as both CEIL and CEILING.** Their replacements called each other, so four functions
+      were left as they were, and said to be so.
+- [x] **8.52 People who work during the run.** The result was called "not identical", and the reason was only a guess. Now the
+      source is read again, and what others changed is named.
 
 **Done when** every item has a test that failed before the fix and passes after it.
 
