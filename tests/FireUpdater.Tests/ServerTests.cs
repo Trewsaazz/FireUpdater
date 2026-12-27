@@ -206,6 +206,33 @@ public sealed class ServerTests : IDisposable
         Assert.True((await File.ReadAllBytesAsync(result.Output!.Path, TestFolder.Cancel)).AsSpan().IndexOf("a secret"u8) > 0);
     }
 
+    /// <summary>Nothing can be corrected in the database of a server, so every step has to live with such text.</summary>
+    [Theory]
+    [InlineData("Firebird-2.1.7"), InlineData("Firebird-2.5.9")]
+    public async Task Code_with_accents_from_another_character_set_is_no_obstacle_on_a_server(string kit)
+    {
+        using var server = new PrivateServer(kit);
+        var file = server.PathOf("sales.fdb");
+        // By the server itself: the file has to be of its version.
+        await File.WriteAllTextAsync(_folder.File("create.sql"), $"""
+            create database '{server.Host}:{file}' user 'SYSDBA' password '{PrivateServer.Password}';
+            create table t (id integer not null primary key, v varchar(20), c computed by (v || 'CALCNAXY'), constraint ck check (v <> 'RULENAXY'));
+            create unique index ux on t computed by (v || 'INDXNAXY');
+            create view w as select id from t where v <> 'VIEWNAXY';
+            insert into t (id, v) values (1, 'a'); insert into t (id, v) values (2, 'b'); commit;
+            """, TestFolder.Cancel);
+        server.RunHere("bin/isql.exe", "-q", "-bail", "-i", _folder.File("create.sql"));
+        server.Stop();
+        await Task.Delay(500, TestFolder.Cancel);
+        foreach (var word in new[] { "CALC", "RULE", "INDX", "VIEW" }) ProblemTests.Patch(file, System.Text.Encoding.ASCII.GetBytes(word + "NAXY"), word + "\u00D1AXY");
+        server.StartAgain();
+
+        var result = await _folder.Upgrade(From(server, "sales.fdb") with { NameCharset = "WIN1252", Output = new Location(null, _folder.File("sales.fb50.fdb")) });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Contains("INDXÑAXY", await _folder.Value("5.0", result.Output!.Path, "select cast(rdb$expression_source as varchar(100) character set utf8) from rdb$indices where rdb$index_name = 'UX'"));
+    }
+
     /// <summary>As a backup program leaves it that was interrupted: all changes since then are in a second file.</summary>
     [Theory]
     [InlineData("Firebird-2.5.9", "2.5"), InlineData("Firebird-4.0", "4.0")]
