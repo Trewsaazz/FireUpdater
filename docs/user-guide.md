@@ -152,7 +152,8 @@ The report lists what applies to your database. These come up most:
   ones that give the same answers, also for amounts that are rounded. Only mathematics such as `SIN` and `BIN_AND` give
   NULL for NULL now, where the library calculated with 0. The report names the ones your database has.
 - **A Linux server** may have another version of the ICU library than the one the new database was made with. If it says that
-  a collation "is not installed", run `gfix -icu DATABASE` there once.
+  a collation "is not installed", run `gfix -icu DATABASE` there once. When FireUpdater writes straight to that server, as in
+  `--out linuxserver:/data/sales.fdb`, this is not needed.
 - **Functions from other vendors** need a 64-bit version of their library on the new server. Firebird does not open a table
   with a computed column that calls one while the library is missing, and cannot build an index on one. The check names
   these columns and indexes. Remove them on the old server first, and add them again on the new one.
