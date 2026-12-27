@@ -5,6 +5,10 @@ namespace FireUpdater.Tests;
 /// <summary>A temporary folder with copies of fixtures, and shortcuts to run the program's parts on them.</summary>
 internal sealed class TestFolder : IDisposable, IProgressView
 {
+    /// <summary>The program does this when it starts. A Firebird program that crashed would else wait for a click, and the tests with it.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void WithoutErrorWindows() => Running.WithoutErrorWindows();
+
     public string Path { get; } = Directory.CreateTempSubdirectory("fireupdater-test-").FullName;
 
     public List<string> Steps { get; } = [];

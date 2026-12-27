@@ -29,6 +29,11 @@ jobs:
       - name: Build and test
         shell: pwsh
         run: |
+          # If the tests ever stand still, this shows which programs they wait for, before the time is up.
+          $null = Start-ThreadJob -StreamingHost $Host {
+            Start-Sleep -Seconds 3600
+            Get-CimInstance Win32_Process | Sort-Object CreationDate | ForEach-Object { Write-Host "$($_.CreationDate) $($_.ProcessId) from $($_.ParentProcessId): $($_.CommandLine)" }
+          }
           ./eng/run-tests.ps1 -Configuration Release | Tee-Object -FilePath test.log
           $code = $LASTEXITCODE
           # Failures show on the run's page, without opening the log. GitHub shows ten per step.
