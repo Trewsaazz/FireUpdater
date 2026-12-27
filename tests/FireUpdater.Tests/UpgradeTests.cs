@@ -159,6 +159,21 @@ public sealed class UpgradeTests : IDisposable
         Assert.Equal([.. call, 7, .. almost, .. call, .. call, 100, 3], result.ToArray());
     }
 
+    [Theory]
+    [InlineData("fb20-clean"), InlineData("fb20-dialect1"), InlineData("fb21-employee")]
+    public async Task Two_steps_give_the_same_as_one(string fixture)
+    {
+        var source = _folder.Fixture(fixture);
+        var first = await _folder.Upgrade(_folder.Options(source, "3.0") with { Output = new Location(null, _folder.File("first.fdb")) });
+        var second = await _folder.Upgrade(_folder.Options(first.Output!.Path) with { Output = new Location(null, _folder.File("second.fdb")) });
+        var direct = await _folder.Upgrade(_folder.Options(source) with { Output = new Location(null, _folder.File("direct.fdb")) });
+        Assert.True(first.Verified && second.Verified && direct.Verified);
+
+        var differences = await Verifier.Run(second.Output!, direct.Output!, _folder.Options(source), _folder, TestFolder.Cancel);
+
+        Assert.DoesNotContain(differences, difference => difference.Severity == Severity.Error);
+    }
+
     /// <summary>Gives only so much at a time, as a pipe does.</summary>
     private sealed class Pieces(byte[] content, int size) : MemoryStream(content)
     {

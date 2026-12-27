@@ -129,6 +129,30 @@ public sealed class InterruptionTests : IDisposable
         Assert.Contains("no more connections", error.Message);
     }
 
+    /// <summary>What a power cut leaves of a database: transactions that never ended, and pages that belong to nothing.</summary>
+    [Theory]
+    [InlineData("2.5"), InlineData("3.0"), InlineData("4.0")]
+    public async Task A_database_whose_server_was_killed_while_it_wrote_arrives_whole(string engine)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, "create table t (id integer not null primary key, name varchar(200), note blob); create index t_name on t (name);", create: "page_size 4096");
+        var work = string.Concat(Enumerable.Range(0, 2000).Select(round => $"""
+            execute block as declare i integer = 0; begin while (i < 1000) do begin i = i + 1;
+                insert into t values ({round * 1000} + :i, 'row ' || :i, rpad('', 900, 'x')); update t set name = 'changed', note = 'short' where id = :i; end end^
+            commit^
+
+            """));
+        await File.WriteAllTextAsync(_folder.File("work.sql"), $"set term ^;\n{work}", TestFolder.Cancel);
+        using (var end = new CancellationTokenSource(2500))
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Tool.Run(new Engine(engine), "isql", ["-q", "-i", "work.sql", source], _folder.Path, "SYSDBA", null, null, end.Token));
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        // Whole transactions, and at least one.
+        Assert.Equal("0/1", await _folder.Value("5.0", result.Output!.Path, "select mod(count(*), 1000) || '/' || iif(count(*) > 0 and count(*) = max(id), 1, 0) from t"));
+    }
+
     [Fact]
     public void A_folder_in_use_or_of_somebody_else_is_never_removed()
     {

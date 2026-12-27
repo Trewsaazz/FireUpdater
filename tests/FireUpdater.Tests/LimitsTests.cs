@@ -118,6 +118,28 @@ public sealed partial class LimitsTests : IDisposable
             "select sum(changed) from t", "select count(*) from \"odd	name\" where cast(\"f	f\" as varchar(10) character set utf8) = _utf8 x'F0A09C8E'"]));
     }
 
+    /// <summary>No SQL writes these, but functions of a library could, and they are in the file as any other number.</summary>
+    [Theory]
+    [InlineData("3.0"), InlineData("5.0")]
+    public async Task Numbers_that_are_none_and_generators_at_their_ends_are_kept(string target)
+    {
+        var source = _folder.File("numbers.fdb");
+        await _folder.Sql("2.5", source, """
+            create generator a; set generator a to 9223372036854775807; create generator b; set generator b to -9223372036854775808;
+            create table t (id integer not null primary key, d double precision);
+            commit;
+            insert into t values (1, 1234.5678); insert into t values (2, 2345.6789); insert into t values (3, 3456.789); insert into t values (4, 4567.891);
+            """, create: "");
+        foreach (var (before, now) in new[] { (1234.5678, double.PositiveInfinity), (2345.6789, double.NegativeInfinity), (3456.789, double.NaN), (4567.891, double.Epsilon) })
+            ProblemTests.Patch(source, BitConverter.GetBytes(before), System.Text.Encoding.Latin1.GetString(BitConverter.GetBytes(now)));
+
+        var result = await _folder.Upgrade(_folder.Options(source, target));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal("2", await _folder.Value(target, result.Output!.Path, "select count(*) from t where id = 1 and d > 1.7976931348623157e308 or id = 2 and d < -1.7976931348623157e308"));
+        Assert.Equal("9223372036854775807 -9223372036854775808", await _folder.Value(target, result.Output!.Path, "select gen_id(a, 0) || ' ' || gen_id(b, 0) from rdb$database"));
+    }
+
     /// <summary>
     /// No Firebird promises an order without ORDER BY, but programs that never asked for one have always seen the same. Many
     /// writers at once, as the gbak of 5.0 can, mix the rows.

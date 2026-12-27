@@ -41,7 +41,7 @@ from 2.0 are refused, as they should be.
 - [ ] The complete structure and data of sections 2 to 5 from **every** source version, each with what that version added
 - [ ] Files made by the first and the last release of each version: 2.0.0, 2.1.0, 2.5.0, 3.0.0, 4.0.0
 - [ ] Files made by 32-bit and by Linux servers
-- [ ] Two steps give the same as one: 2.0 to 3.0 to 5.0 against 2.0 to 5.0
+- [x] Two steps give the same as one: 2.0 to 3.0 to 5.0 against 2.0 to 5.0
 - [x] A version that is not newer is refused
 - [ ] Every new kit runs the whole plan before it is shipped (8.24)
 
@@ -54,21 +54,22 @@ from 2.0 are refused, as they should be.
 - [x] For every type: the smallest and largest value, zero and NULL (`LimitsTests`, which also compares text exports of
       `isql`, runs `gfix`, and backs the result up and restores it once more)
 - [ ] NUMERIC and DECIMAL in every precision and scale, in dialects 1 and 3. The limits of eleven of them are covered
-- [ ] Floating point: infinity and NaN, which old libraries could store. -0, the smallest numbers, and all of them in
-      DECFLOAT are covered
+- [x] Floating point: infinity and NaN, which old libraries could store, -0, the smallest numbers, and all of them in
+      DECFLOAT
 - [x] Dates outside the years 1 to 9999: the run stops and names the columns
 - [ ] 29 February is covered. Open: every time zone 4.0 and 5.0 know, around clock changes
 - [x] CHAR and VARCHAR with a zero byte, only spaces, one character, and the full length
 - [ ] Blobs of 0, 1, 32,767, 32,768, 65,535 and 65,536 bytes are covered. Open: 100 MB, over 2 GB, streams, and
       subtypes a program made up
-- [ ] Arrays of every type, with several dimensions, negative bounds, and accented text
+- [ ] Arrays of every type, with several dimensions, negative bounds, and accented text. Twelve types were tried by hand from
+      2.5, 3.0 and 4.0, with values written through the API, and are the same
 - [x] A row of 32,000 characters, a table with 1,000 columns, and a table with one column
 - [x] Tables with no rows, one row, and rows that are all the same
 - [ ] Tables changed while they held rows: columns added, dropped and given another type. Covered 23 times over, open up to
       the 255 that Firebird allows
 - [x] A column added as NOT NULL with a default, which 2.x and 3.0 treat differently
 - [x] The counters of identity columns (8.1)
-- [ ] Generators at both ends of their range
+- [x] Generators at both ends of their range
 
 ## 3. Text
 
@@ -146,14 +147,14 @@ from 2.0 are refused, as they should be.
 - [x] A file cut short, or with random bytes changed, databases and backups. It never hangs, crashes or says "identical"
 - [x] A header with impossible values. The header is read by our own code, so thousands of random ones were tried
 - [x] A transaction in limbo (8.20)
-- [ ] A database whose server crashed in the middle of work
+- [x] A database whose server crashed in the middle of work
 - [x] InterBase refused by its name (8.21)
 - [x] A Firebird 1.5 database and its backup, checked against what 1.5 itself reads (10.2)
 - [x] Backups of 2.0, 2.5, 3.0 and 4.0, read-only ones, and backups that end too early (10.1)
 - [ ] Files of InterBase 6 and Firebird 1.0 (10.2)
 - [x] A database that has a shadow, whose file is there or gone, also when names are repaired
-- [ ] A shadow that is in use
-- [ ] A backup file with the name of a database, and the other way round
+- [x] A shadow that is in use
+- [x] A backup file with the name of a database, and the other way round
 
 ## 7. The comparison itself
 

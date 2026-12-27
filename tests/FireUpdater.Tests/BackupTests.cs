@@ -113,6 +113,35 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(["fb15-old.fdb"], _folder.Contents);
     }
 
+    [Fact]
+    public async Task A_name_that_says_the_wrong_thing_does_not_matter()
+    {
+        var database = _folder.Fixture("fb20-clean");
+        var backup = await Backup("2.5", database, "really-a-backup.fdb");
+        File.Move(database, _folder.File("really-a-database.fbk"));
+
+        foreach (var source in new[] { backup, _folder.File("really-a-database.fbk") })
+        {
+            var result = await _folder.Upgrade(_folder.Options(source));
+            Assert.True(result.Verified, UpgradeTests.Describe(result));
+        }
+    }
+
+    [Fact]
+    public async Task A_shadow_in_use_is_left_alone_and_is_no_source_itself()
+    {
+        var (source, shadow) = (_folder.File("source.fdb"), _folder.File("source.shd"));
+        await _folder.Sql("2.5", source, $"create table t (id integer); commit; insert into t values (7); commit; create shadow 1 '{shadow}'; insert into t values (8);", create: "");
+        var before = TestFolder.Hash(shadow);
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal("15", await _folder.Value("5.0", result.Output!.Path, "select sum(id) from t"));
+        Assert.Contains("is a shadow", (await Assert.ThrowsAsync<UserException>(() => _folder.Upgrade(_folder.Options(shadow) with { Output = new Location(null, _folder.File("other.fdb")) }))).Message);
+        Assert.Equal(before, TestFolder.Hash(shadow));
+    }
+
     /// <summary>gbak would ask for the next disk here, and wait for ever.</summary>
     [Theory]
     [InlineData("2.0"), InlineData("2.5"), InlineData("4.0")]
