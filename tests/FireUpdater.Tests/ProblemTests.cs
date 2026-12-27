@@ -199,6 +199,27 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal("COMMÒNTXY", await _folder.Value("5.0", result.Output.Path, "select cast(rdb$description as varchar(50) character set utf8) from rdb$relations where rdb$relation_name = 'T'"));
     }
 
+    /// <summary>A statement holds 64 KB, so these cannot be written into one.</summary>
+    [Fact]
+    public async Task Texts_of_many_pages_are_corrected()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("2.5", source, """
+            create table t (id integer not null primary key, note blob sub_type text character set unicode_fss, name varchar(10000) character set unicode_fss, small varchar(20) character set unicode_fss);
+            commit;
+            insert into t values (1, lpad('', 8000, 'y'), lpad('ESPANAXY', 8000, 'n'), 'SMALNAXY');
+            update t set note = note || note || note || note || note;
+            update t set note = note || note || note || note || note || 'NOTENAXY';
+            """, create: "");
+        foreach (var word in new[] { "ESPA", "NOTE", "SMAL" }) Patch(source, System.Text.Encoding.ASCII.GetBytes(word + "NAXY"), word + "\u00D1AXY");
+
+        var result = await _folder.Upgrade(_folder.Options(source) with { DataCharset = "WIN1252" });
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal(["200008", "NOTEÑAXY", "8000", "ESPAÑAXY", "SMALÑAXY"], await _folder.Values("5.0", result.Output!.Path,
+            ["select char_length(note) from t", "select cast(substring(note from 200001) as varchar(20) character set utf8) from t", "select char_length(name) from t", "select right(name, 8) from t", "select small from t"]));
+    }
+
     [Fact]
     public async Task A_name_that_no_longer_fits_once_corrected_is_named()
     {
