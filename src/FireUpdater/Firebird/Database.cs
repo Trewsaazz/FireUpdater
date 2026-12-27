@@ -9,9 +9,13 @@ internal sealed class FirebirdException(string message, int code) : Exception(me
     /// <summary>Firebird's own error number, for the few errors the program handles itself.</summary>
     public int Code => code;
 
-    /// <summary>For a connection that could not be made, or that ended: the network errors of iberror.h. Null for all others.</summary>
-    public string? Advice => code is 335544421 or 335544721 or 335544722 or 335544726 or 335544727 or 335544741
-        ? "The server may have stopped. See whether it runs and can be reached, then start this again." : null;
+    /// <summary>For a connection that could not be made, or that ended (the network errors of iberror.h), and for a file that this engine does not take. Null for all others.</summary>
+    public string? Advice => code switch
+    {
+        335544421 or 335544721 or 335544722 or 335544726 or 335544727 or 335544741 => "The server may have stopped. See whether it runs and can be reached, then start this again.",
+        335544323 or 335544379 => "A Firebird on another kind of computer may have made this file. Make a backup there (gbak -b DATABASE BACKUP), and give that to FireUpdater: a backup can be read on every computer. If the file comes from a PC, it is damaged.",
+        _ => null,
+    };
 
     /// <summary>
     /// The engine has many words for a damaged file. A page without sense can look encrypted, though files that are were

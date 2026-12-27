@@ -380,6 +380,31 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains("InterBase", Assert.Throws<UserException>(() => HeaderPage.Read(file)).Message);
     }
 
+    /// <summary>The header notes on what a file was made: with 2.x one number, later the processor, system, compiler, byte order and minor version.</summary>
+    [Theory]
+    [InlineData("2.5", true, 19, 0), InlineData("2.5", true, 28, 0)] // Linux with 32 and 64 bits
+    [InlineData("3.0", true, 0, 0, 0, 0), InlineData("3.0", true, 0, 1, 1, 0), InlineData("3.0", true, 1, 1, 1, 0), InlineData("4.0", true, 0, 1, 1, 0), InlineData("4.0", true, 1, 1, 1, 0)] // Windows and Linux
+    [InlineData("3.0", true, 7, 1, 1, 0, 2), InlineData("3.0", true, 1, 2, 1, 0, 2), InlineData("4.0", true, 7, 1, 1, 0), InlineData("4.0", true, 1, 2, 1, 0)] // ARM, macOS
+    [InlineData("3.0", false, 3, 1, 1, 1, 2), InlineData("4.0", false, 3, 1, 1, 1)] // PowerPC, where numbers are stored the other way round
+    public async Task Files_from_other_computers_are_taken_or_explained(string engine, bool works, params int[] made)
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, "create table t (id integer not null primary key, v varchar(20), d double precision); insert into t values (1, 'x', 0.1);", create: "");
+        var bytes = await File.ReadAllBytesAsync(source, TestFolder.Cancel);
+        made.Select(number => (byte)number).ToArray().CopyTo(bytes, 60);
+        await File.WriteAllBytesAsync(source, bytes, TestFolder.Cancel);
+
+        if (works)
+        {
+            var result = await _folder.Upgrade(_folder.Options(source));
+            Assert.True(result.Verified, UpgradeTests.Describe(result));
+            return;
+        }
+        var (code, output) = await Run("upgrade", "source.fdb");
+        Assert.Equal(ExitCodes.Failed, code);
+        Assert.Contains("a backup can be read on every computer", string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+    }
+
     /// <summary>Firebird 1.5 only: FireUpdater would back up the first file and miss the others.</summary>
     [Fact]
     public void An_old_database_in_several_files_goes_through_a_backup()
