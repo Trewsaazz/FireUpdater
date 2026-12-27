@@ -613,6 +613,72 @@ public sealed class ProblemTests : IDisposable
         Assert.Equal(["column T.BOOLEAN", "column T.OFFSET", "column T.OVER"], names.Items.Order());
     }
 
+    /// <summary>Then 4.0 itself cannot even read the table any more.</summary>
+    [Fact]
+    public async Task A_file_of_4_0_can_hold_what_only_5_0_understands()
+    {
+        var source = _folder.File("source.fdb");
+        await _folder.Sql("4.0", source, "create table t (id integer not null primary key); insert into t values (65);", create: "");
+        await _folder.Sql("5.0", source, "alter table t add c computed by (unicode_char(id));");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        Assert.Equal("4.0", result.SourceVersion);
+        Assert.Equal("A", await _folder.Value("5.0", result.Output!.Path, "select trim(c) from t"));
+    }
+
+    /// <summary>
+    /// Firebird 5.0 has a list of its words. All that the old version still takes as a name, and 5.0 does not, are used as every
+    /// kind of name. From 4.0 there is only RDB$RESET_CONTEXT.
+    /// </summary>
+    [Theory]
+    [InlineData("2.5", 45), InlineData("3.0", 15)]
+    public async Task Every_word_that_became_reserved_still_works_as_a_name(string engine, int least)
+    {
+        await _folder.Sql("5.0", _folder.File("words.fdb"), "", create: "");
+        var words = (await _folder.Value("5.0", _folder.File("words.fdb"), "select cast(list(trim(rdb$keyword_name)) as varchar(20000)) from rdb$keywords where rdb$keyword_reserved and rdb$keyword_name similar to '[A-Z][A-Z0-9_$]*'")).Split(',');
+        async Task<string[]> Free(string version)
+        {
+            var file = _folder.File($"free{version}.fdb");
+            await _folder.Sql(version, file, $"""
+                create table words (w varchar(31)); commit;
+                {string.Join("\n", words.Select(word => $"insert into words values ('{word}');"))}
+                set term ^;
+                create procedure free returns (w varchar(31)) as declare x integer; begin
+                  for select w from words into :w do begin x = 0; begin execute statement 'select ' || w || ' from (select 1 from rdb$database) as t(' || w || ')' into :x; when any do x = 0; end if (x = 1) then suspend; end end^
+                set term ;^
+                """, create: "default character set utf8");
+            return (await _folder.Value(version, file, "select cast(list(w) as varchar(8000)) from free")).Split(',');
+        }
+        var free = (await Free(engine)).Except(await Free("5.0")).Order(StringComparer.Ordinal).ToList();
+        Assert.True(free.Count >= least, $"{free.Count}: {string.Join(" ", free)}");
+
+        // A table and a procedure cannot have the same name, so each word is one of them.
+        string Table(int i) => i % 2 == 0 ? free[i] : $"T_{i}";
+        string Procedure(int i) => i % 2 == 0 ? $"P_{i}" : free[i];
+        var source = _folder.File("source.fdb");
+        await _folder.Sql(engine, source, "set autoddl on;\n" + string.Join("\n", free.Select((word, i) => $"""
+            create table {Table(i)} (id integer not null primary key, {word} varchar(20), constraint c_{i} check ({word} <> 'no')); create index i_{i} on {Table(i)} ({word});
+            create sequence {word}; set generator {word} to {i + 5}; create exception {word} 'text'; create role {word};
+            create view v_{i} ({word}) as select {Table(i)}.{word} from {Table(i)};
+            set term ^;
+            create procedure {Procedure(i)} ({word} varchar(20)) returns (r varchar(20)) as declare x varchar(20); begin for select {word} from {Table(i)} where {word} = :{word} into :x do begin r = x; suspend; end if (gen_id({word}, 0) < 0) then exception {word}; end^
+            create trigger {word} for {Table(i)} before insert as begin if (new.{word} is null) then new.{word} = 'word {i}'; end^
+            set term ;^
+            grant select on {Table(i)} to {word}; commit; insert into {Table(i)} (id) values ({i}); commit;
+            """)), create: "default character set utf8");
+
+        var result = await _folder.Upgrade(_folder.Options(source));
+
+        Assert.True(result.Verified, UpgradeTests.Describe(result));
+        var named = Assert.Single(result.Problems, problem => problem.Title.Contains("reserved word")).Items.Order(StringComparer.Ordinal);
+        Assert.Equal(free.SelectMany((word, i) => new[] { i % 2 == 0 ? $"table {word}" : $"procedure {word}", $"column {Table(i)}.{word}", $"column V_{i}.{word}", $"generator {word}" }).Order(StringComparer.Ordinal), named);
+        // They run, and not only compare.
+        var answers = await _folder.Values("5.0", result.Output!.Path, free.SelectMany((word, i) => new[] { $"select r from \"{Procedure(i)}\"('word {i}')", $"select cast(gen_id(\"{word}\", 0) as varchar(20)) from rdb$database" }));
+        Assert.Equal(free.SelectMany((_, i) => new[] { $"word {i}", $"{i + 5}" }), answers);
+    }
+
     [Fact]
     public async Task Clean_code_gives_no_false_alarm()
     {

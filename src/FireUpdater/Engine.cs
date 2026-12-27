@@ -25,6 +25,7 @@ internal sealed partial record Engine(string Version)
         '1' => throw new UserException($"FireUpdater cannot read a Firebird {version} database through its server.", "Copy the database file from the server, or make a backup of it with the server's gbak, and give that to FireUpdater."),
         '2' => V25,
         '3' => V30,
+        // A server of 5.0 also uses files of 4.0, and what it put in them can be too new for 4.0.
         '4' or '5' => V50,
         _ => throw new UserException($"Firebird {version} databases are not supported.", "FireUpdater reads Firebird 1.5 to 5.0. Look for a newer FireUpdater when the database is newer."),
     };

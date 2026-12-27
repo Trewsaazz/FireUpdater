@@ -131,8 +131,9 @@ from 2.0 are refused, as they should be.
 - [x] The same functions called from every kind of code, including code without source
 - [x] A text in code or data that looks like a call of such a function stays as it is, also in comments and texts of a
       procedure, a view, a rule and a default
-- [ ] Every word that became reserved since 2.0, as each kind of name. The 52, 22 and 3 since 2.5, 3.0 and 4.0 were tried by
-      hand as table, column, parameter, sequence, exception, role, index and in all code
+- [x] Every word that became reserved since 2.5 and 3.0, as table, procedure, column, parameter, sequence, exception, role and
+      trigger, and in all code
+- [x] A file of 4.0 that a 5.0 server used, with code that only 5.0 understands
 - [x] Syntax that a later version refuses: whatever it is, the new version compiles all code in a trial and names it. About
       50 old constructs were tried by hand, of which 4.0 and 5.0 refuse three, and those are in a test
 - [x] Every view gives the same rows before and after; slow ones and ones that run code (10.7)

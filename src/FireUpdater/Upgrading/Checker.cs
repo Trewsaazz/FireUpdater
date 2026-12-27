@@ -319,7 +319,7 @@ internal sealed class Checker(Session session, UpgradeOptions options, Fingerpri
                     : "Programs that use these names in SQL must now write them in double quotes, for example \"OFFSET\".");
     }
 
-    private static readonly string[] NamedTables = ["RDB$RELATIONS", "RDB$RELATION_FIELDS", "RDB$PROCEDURES", "RDB$FUNCTIONS"];
+    private static readonly string[] NamedTables = ["RDB$RELATIONS", "RDB$RELATION_FIELDS", "RDB$PROCEDURES", "RDB$FUNCTIONS", "RDB$GENERATORS"];
 
     private IEnumerable<(string Name, string Where)> Names() =>
         from row in source.Objects
